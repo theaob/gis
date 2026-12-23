@@ -56,11 +56,14 @@ public class MeshBuilder(private val scene: MapScene) {
         val items = scene.items
         val records = items.records
         val icons = scene.icons
-        scene.refreshClustering(nowMillis)
-        reserve(items.capacity)
+        val clustering = scene.refreshItems(nowMillis, sizePixels, iconScale)
+        val drawn = clustering?.singles ?: scene.visibleItems.items
+        val drawnCount = clustering?.singleCount ?: scene.visibleItems.count
+        reserve(drawnCount)
         val placement = ScreenPlacement(scene, nowMillis)
         var count = 0
-        for (item in 0 until items.capacity) {
+        for (i in 0 until drawnCount) {
+            val item = drawn[i]
             val record = item * MovingItems.RECORD_SIZE
             val icon = records[record + MovingItems.ICON]
             val isArrow = icon == 0 || !icons.isReady(icon)
@@ -166,6 +169,7 @@ public class MeshBuilder(private val scene: MapScene) {
      */
     public fun buildLabels(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
         val labels = scene.labels ?: return 0
+        scene.refreshItems(nowMillis, sizePixels, iconScale)
         labels.build(scene, nowMillis, sizePixels, iconScale)
         return buildQuads(labels.quads, labels.quadCount)
     }
@@ -430,10 +434,12 @@ public class MeshBuilder(private val scene: MapScene) {
 
     // Skia takes whole arrays, so unused room at the end is filled with empty triangles.
     private fun reserve(count: Int) {
-        if (positions.size != count * FLOATS) {
-            positions = FloatArray(count * FLOATS)
-            iconPlaces = FloatArray(count * FLOATS)
-            colors = IntArray(count * CORNERS)
+        // In steps, because the number of items in sight changes all the time.
+        val room = (count + ROOM_STEP - 1) / ROOM_STEP * ROOM_STEP
+        if (positions.size != room * FLOATS) {
+            positions = FloatArray(room * FLOATS)
+            iconPlaces = FloatArray(room * FLOATS)
+            colors = IntArray(room * CORNERS)
         }
     }
 
@@ -468,6 +474,7 @@ public class MeshBuilder(private val scene: MapScene) {
 
     private companion object {
         const val CORNERS = 6
+        const val ROOM_STEP = 4096
 
         /** The two triangles of a four-corner strip. */
         val STRIP_CORNERS = intArrayOf(0, 1, 2, 2, 1, 3)

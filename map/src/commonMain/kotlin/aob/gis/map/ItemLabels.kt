@@ -53,8 +53,10 @@ public fun interface LabelFormatter {
  * What a label says comes from fields, any number of names with values, which can change at any
  * time through [set]. A [formatter] turns them into text.
  *
+ * Only items that are drawn have a label: on a crowded map, not the ones that lie under others.
  * Labels that would cover another label are left out, unless [avoidOverlap] is off. The ones a
- * user has moved are always drawn. The labels follow [MovingItems.resize]. All calls must come from the thread that draws the map.
+ * user has moved are always drawn. The labels follow [MovingItems.resize]. All calls must come from
+ * the thread that draws the map.
  */
 public class ItemLabels(
     private val items: MovingItems,
@@ -124,6 +126,14 @@ public class ItemLabels(
     private var candidatePositions = FloatArray(512)
     private var covered = BooleanArray(0)
 
+    /** Items with the [MOVED] flag, and some that had it before. */
+    private var movedItems = IntArray(8)
+    private var movedCount = 0
+
+    /** Items with the [LAID_OUT] flag, whose layouts take memory. */
+    private var laidOut = IntArray(64)
+    private var laidOutCount = 0
+
     init {
         items.onResize += ::resize
     }
@@ -141,8 +151,16 @@ public class ItemLabels(
         if (hiddenSizes.isNotEmpty()) hiddenSizes = hiddenSizes.copyOf(capacity * 2)
         // The last frame can have labels of items that are gone.
         drawnCount = 0
+        movedCount = keepBelow(capacity, movedItems, movedCount)
+        laidOutCount = keepBelow(capacity, laidOut, laidOutCount)
         if (draggedItem >= capacity) endDrag()
         if (topItem >= capacity) topItem = -1
+    }
+
+    private fun keepBelow(capacity: Int, items: IntArray, count: Int): Int {
+        var kept = 0
+        for (i in 0 until count) if (items[i] < capacity) items[kept++] = items[i]
+        return kept
     }
 
     /** Sets a field, or adds it after the existing ones. */
@@ -177,7 +195,15 @@ public class ItemLabels(
     public fun move(item: Int, deltaX: Float, deltaY: Float) {
         offsets[2 * item] += deltaX
         offsets[2 * item + 1] += deltaY
+        markMoved(item)
+    }
+
+    private fun markMoved(item: Int) {
+        if (hasFlag(item, MOVED)) return
         setFlag(item, MOVED, true)
+        for (i in 0 until movedCount) if (movedItems[i] == item) return
+        if (movedCount == movedItems.size) movedItems = movedItems.copyOf(movedCount * 2)
+        movedItems[movedCount++] = item
     }
 
     /**
@@ -207,7 +233,7 @@ public class ItemLabels(
         pointerX = pixelX
         pointerY = pixelY
         follows = true
-        setFlag(draggedItem, MOVED, true)
+        markMoved(draggedItem)
     }
 
     /** Lets go of the label. It follows its item again, at its new distance. */
@@ -252,13 +278,18 @@ public class ItemLabels(
         return nearest
     }
 
-    /** Lays out the labels of one frame. */
+    /** True if the label of an item was in the last frame. */
+    internal fun isDrawn(item: Int): Boolean = hasFlag(item, DRAWN)
+
+    /** Lays out the labels of one frame, after [MapScene.refreshItems]. */
     internal fun build(scene: MapScene, nowMillis: Int, itemSizePixels: Float, iconScale: Float) {
         quadCount = 0
+        val count = if (visible) findCandidates(scene, nowMillis) else 0
+        forgetOthers()
         drawnCount = 0
+        for (i in 0 until count) setFlag(candidates[i], CANDIDATE, false)
         if (!visible) return
         val view = scene.view
-        val count = findCandidates(scene, nowMillis)
         val columns = view.width / CELL + 1
         val rows = view.height / CELL + 1
         if (covered.size != columns * rows) covered = BooleanArray(columns * rows) else covered.fill(false)
@@ -289,31 +320,62 @@ public class ItemLabels(
         for (i in 0 until drawnCount) addQuads(i, view, itemSizePixels, iconScale)
     }
 
+    /**
+     * Finds the labels that may be drawn: those of drawn items, and those that a user has moved.
+     * They get the flag [CANDIDATE].
+     */
     private fun findCandidates(scene: MapScene, nowMillis: Int): Int {
         val placement = ScreenPlacement(scene, nowMillis)
-        val onlyMoved = scene.view.metresPerPixel > maxMetresPerPixel
+        val clustering = scene.clustering
         var count = 0
-        for (item in 0 until items.capacity) {
-            val flag = flags[item].toInt()
-            if (flag and DISABLED != 0 || (onlyMoved && flag and MOVED == 0)) continue
-            if (fields[item] == null && formatter === FIELD_LINES) continue
+        var kept = 0
+        for (i in 0 until movedCount) {
+            val item = movedItems[i]
+            if (!hasFlag(item, MOVED)) continue
+            movedItems[kept++] = item
             // A label that was dragged far away can be on the screen without its item.
-            if (!placement.locate(item, if (flag and MOVED != 0) Float.POSITIVE_INFINITY else 0f)) {
-                // Text of items that are gone would only take memory.
-                layouts[item] = null
-                if (flag and DRAWN != 0) setFlag(item, DRAWN, false)
-                continue
-            }
-            if (count == candidates.size) {
-                candidates = candidates.copyOf(count * 2)
-                candidatePositions = candidatePositions.copyOf(count * 4)
-            }
-            candidates[count] = item
-            candidatePositions[2 * count] = placement.x
-            candidatePositions[2 * count + 1] = placement.y
-            count++
+            count = addCandidate(item, placement, Float.POSITIVE_INFINITY, count)
+        }
+        movedCount = kept
+        if (scene.view.metresPerPixel > maxMetresPerPixel) return count
+        val drawn = clustering?.singles ?: scene.visibleItems.items
+        for (i in 0 until (clustering?.singleCount ?: scene.visibleItems.count)) {
+            if (!hasFlag(drawn[i], MOVED)) count = addCandidate(drawn[i], placement, 0f, count)
         }
         return count
+    }
+
+    /** Returns the new number of candidates. */
+    private fun addCandidate(item: Int, placement: ScreenPlacement, margin: Float, count: Int): Int {
+        if (hasFlag(item, DISABLED) || (fields[item] == null && formatter === FIELD_LINES)) return count
+        if (!placement.locate(item, margin)) return count
+        if (count == candidates.size) {
+            candidates = candidates.copyOf(count * 2)
+            candidatePositions = candidatePositions.copyOf(count * 4)
+        }
+        setFlag(item, CANDIDATE, true)
+        candidates[count] = item
+        candidatePositions[2 * count] = placement.x
+        candidatePositions[2 * count + 1] = placement.y
+        return count + 1
+    }
+
+    /** Lets go of the last frame's labels that are not candidates for this one. */
+    private fun forgetOthers() {
+        for (i in 0 until drawnCount) {
+            if (!hasFlag(drawnItems[i], CANDIDATE)) setFlag(drawnItems[i], DRAWN, false)
+        }
+        var kept = 0
+        for (i in 0 until laidOutCount) {
+            val item = laidOut[i]
+            if (hasFlag(item, CANDIDATE)) {
+                laidOut[kept++] = item
+            } else {
+                layouts[item] = null
+                setFlag(item, LAID_OUT, false)
+            }
+        }
+        laidOutCount = kept
     }
 
     /** Finds room for a label. Returns false if it is empty, has no room or can't be seen. */
@@ -368,6 +430,11 @@ public class ItemLabels(
         layouts[item]?.let { if (it.time == time) return it }
         val text = LabelText(style)
         formatter.format(item, fields[item] ?: emptyMap(), text)
+        if (!hasFlag(item, LAID_OUT)) {
+            setFlag(item, LAID_OUT, true)
+            if (laidOutCount == laidOut.size) laidOut = laidOut.copyOf(laidOutCount * 2)
+            laidOut[laidOutCount++] = item
+        }
         return Layout(text, time).also { layouts[item] = it }
     }
 
@@ -553,6 +620,8 @@ public class ItemLabels(
         private const val DISABLED = 1
         private const val MOVED = 2
         private const val DRAWN = 4
+        private const val CANDIDATE = 8
+        private const val LAID_OUT = 16
 
         private val FIELD_LINES = LabelFormatter { _, fields, label ->
             for ((name, value) in fields) label.line("$name $value")

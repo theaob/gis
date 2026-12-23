@@ -29,6 +29,9 @@ public class MapScene(
     /** The layers with drawn shapes, from bottom to top. */
     public val shapes: List<ShapeLayer> get() = shapeLayers
 
+    /** The items to draw while [clustering] is off. */
+    internal val visibleItems = VisibleItems(this)
+
     internal val tileSlots = TileSlots()
 
     /**
@@ -178,6 +181,22 @@ public class MapScene(
     /** Brings [clustering] up to date for a frame, and returns it if there is one. */
     internal fun refreshClustering(nowMillis: Int): ItemClustering? =
         clustering?.also { it.refresh(items, view, grid, nowMillis) }
+
+    /**
+     * Decides for a frame which items are drawn, and returns [clustering] if there is one. Without
+     * it, [visibleItems] has the answer.
+     *
+     * @param itemSizePixels length of an arrow on the screen, for items without an icon.
+     */
+    internal fun refreshItems(nowMillis: Int, itemSizePixels: Float, iconScale: Float): ItemClustering? {
+        val clustering = refreshClustering(nowMillis)
+        if (clustering == null) {
+            visibleItems.refresh(nowMillis, itemSizePixels, iconScale)
+        } else {
+            visibleItems.invalidate()
+        }
+        return clustering
+    }
 
     private fun projectAll() {
         for (layer in rasterLayers) layer.changeProjection(view.projection, grid)
