@@ -14,10 +14,12 @@ class OpenGlDevice : GraphicsDevice {
         val ints: Int,
         val floats: Int,
     )
+    private class Texture(val texture: Int, val mipmaps: Boolean)
     private class Buffer(val buffer: Int, val vertexArray: Int)
 
     private val pipelines = ArrayList<Pipeline>()
     private val buffers = ArrayList<Buffer>()
+    private val textures = ArrayList<Texture>()
 
     override fun createPipeline(
         vertexShader: String,
@@ -78,6 +80,37 @@ class OpenGlDevice : GraphicsDevice {
             MemoryUtil.memFree(staging)
         }
     }
+
+    override fun createTexture(mipmaps: Boolean): Int {
+        val texture = glGenTextures()
+        glBindTexture(GL_TEXTURE_2D, texture)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, if (mipmaps) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
+        textures += Texture(texture, mipmaps)
+        return textures.size - 1
+    }
+
+    override fun resizeTexture(texture: Int, width: Int, height: Int) {
+        bindTexture(texture)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L)
+    }
+
+    override fun writeTexture(texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int) {
+        if (width <= 0 || height <= 0) return
+        bindTexture(texture)
+        val staging = MemoryUtil.memAllocInt(width * height)
+        try {
+            staging.put(pixels, from, width * height).flip()
+            glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, staging)
+        } finally {
+            MemoryUtil.memFree(staging)
+        }
+        if (textures[texture].mipmaps) glGenerateMipmap(GL_TEXTURE_2D)
+    }
+
+    override fun bindTexture(texture: Int) = glBindTexture(GL_TEXTURE_2D, textures[texture].texture)
 
     override fun beginFrame(width: Int, height: Int, rgb: Int) {
         glViewport(0, 0, width, height)

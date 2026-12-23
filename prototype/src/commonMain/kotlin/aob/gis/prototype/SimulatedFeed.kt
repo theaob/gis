@@ -17,6 +17,12 @@ class SimulatedFeed(private val items: MovingItems) {
     private val courses = FloatArray(items.capacity)
     private val speeds = FloatArray(items.capacity)
 
+    /** 0 is a ship, 1 a land unit and 2 an aircraft. */
+    val kinds = ByteArray(items.capacity)
+
+    /** Position in [SIDE_COLORS]: friend, hostile, neutral or unknown. */
+    val sides = ByteArray(items.capacity)
+
     /** Updates sent so far. */
     var updates = 0L
         private set
@@ -35,12 +41,14 @@ class SimulatedFeed(private val items: MovingItems) {
                 latitude = hub.second + (random.nextDouble() + random.nextDouble() - 1) * 15
             }
             courses[item] = random.nextFloat() * 360f
-            speeds[item] = when (random.nextInt(3)) {
+            kinds[item] = random.nextInt(3).toByte()
+            speeds[item] = when (kinds[item].toInt()) {
                 0 -> 5f + random.nextFloat() * 7f
                 1 -> 10f + random.nextFloat() * 20f
                 else -> 180f + random.nextFloat() * 100f
             } * TIME_FACTOR
-            items.setColor(item, COLORS[random.nextInt(COLORS.size)])
+            sides[item] = random.nextInt(SIDE_COLORS.size).toByte()
+            items.setColor(item, SIDE_COLORS[sides[item].toInt()])
             items.update(item, longitude, latitude, courses[item], speeds[item], 0)
         }
     }
@@ -80,7 +88,7 @@ class SimulatedFeed(private val items: MovingItems) {
         private const val METRES_PER_DEGREE = 111_195.0
         private const val MAX_LATITUDE = 89.5
 
-        private val COLORS = intArrayOf(0x80E0FF, 0xFF8080, 0xAAFFAA, 0xFFFF80)
+        val SIDE_COLORS = intArrayOf(0x80E0FF, 0xFF8080, 0xAAFFAA, 0xFFFF80)
         private val HUBS = listOf(33.0 to 38.0, 5.0 to 50.0, -80.0 to 38.0, 125.0 to 33.0, 55.0 to 24.0)
     }
 }

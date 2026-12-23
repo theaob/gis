@@ -20,6 +20,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":map"))
+            api(project(":raster"))
+            api(project(":symbols"))
             implementation(project(":formats"))
         }
         commonTest.dependencies {

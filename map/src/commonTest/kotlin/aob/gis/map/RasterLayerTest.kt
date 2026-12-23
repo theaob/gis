@@ -1,0 +1,229 @@
+package aob.gis.map
+
+import aob.gis.geometry.Bounds
+import aob.gis.projection.Equirectangular
+import aob.gis.projection.PolarStereographic
+import aob.gis.projection.Projection
+import aob.gis.projection.TransverseMercator
+import aob.gis.projection.WebMercator
+import kotlin.math.hypot
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class RasterLayerTest {
+    /** Answers at once, and draws nothing. */
+    private open class TestSource(override val grid: TileGrid) : TileSource {
+        val requests = ArrayList<Triple<Int, Int, Int>>()
+        override suspend fun load(zoom: Int, column: Int, row: Int): RasterImage? {
+            requests += Triple(zoom, column, row)
+            return image(zoom)
+        }
+
+        open fun image(zoom: Int): RasterImage? = PixelImage(1, 1, IntArray(1))
+    }
+
+    private fun scene(layer: RasterLayer, projection: Projection, width: Int = 1000, height: Int = 800) =
+        MapScene(MapView(projection, width, height), emptyList(), MovingItems(0)).apply { addRaster(layer) }
+
+    /** Draws until everything has arrived, and returns the triangles of the last frame. */
+    private fun MapScene.draw(layer: RasterLayer): List<Pair<FloatArray, FloatArray>> {
+        val mesh = MeshBuilder(this)
+        val shapes = ArrayList<Pair<FloatArray, FloatArray>>()
+        repeat(100) {
+            shapes.clear()
+            mesh.buildRaster(layer, 0) { _, corners, picture -> shapes += corners.copyOf() to picture.copyOf() }
+        }
+        assertEquals(0, layer.loadingTiles)
+        return shapes
+    }
+
+    /** How many triangles cover a pixel. */
+    private fun List<Pair<FloatArray, FloatArray>>.coverage(x: Float, y: Float): Int = sumOf { (corners, _) ->
+        (0 until corners.size / 6).count { triangle ->
+            fun side(a: Int, b: Int): Float {
+                val from = triangle * 6 + 2 * a
+                val to = triangle * 6 + 2 * b
+                return (corners[to] - corners[from]) * (y - corners[from + 1]) - (corners[to + 1] - corners[from + 1]) * (x - corners[from])
+            }
+            val sides = listOf(side(0, 1), side(1, 2), side(2, 0))
+            sides.all { it > 0 } || sides.all { it < 0 }
+        }
+    }
+
+    @Test
+    fun everyPixelIsCoveredExactlyOnce() {
+        for (grid in listOf(TileGrid.webMercator(), TileGrid.geographic())) {
+            for (projection in listOf(WebMercator, Equirectangular, TransverseMercator.utm(35, north = true), PolarStereographic.ARCTIC)) {
+                val layer = RasterLayer(TestSource(grid))
+                val scene = scene(layer, projection)
+                scene.view.lookAt(29.3, 60.7, 3111.0)
+                val shapes = scene.draw(layer)
+                for (x in 3 until 1000 step 37) for (y in 3 until 800 step 41) {
+                    val count = shapes.coverage(x + 0.37f, y + 0.41f)
+                    assertEquals(1, count, "${projection.name}, pixel $x, $y")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theWholeWorldIsCoveredAcrossItsSeam() {
+        for (longitude in listOf(0.0, 100.0, 179.0, -179.9)) {
+            val layer = RasterLayer(TestSource(TileGrid.webMercator()))
+            val scene = scene(layer, WebMercator, 700, 700)
+            scene.view.lookAt(longitude, 0.0)
+            val shapes = scene.draw(layer)
+            for (x in 1 until 700 step 23) for (y in 1 until 700 step 29) {
+                assertEquals(1, shapes.coverage(x + 0.37f, y + 0.41f), "from $longitude, pixel $x, $y")
+            }
+        }
+    }
+
+    @Test
+    fun nothingRepeatsAboveTheTopOfTheWorld() {
+        val layer = RasterLayer(TestSource(TileGrid.webMercator()))
+        val scene = scene(layer, WebMercator, 700, 700)
+        scene.view.pan(0.0, 10_000.0)
+        val shapes = scene.draw(layer)
+        assertEquals(0, shapes.coverage(100.4f, 200.3f))
+        assertEquals(1, shapes.coverage(100.4f, 500.3f))
+    }
+
+    @Test
+    fun picturesLieWhereTheProjectionPutsThem() {
+        val grid = TileGrid.webMercator(maxZoom = 3)
+        for (projection in listOf(PolarStereographic.ARCTIC, TransverseMercator.utm(35, north = true), Equirectangular)) {
+            val layer = RasterLayer(TestSource(grid))
+            val scene = scene(layer, projection)
+            scene.view.lookAt(27.0, 55.0, 8000.0)
+            repeat(100) { layer.update(scene.view, 0) }
+            var checked = 0
+            for (shape in layer.shapes) {
+                shape.buildCells(grid, projection, scene.grid)
+                val bounds = grid.bounds(shape.zoom, shape.column, shape.row)
+                for (cell in 0 until shape.cellCount) {
+                    // The middle of a cell, where a flat mesh is furthest from the true curve.
+                    val at = cell * RasterTile.CELL_SIZE
+                    val u = Float.fromBits(shape.cells[at + 8]) + Float.fromBits(shape.cells[at + 10]) / 2
+                    val v = Float.fromBits(shape.cells[at + 9]) + Float.fromBits(shape.cells[at + 11]) / 2
+                    val point = doubleArrayOf(bounds.minX + u * bounds.width, bounds.maxY - v * bounds.height)
+                    WebMercator.inverse(point, 0, point, 0, 1)
+                    projection.forward(point, 0, point, 0, 1)
+                    if (point[0].isNaN()) continue
+                    val x = shape.cells[at] + (shape.cells[at + 2].toDouble() + shape.cells[at + 4]) / 2
+                    val y = shape.cells[at + 1] + (shape.cells[at + 3].toDouble() + shape.cells[at + 5]) / 2
+                    val error = hypot(x - scene.grid.toUnitsX(point[0]), y - scene.grid.toUnitsY(point[1])) /
+                        scene.grid.unitsPerMetre / scene.view.metresPerPixel
+                    assertTrue(error < 1.0, "${projection.name}: off by $error pixels")
+                    checked++
+                }
+            }
+            assertTrue(checked > 10)
+        }
+    }
+
+    @Test
+    fun aProjectionChangeLoadsNothingTwice() {
+        val source = TestSource(TileGrid.webMercator())
+        val layer = RasterLayer(source)
+        val scene = scene(layer, WebMercator)
+        scene.view.lookAt(29.0, 60.0, 2000.0)
+        scene.draw(layer)
+        for (projection in listOf(TransverseMercator.utm(35, north = true), PolarStereographic.ARCTIC, WebMercator)) {
+            scene.changeProjection(projection)
+            // Something is there in the very first frame.
+            var shapes = 0
+            MeshBuilder(scene).buildRaster(layer, 0) { _, _, _ -> shapes++ }
+            assertTrue(shapes > 0, projection.name)
+            scene.draw(layer)
+        }
+        assertEquals(source.requests.size, source.requests.toSet().size)
+    }
+
+    @Test
+    fun asksOnlyForWhatTheScreenNeeds() {
+        val source = TestSource(TileGrid.webMercator(maxZoom = 6))
+        val layer = RasterLayer(source)
+        val scene = scene(layer, WebMercator)
+        scene.view.lookAt(29.0, 41.0, 1200.0)
+        scene.draw(layer)
+        // A pixel on level 7 is 1223 m, but the source ends at level 6.
+        assertTrue(source.requests.all { it.first == 6 }, "${source.requests}")
+        assertTrue(source.requests.size <= 12)
+        layer.isVisible = false
+        scene.view.lookAt(-100.0, 41.0, 1200.0)
+        val before = source.requests.size
+        assertEquals(0, scene.draw(layer).size)
+        assertEquals(before, source.requests.size)
+    }
+
+    @Test
+    fun staysInsideTheAreaOfTheSource() {
+        val source = TestSource(TileGrid.webMercator(area = Bounds(0.0, 0.0, 2e6, 2e6)))
+        val scene = scene(RasterLayer(source), WebMercator)
+        scene.view.lookAt(-20.0, -10.0, 5000.0)
+        scene.draw(scene.rasters[0])
+        val outside = source.requests.filter { (zoom, column, row) ->
+            source.grid.bounds(zoom, column, row).let { it.maxX <= 0 || it.maxY <= 0 || it.minX >= 2e6 || it.minY >= 2e6 }
+        }
+        assertEquals(emptyList(), outside)
+    }
+
+    @Test
+    fun aFailedTileIsTriedAgainLater() {
+        var fails = true
+        val source = object : TestSource(TileGrid.webMercator(maxZoom = 0)) {
+            override fun image(zoom: Int): RasterImage? = if (fails) error("no network") else super.image(zoom)
+        }
+        val layer = RasterLayer(source)
+        val scene = scene(layer, WebMercator)
+        repeat(10) { layer.update(scene.view, 0) }
+        assertEquals(1, source.requests.size)
+        assertEquals("no network", assertNotNull(layer.lastError).message)
+        fails = false
+        repeat(2) { layer.update(scene.view, 60_000) }
+        assertEquals(2, source.requests.size)
+        assertTrue(layer.shapes.isNotEmpty())
+    }
+
+    @Test
+    fun picturesAreFreedAndTheirTexturesUsedAgain() {
+        val device = CountingDevice()
+        val layer = RasterLayer(TestSource(TileGrid.webMercator()), cachedTiles = 60)
+        val scene = scene(layer, WebMercator)
+        val renderer = MapRenderer(device, scene, 0)
+        repeat(1500) {
+            if (it % 15 == 0) scene.view.lookAt(-170.0 + it * 0.2, 30.0, 1000.0)
+            renderer.draw(it * 16, 10f)
+        }
+        assertTrue(device.textures <= 80, "${device.textures} textures")
+        assertTrue(device.buffers < 400, "${device.buffers} buffers")
+        val before = device.textures
+        scene.removeRaster(layer)
+        scene.addRaster(layer)
+        repeat(20) { renderer.draw(it * 16, 10f) }
+        assertEquals(before, device.textures)
+    }
+
+    private class CountingDevice : GraphicsDevice {
+        var textures = 0
+        var buffers = 0
+        override fun createPipeline(
+            vertexShader: String, fragmentShader: String, attributes: List<Attribute>, blends: Boolean,
+        ) = 0
+        override fun createBuffer(pipeline: Int) = buffers++
+        override fun resizeBuffer(buffer: Int, size: Int) = Unit
+        override fun writeBuffer(buffer: Int, data: IntArray, from: Int, to: Int) = Unit
+        override fun createTexture(mipmaps: Boolean) = textures++
+        override fun resizeTexture(texture: Int, width: Int, height: Int) = Unit
+        override fun writeTexture(
+            texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int,
+        ) = Unit
+        override fun writeTexture(texture: Int, image: RasterImage) = check(texture < textures)
+        override fun bindTexture(texture: Int) = check(texture in 0 until textures)
+        override fun beginFrame(width: Int, height: Int, rgb: Int) = Unit
+        override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) = Unit
+    }
+}

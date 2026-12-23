@@ -268,6 +268,11 @@ class ItemClusteringTest {
             data.copyInto(buffers[buffer], from, from, to)
         }
 
+        override fun createTexture(mipmaps: Boolean) = 0
+        override fun resizeTexture(texture: Int, width: Int, height: Int) = Unit
+        override fun writeTexture(texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int) = Unit
+        override fun bindTexture(texture: Int) = Unit
+
         override fun beginFrame(width: Int, height: Int, rgb: Int) = drawn.clear()
 
         override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {

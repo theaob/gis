@@ -17,9 +17,16 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 Drag to move, scroll to zoom. In the browser, buttons change the projection. On the desktop, keys
 1 to 4 do, and 0 shows the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
 
+The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
+browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
+click switches a label on or off, S switches between symbols and arrows, and L hides all labels.
+
 To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
 card, and keep the window visible.
+
+**Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
+file from your computer. On the desktop, B changes the background, and `-Pfile=map.mbtiles` opens a file.
 
 ## Web page
 
@@ -36,14 +43,17 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, UTM, polar stereographic | 34 KB |
+| `core` | Geometry in flat arrays, Web Mercator, equirectangular, UTM, polar stereographic | 36 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, clustering, line layers, renderer for OpenGL and WebGL | 52 KB |
+| `map` | View, moving items, icons, labels, clustering, line and raster layers, renderer for OpenGL and WebGL | 131 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF. Optional | 138 KB |
+| `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 118 KB compressed, plus map data.
+The whole browser prototype, with the Kotlin runtime, is 168 KB compressed, plus map data. The
+military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 ## How it works
 
@@ -55,6 +65,74 @@ The whole browser prototype, with the Kotlin runtime, is 118 KB compressed, plus
   in the world, so items don't shake when zoomed in.
 - **One renderer, thin platforms.** The shaders and the renderer are shared. A platform only
   implements `GraphicsDevice`, about 100 lines.
+
+## Raster maps
+
+```kotlin
+scene.addRaster(RasterLayer(XyzSource("https://example.com/{z}/{x}/{y}.png", attribution = "© Example")))
+scene.addRaster(RasterLayer(WmsSource("https://example.com/wms", listOf("depth")), opacity = 0.6f))
+
+// Opening a file suspends. On the desktop it answers on another thread, so go back to the one that draws.
+val file = MbTilesSource.open(FileSource(File("map.mbtiles")))   // in the browser: BlobSource
+val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
+```
+
+- **Pictures follow the projection.** Each tile is drawn as a mesh that is bent to the projection of
+  the map. A projection change moves the tiles that are there and loads none of them again.
+- **Tiles load as needed**, from the middle of the screen outwards. Until one arrives, a coarser or
+  finer one fills its place. The layer keeps 256 pictures (64 MB) and forgets the oldest.
+- **No extra libraries.** MBTiles and GeoTIFF are read in pure Kotlin, piece by piece, so files can be
+  larger than the memory.
+- GeoTIFF works with up to 8 bits per colour, uncompressed or with Deflate, LZW, PackBits or JPEG, in
+  EPSG:4326, 3857, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
+- Your own source is a class with one function, `TileSource.load`.
+- Show `attribution` on the map. In a browser, a server must allow other websites to use it (CORS).
+
+## Military symbols
+
+```kotlin
+val symbols = SymbolIcons(JavaSymbolSource(), scene.icons)   // in the browser: loadSymbolSource
+val fighter = SymbolCode.of(Identity.HOSTILE, SymbolSet.AIR, "110104")
+items.setIcon(item, symbols.icon(fighter))
+items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
+```
+
+- Units, equipment, installations, activities and every other symbol with one position can be drawn.
+  `canDraw` tells if the standard has a symbol. Lines and areas (tactical graphics) are not there yet.
+- Items with the same symbol share one picture, so 100,000 of them are still drawn in one go. A map
+  has room for a few thousand different pictures.
+- `Amplifier` adds text around a symbol. Text that differs for every item belongs in a label.
+- The pictures come from [mil-sym-java](https://github.com/missioncommand/mil-sym-java) and
+  [mil-sym-ts](https://github.com/missioncommand/mil-sym-ts), Apache License 2.0. They support
+  MIL-STD-2525D change 1, codes that start with 11.
+- In the browser, a bundler or an import map has to provide `@armyc2.c5isr.renderer/mil-sym-ts-web`.
+  `prototype/src/wasmJsMain/resources/index.html` shows how.
+
+## Labels
+
+Every item can have a label, joined to it by a line. The label follows its item.
+
+```kotlin
+val labels = ItemLabels(items, icons, AwtLabelFont(font))    // in the browser: CanvasLabelFont
+val scene = MapScene(view, lines, items, icons, labels)
+
+labels.set(item, "Fuel", "78%")            // adds or changes a field, at any time
+labels.setEnabled(item, false)             // switches one label off
+labels.move(item, deltaX, deltaY)          // while the user drags the label under labels.itemAt(x, y)
+
+labels.formatter = LabelFormatter { item, fields, label ->      // any layout, with live values
+    label.line("Track $item")
+    label.line("${items.speed(item).toInt()} m/s", rgb = 0xB4CBD6)
+    fields["Fuel"]?.let { label.line("Fuel $it") }
+}
+```
+
+- A label that would cover another one is left out, unless `avoidOverlap` is off. Labels that a user
+  has moved are always drawn.
+- `maxMetresPerPixel` hides labels when zoomed out.
+- Letters are placed one by one, so scripts that join letters, such as Arabic, don't look right yet.
+- With clustering, an item in a group has no symbol and no label. `keepSingle = labels::isMoved` keeps
+  the items out of groups whose labels were moved.
 
 ## Clustering
 
@@ -88,6 +166,8 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | --- | --- | --- |
 | Projection change, 100,000 items and 108,000 static points, processor work | 26 ms | 70 ms |
 | Processor work per frame at 60 frames per second, before the upload | 0.3 ms | 1.3 ms |
+| The same with 100,000 labelled items, about 250 labels fit, zoomed in to a region | 3.7 ms | 4.6 ms |
+| The same, whole world on the screen, about 160 labels fit | 6.0 ms | 14 ms |
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.3 ms (4.1×) | 5.5 ms (11.5×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.7×) | 44 ms (6.1×) |
@@ -101,6 +181,8 @@ Frame rates on real graphics cards are not measured yet.
 
 - The API will change. Nothing is published to Maven Central.
 - Polygons are drawn as outlines, without a fill.
+- Raster maps: no GeoTIFF with 16-bit or decimal values, no WebP on the desktop, no reading of WMS
+  capabilities, and no WMTS beyond servers that a tile address can describe.
 - `MovingItems` must be updated on the thread that draws.
 - If the browser resets the graphics card, the page has to be reloaded.
 

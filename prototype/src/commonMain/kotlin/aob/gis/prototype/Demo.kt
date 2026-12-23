@@ -5,7 +5,12 @@ import aob.gis.geometry.GeometryBatch
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
+import aob.gis.map.IconAtlas
 import aob.gis.map.ItemClustering
+import aob.gis.map.ItemLabels
+import aob.gis.map.LabelFont
+import aob.gis.map.LabelFormatter
+import aob.gis.map.LabelStyle
 import aob.gis.map.LineLayer
 import aob.gis.map.MapScene
 import aob.gis.map.MapView
@@ -13,25 +18,87 @@ import aob.gis.map.MovingItems
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
+import aob.gis.symbols.SymbolIcons
+import aob.gis.symbols.SymbolSource
 import kotlin.math.ln
+import kotlin.math.roundToInt
 
 /** The map that every prototype window shows: coastlines, a grid and simulated moving items. */
-class Demo(landGeoJson: ByteArray, itemCount: Int = ITEM_COUNT, width: Int, height: Int) {
+class Demo(
+    landGeoJson: ByteArray,
+    itemCount: Int = ITEM_COUNT,
+    width: Int,
+    height: Int,
+    labelFont: LabelFont? = null,
+    private val pixelRatio: Float = 1f,
+) {
     private val land = GeoJson.read(landGeoJson).geometries
     private val grid = coordinateGrid()
+
+    private val items = MovingItems(itemCount)
+    private val icons = IconAtlas()
+    val labels: ItemLabels? = labelFont?.let { ItemLabels(items, icons, it, labelStyle()) }
 
     val scene = MapScene(
         view = MapView(WebMercator, width, height),
         lines = listOf(LineLayer(grid, 0x1D3645, 1f), LineLayer(land, 0x5B8296, 1.25f)),
-        items = MovingItems(itemCount),
+        items = items,
+        icons = icons,
+        labels = labels,
     )
     val feed = SimulatedFeed(scene.items)
     val stats = FrameStats()
+    private var symbols: SymbolIcons? = null
     val staticPoints: Int get() = land.pointCount + grid.pointCount
 
     /** Position of the current projection in [PROJECTIONS]. */
     var projection = 0
         private set
+
+    val background = Background(scene) { if (projection != 0) changeProjection(0) }
+
+    init {
+        labels?.maxMetresPerPixel = LABELS_FROM_METRES_PER_PIXEL / pixelRatio
+        labels?.formatter = LabelFormatter { item, fields, label ->
+            label.borderRgb = SimulatedFeed.SIDE_COLORS[feed.sides[item].toInt()]
+            label.line(name(item))
+            val knots = items.speed(item) / SimulatedFeed.TIME_FACTOR * KNOTS_PER_METRE_PER_SECOND
+            val course = ((items.course(item) % 360 + 360) % 360).toInt()
+            label.line("${knots.roundToInt()} kn  $course°", 0xB4CBD6)
+            for ((name, value) in fields) label.line("$name: $value", 0xFFD166)
+        }
+    }
+
+    /** A made-up name, such as `HOS 00042`. */
+    fun name(item: Int): String = "${SIDE_NAMES[feed.sides[item].toInt()]} ${item.toString().padStart(5, '0')}"
+
+    val showsSymbols: Boolean get() = symbols != null
+
+    /** Draws the items as MIL-STD-2525D symbols. */
+    fun showSymbols(source: SymbolSource) {
+        val symbols = SymbolIcons(source, icons, (SYMBOL_SIZE * pixelRatio).roundToInt())
+        this.symbols = symbols
+        for (item in 0 until items.capacity) items.setIcon(item, symbols.icon(DemoSymbols.code(feed, item)))
+    }
+
+    /** Draws the items as arrows. */
+    fun showArrows() {
+        symbols = null
+        for (item in 0 until items.capacity) items.setIcon(item, 0)
+    }
+
+    /** Symbols shrink when zoomed out, so that they don't cover the whole map. */
+    fun iconScale(): Float = itemSize(pixelRatio) / (MAX_ITEM_SIZE * pixelRatio)
+
+    /** The item with a label or a symbol at a pixel, or -1. */
+    fun itemAt(x: Float, y: Float, nowMillis: Int): Int {
+        val label = labels?.itemAt(x, y) ?: -1
+        return if (label >= 0) label else scene.itemAt(x, y, nowMillis, SYMBOL_SIZE / 2 * iconScale() * pixelRatio)
+    }
+
+    private fun labelStyle() = LabelStyle(
+        padding = 5 * pixelRatio, lineWidth = pixelRatio, offsetX = 26 * pixelRatio, offsetY = -44 * pixelRatio,
+    )
 
     fun changeProjection(index: Int) {
         val view = scene.view
@@ -44,7 +111,11 @@ class Demo(landGeoJson: ByteArray, itemCount: Int = ITEM_COUNT, width: Int, heig
 
     /** Shows nearby items as one marker, or every item again. */
     fun groupItems(on: Boolean, pixelRatio: Float) {
-        scene.clustering = if (on) ItemClustering(spacingPixels = 56f * pixelRatio) else null
+        scene.clustering = if (on) ItemClustering(
+            spacingPixels = 56f * pixelRatio,
+            // Someone who moved a label wants to keep an eye on that item.
+            keepSingle = labels?.let { labels -> labels::isMoved },
+        ) else null
     }
 
     /** Zooms in on the group at a pixel, and returns false if there is none. */
@@ -60,7 +131,7 @@ class Demo(landGeoJson: ByteArray, itemCount: Int = ITEM_COUNT, width: Int, heig
     /** Length of an item in pixels: small enough to see the map behind it, larger when close. */
     fun itemSize(pixelRatio: Float): Float {
         val zoom = ln(WORLD_METRES_PER_PIXEL / (scene.view.metresPerPixel * pixelRatio)) / ln(2.0)
-        return (4 + zoom.toFloat()).coerceIn(4f, 12f) * pixelRatio
+        return (4 + zoom.toFloat()).coerceIn(4f, MAX_ITEM_SIZE) * pixelRatio
     }
 
     companion object {
@@ -68,6 +139,11 @@ class Demo(landGeoJson: ByteArray, itemCount: Int = ITEM_COUNT, width: Int, heig
         const val BACKGROUND = 0x0B1A24
 
         private const val WORLD_METRES_PER_PIXEL = 40_000.0
+        private const val MAX_ITEM_SIZE = 12f
+        private const val SYMBOL_SIZE = 36f
+        private const val LABELS_FROM_METRES_PER_PIXEL = 2_500.0
+        private const val KNOTS_PER_METRE_PER_SECOND = 1.943844f
+        private val SIDE_NAMES = listOf("FRD", "HOS", "NEU", "UNK")
 
         val PROJECTIONS = listOf(
             "Web Mercator" to { _: MapView -> WebMercator },

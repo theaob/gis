@@ -20,7 +20,8 @@ public enum class Attribute(public val ints: Int) {
  * and its shaders are shared, and a platform only adds this small class.
  *
  * Everything is drawn as instances of a four-corner strip. Attributes take shader locations in
- * the order given, from 0. Uniforms are named `ints` (`ivec4`) and `floats` (`vec4` array).
+ * the order given, from 0. Uniforms are named `ints` (`ivec4`), `floats` (`vec4` array) and
+ * `image` (`sampler2D`).
  */
 public interface GraphicsDevice {
     /**
@@ -45,6 +46,37 @@ public interface GraphicsDevice {
 
     /** Copies ints `from until to` of [data] to the same place in the buffer. */
     public fun writeBuffer(buffer: Int, data: IntArray, from: Int, to: Int)
+
+    /**
+     * Creates an empty texture and returns its number.
+     *
+     * @param mipmaps also keeps smaller copies, for a texture that is drawn smaller than it is.
+     */
+    public fun createTexture(mipmaps: Boolean = false): Int
+
+    /** Gives the texture this size. The old content is lost. */
+    public fun resizeTexture(texture: Int, width: Int, height: Int)
+
+    /**
+     * Copies pixels into a part of the texture. Each pixel has red first in memory, then green,
+     * blue and alpha, and its colour is multiplied by its alpha.
+     *
+     * @param pixels rows without gaps, starting at index [from].
+     */
+    public fun writeTexture(texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int = 0)
+
+    /**
+     * Replaces the texture with a picture, whose size may differ from the last one. A device that
+     * has its own kind of [RasterImage] overrides this.
+     */
+    public fun writeTexture(texture: Int, image: RasterImage) {
+        require(image is PixelImage) { "This device draws PixelImage only" }
+        resizeTexture(texture, image.width, image.height)
+        writeTexture(texture, 0, 0, image.width, image.height, image.pixels)
+    }
+
+    /** Uses the texture for the following [draw] calls. */
+    public fun bindTexture(texture: Int)
 
     /** Starts a frame of this many pixels, filled with one colour. */
     public fun beginFrame(width: Int, height: Int, rgb: Int)

@@ -1,5 +1,6 @@
 package aob.gis.map
 
+import aob.gis.geometry.Bounds
 import aob.gis.projection.Projection
 import kotlin.math.PI
 import kotlin.math.abs
@@ -59,6 +60,28 @@ public class MapView(projection: Projection, width: Int, height: Int) {
         if (point[0].isNaN()) return
         this.metresPerPixel = limitScale(metresPerPixel)
         moveTo(point[0], point[1])
+    }
+
+    /**
+     * Shows an area, such as that of a map file, as large as fits on the screen.
+     *
+     * @param areaProjection the projection of [area], which may differ from that of the view.
+     * @return false, without moving, if the projection of the view cannot show the area.
+     */
+    public fun showArea(area: Bounds, areaProjection: Projection): Boolean {
+        val points = DoubleArray((AREA_STEPS + 1) * (AREA_STEPS + 1) * 2)
+        for (i in 0 until points.size / 2) {
+            points[2 * i] = area.minX + area.width * (i % (AREA_STEPS + 1)) / AREA_STEPS
+            points[2 * i + 1] = area.minY + area.height * (i / (AREA_STEPS + 1)) / AREA_STEPS
+        }
+        areaProjection.inverse(points, 0, points, 0, points.size / 2)
+        projection.forward(points, 0, points, 0, points.size / 2)
+        val xs = points.filterIndexed { i, value -> i % 2 == 0 && !value.isNaN() }
+        val ys = points.filterIndexed { i, value -> i % 2 == 1 && !value.isNaN() }
+        if (xs.isEmpty()) return false
+        metresPerPixel = limitScale(maxOf((xs.max() - xs.min()) / width, (ys.max() - ys.min()) / height))
+        moveTo((xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2)
+        return true
     }
 
     /** Moves the map with a pointer that travelled this many pixels, right and down. */
@@ -124,6 +147,7 @@ public class MapView(projection: Projection, width: Int, height: Int) {
 
     private companion object {
         const val MIN_METRES_PER_PIXEL = 0.05
+        const val AREA_STEPS = 8
 
         /** How many projected metres stand for one real metre at a position. */
         fun scaleFactor(projection: Projection, longitude: Double, latitude: Double): Double {
