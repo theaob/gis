@@ -181,9 +181,19 @@ fun itemAt(x: Double, y: Double): Int = demo.itemAt(x.toFloat(), y.toFloat(), la
 @JsExport
 fun itemName(item: Int): String = demo.name(item)
 
+/** Takes hold of the label within [radius] pixels, and returns its item or -1. */
 @JsExport
-fun moveLabel(item: Int, deltaX: Double, deltaY: Double) {
-    demo.labels?.move(item, deltaX.toFloat(), deltaY.toFloat())
+fun startLabelDrag(x: Double, y: Double, radius: Double): Int =
+    demo.labels?.startDrag(x.toFloat(), y.toFloat(), radius.toFloat()) ?: -1
+
+@JsExport
+fun dragLabel(x: Double, y: Double) {
+    demo.labels?.dragTo(x.toFloat(), y.toFloat())
+}
+
+@JsExport
+fun endLabelDrag() {
+    demo.labels?.endDrag()
 }
 
 @JsExport

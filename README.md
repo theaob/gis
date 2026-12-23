@@ -149,7 +149,10 @@ val scene = MapScene(view, lines, items, icons, labels)
 
 labels.set(item, "Fuel", "78%")            // adds or changes a field, at any time
 labels.setEnabled(item, false)             // switches one label off
-labels.move(item, deltaX, deltaY)          // while the user drags the label under labels.itemAt(x, y)
+
+labels.startDrag(x, y)                     // pointer down: takes hold of the label there, if any
+labels.dragTo(x, y)                        // pointer moves: the label stays under it
+labels.endDrag()                           // pointer up
 
 labels.formatter = LabelFormatter { item, fields, label ->      // any layout, with live values
     label.line("Track $item")
@@ -158,6 +161,9 @@ labels.formatter = LabelFormatter { item, fields, label ->      // any layout, w
 }
 ```
 
+- A user can drag a label as far away as they like. It stays joined to its symbol by the line and
+  follows it at the new distance. `resetPosition` puts it back, and `move` moves it from code.
+- For touch, give `startDrag` a radius of about 12 pixels times the pixel ratio.
 - A label that would cover another one is left out. Labels that a user has moved are always drawn.
 - `avoidOverlap = false` shows the labels of all items, one above the other where they are close
   together. Labels that others cover completely cost almost nothing, so this works with 100,000 items.

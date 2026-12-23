@@ -49,7 +49,7 @@
     position: absolute; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px));
     display: grid; justify-items: start; gap: 12px; pointer-events: none;
   }
-  #left > * { pointer-events: auto; }
+  #left > :not(#hint) { pointer-events: auto; }
   #problem {
     margin: 0;
     padding: 10px 14px; background: #3d1f1af2; border: 1px solid #a5583f; overflow-wrap: anywhere;
@@ -73,6 +73,9 @@
   #debug input { width: 100%; min-width: 0; min-height: 40px; margin: 0; accent-color: #80e0ff; font: inherit; }
   #debug input[type=number] { padding: 0 10px; border: 1px solid #37596b; background: #0b1a24; color: inherit; }
   #debug p { margin: 0; color: #b4cbd6; white-space: pre-line; font-variant-numeric: tabular-nums; }
+  #hint {
+    margin: 0; padding: 8px 14px; background: #12283ff2; border: 1px solid #37596b;
+  }
   #report {
     position: absolute; left: 16px; bottom: 16px; max-width: min(720px, calc(100% - 32px));
     padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b;
@@ -115,6 +118,7 @@
 <main>
   <canvas id="map" aria-label="Map with moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
   <div id="left">
+    <p id="hint" hidden>Drag a label to move it away from its symbol</p>
     <p id="problem" role="alert" hidden></p>
     <section id="debug" aria-label="Debug" hidden>
       <h2>Debug</h2>
@@ -369,7 +373,6 @@
     setting("count", [100, 1e3, 1e4, 25e3, 5e4, 1e5, 2e5, 5e5, 1e6], MAX_ITEMS, items, value => {
       items = value;
       if (selected >= items) select(-1);
-      if (dragged >= items) dragged = -1;
       map.setItemCount(items);
       startCounting();
     });
@@ -415,22 +418,35 @@
     // The place where a press began, until it turns into a drag or a pinch.
     let press = null;
     // The item whose label is being dragged, or -1.
-    let dragged = -1;
+    let dragged = -1, hasDragged = false;
     canvas.onpointerdown = event => {
       canvas.setPointerCapture(event.pointerId);
       press = pointers.size ? null : [event.offsetX, event.offsetY];
       pointers.set(event.pointerId, [event.offsetX, event.offsetY]);
-      dragged = pointers.size === 1 && !running ? map.labelAt(event.offsetX * ratio, event.offsetY * ratio) : -1;
+      endDrag();
+      if (pointers.size > 1 || running) return;
+      // A finger is less exact than a mouse.
+      const radius = event.pointerType === "mouse" ? 0 : 12;
+      dragged = map.startLabelDrag(event.offsetX * ratio, event.offsetY * ratio, radius * ratio);
     };
-    canvas.onpointercancel = event => pointers.delete(event.pointerId);
+    function endDrag() {
+      map.endLabelDrag();
+      dragged = -1;
+    }
+    canvas.onpointercancel = event => {
+      pointers.delete(event.pointerId);
+      endDrag();
+    };
     canvas.onpointerup = event => {
       pointers.delete(event.pointerId);
       if (press && !running) {
         const [x, y] = [press[0] * ratio, press[1] * ratio];
         // Labels lie above groups, and groups above items.
-        if (map.labelAt(x, y) >= 0 || !map.openGroup(x, y)) select(map.itemAt(x, y));
+        if (dragged >= 0) select(dragged);
+        else if (!map.openGroup(x, y)) select(map.itemAt(x, y));
       }
       press = null;
+      endDrag();
     };
     canvas.onpointermove = event => {
       map.pointAt(event.offsetX * ratio, event.offsetY * ratio);
@@ -445,7 +461,8 @@
       if (press && Math.hypot(now[0] - press[0], now[1] - press[1]) < 5) return;
       press = null;
       if (dragged >= 0) {
-        map.moveLabel(dragged, (now[0] - last[0]) * ratio, (now[1] - last[1]) * ratio);
+        map.dragLabel(now[0] * ratio, now[1] * ratio);
+        hasDragged = true;
         pointers.set(event.pointerId, now);
         return;
       }
@@ -511,6 +528,8 @@
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();
+        // Shown until the first drag.
+        element("hint").hidden = hasDragged || running || map.labelCount() === 0;
         const speed = map.readStats();
         const groups = grouped ? `. ${map.groupCount()} groups` : "";
         status.textContent = running
