@@ -101,7 +101,7 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
             "Latest satellite pass (WMS)" to {
                 WmsSource(
                     "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi",
-                    listOf("MODIS_Terra_CorrectedReflectance_TrueColor"),
+                    listOf("VIIRS_NOAA21_CorrectedReflectance_TrueColor"),
                     epsg = 4326,
                     grid = TileGrid.geographic(maxZoom = 7, tileSize = 512),
                     attribution = NASA,
