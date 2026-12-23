@@ -321,7 +321,9 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 
 AoB GIS reads properties only when you ask for them, which is part of its lead on features.
 
-Frame rates on real graphics cards are not measured yet.
+On a Mac mini with an Apple M4, the browser version draws a million moving items in 5.6 ms per frame,
+with the whole world in view and one update per second for each item. With heading lines it takes
+11.9 ms, and with the labels of all items as well, 20 to 30 ms.
 
 ## Known limits of 0.1
 
