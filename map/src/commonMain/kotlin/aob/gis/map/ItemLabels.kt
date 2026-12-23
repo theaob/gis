@@ -367,12 +367,10 @@ public class ItemLabels(
 
     /** Adds the labels of all other items that are drawn. */
     private fun findOthers(scene: MapScene, placement: ScreenPlacement) {
-        val clustering = scene.clustering
-        val drawn = clustering?.singles ?: scene.visibleItems.items
-        val count = clustering?.singleCount ?: scene.visibleItems.count
+        val drawn = scene.drawnItems
         // The copies are next to each other, which matters for a hundred thousand of them.
-        val records = clustering?.singleRecords ?: scene.visibleItems.records
-        for (i in 0 until count) {
+        val records = scene.drawnRecords
+        for (i in 0 until scene.drawnCount) {
             val item = drawn[i]
             if (!placement.locateRecord(records, i * MovingItems.RECORD_SIZE, 0f)) continue
             if (hasFlag(item, MOVED) || !canHaveLabel(item)) continue

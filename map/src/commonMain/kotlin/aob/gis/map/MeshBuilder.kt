@@ -56,9 +56,9 @@ public class MeshBuilder(private val scene: MapScene) {
         val items = scene.items
         val records = items.records
         val icons = scene.icons
-        val clustering = scene.refreshItems(nowMillis, sizePixels, iconScale)
-        val drawn = clustering?.singles ?: scene.visibleItems.items
-        val drawnCount = clustering?.singleCount ?: scene.visibleItems.count
+        scene.refreshItems(nowMillis, sizePixels, iconScale)
+        val drawn = scene.drawnItems
+        val drawnCount = scene.drawnCount
         reserve(drawnCount)
         val placement = ScreenPlacement(scene, nowMillis)
         var count = 0
@@ -83,13 +83,15 @@ public class MeshBuilder(private val scene: MapScene) {
         val headings = scene.headings ?: return 0
         val records = scene.items.records
         val icons = scene.icons
-        scene.refreshClustering(nowMillis)
-        reserve(scene.items.capacity * 2)
+        scene.refreshItems(nowMillis, sizePixels, iconScale)
+        val drawn = scene.drawnItems
+        reserve(scene.drawnCount * 2)
         val placement = ScreenPlacement(scene, nowMillis)
         val length = headings.lengthPixels * iconScale
         val head = headings.headPixels * iconScale
         var count = 0
-        for (item in 0 until scene.items.capacity) {
+        for (i in 0 until scene.drawnCount) {
+            val item = drawn[i]
             val record = item * MovingItems.RECORD_SIZE
             val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
             val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])

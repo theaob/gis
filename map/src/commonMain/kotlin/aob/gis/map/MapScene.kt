@@ -32,6 +32,13 @@ public class MapScene(
     /** The items to draw while [clustering] is off. */
     internal val visibleItems = VisibleItems(this)
 
+    /** The items of this frame that are drawn one by one, from bottom to top, after [refreshItems]. */
+    internal val drawnItems: IntArray get() = clustering?.singles ?: visibleItems.items
+    internal val drawnCount: Int get() = clustering?.singleCount ?: visibleItems.count
+
+    /** Copies of their records, next to each other. */
+    internal val drawnRecords: IntArray get() = clustering?.singleRecords ?: visibleItems.records
+
     internal val tileSlots = TileSlots()
 
     /**

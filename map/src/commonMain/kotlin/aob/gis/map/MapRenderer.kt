@@ -148,7 +148,7 @@ public class MapRenderer(
             floats[9] = it.widthPixels
             floats[10] = it.headPixels
             val buffer = if (clustering == null) itemBuffer else singleBuffer
-            device.draw(headingPipeline, buffer, clustering?.singleCount ?: scene.items.capacity, ints, floats)
+            device.draw(headingPipeline, buffer, scene.drawnCount, ints, floats)
         }
         if (clustering == null) {
             device.draw(itemPipeline, itemBuffer, scene.visibleItems.count, ints, floats)
