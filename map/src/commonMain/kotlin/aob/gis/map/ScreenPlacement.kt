@@ -42,9 +42,13 @@ internal class ScreenPlacement(scene: MapScene, private val nowMillis: Int) {
      * screen by more than [margin] pixels.
      */
     fun locate(item: Int, margin: Float): Boolean {
-        val record = item * MovingItems.RECORD_SIZE
-        if (records[record + MovingItems.COLOR] == 0) return false
         if (clustering != null && clustering.groupOf(item) >= 0) return false
+        return locateRecord(records, item * MovingItems.RECORD_SIZE, margin)
+    }
+
+    /** The same for a copy of an item's record, whether it is in a group or not. */
+    fun locateRecord(records: IntArray, record: Int, margin: Float): Boolean {
+        if (records[record + MovingItems.COLOR] == 0) return false
         val seconds = MovingItems.predictedSeconds(records[record + MovingItems.TIME], nowMillis)
         val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
         val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])

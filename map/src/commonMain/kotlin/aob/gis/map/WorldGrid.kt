@@ -31,6 +31,6 @@ internal class WorldGrid(projection: Projection) {
         const val RANGE = 4294967296.0
 
         /** Rounds to a whole number and lets it overflow, which is how the world wraps around. */
-        fun wrap(units: Double): Int = kotlin.math.round(units).toLong().toInt()
+        fun wrap(units: Double): Int = kotlin.math.floor(units + 0.5).toLong().toInt()
     }
 }

@@ -4,9 +4,10 @@ import aob.gis.map.MovingItems
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.random.Random
+import kotlin.time.TimeSource
 
 /**
  * Stands in for a live feed. Every item gets [updatesPerSecond] new positions per second, in a
@@ -15,8 +16,6 @@ import kotlin.random.Random
 class SimulatedFeed(private val items: MovingItems) {
     private val random = Random(2026)
     private var order = shuffledItems()
-    private var courses = FloatArray(items.capacity)
-    private var speeds = FloatArray(items.capacity)
 
     /** Time of the last position of each item. */
     private var times = DoubleArray(items.capacity)
@@ -57,8 +56,6 @@ class SimulatedFeed(private val items: MovingItems) {
         require(count > 0) { "The feed needs an item" }
         val before = items.capacity
         items.resize(count)
-        courses = courses.copyOf(count)
-        speeds = speeds.copyOf(count)
         times = times.copyOf(count)
         kinds = kinds.copyOf(count)
         sides = sides.copyOf(count)
@@ -81,9 +78,9 @@ class SimulatedFeed(private val items: MovingItems) {
             longitude = hub.first + (random.nextDouble() + random.nextDouble() - 1) * 25
             latitude = hub.second + (random.nextDouble() + random.nextDouble() - 1) * 15
         }
-        courses[item] = random.nextFloat() * 360f
+        val course = random.nextFloat() * 360f
         kinds[item] = random.nextInt(3).toByte()
-        speeds[item] = when (kinds[item].toInt()) {
+        val speed = when (kinds[item].toInt()) {
             0 -> 5f + random.nextFloat() * 7f
             1 -> 10f + random.nextFloat() * 20f
             else -> 180f + random.nextFloat() * 100f
@@ -91,11 +88,16 @@ class SimulatedFeed(private val items: MovingItems) {
         sides[item] = random.nextInt(SIDE_COLORS.size).toByte()
         times[item] = lastAdvance
         items.setColor(item, SIDE_COLORS[sides[item].toInt()])
-        items.update(item, longitude, latitude, courses[item], speeds[item], lastAdvance.toInt())
+        items.update(item, longitude, latitude, course, speed, lastAdvance.toInt())
     }
 
-    /** Sends every update that is due by [nowMillis]. */
-    fun advance(nowMillis: Double) {
+    /**
+     * Sends every update that is due by [nowMillis].
+     *
+     * @param longestMillis after this time the rest is dropped, so that a rate that is too high for
+     * the computer slows down the updates and not the map.
+     */
+    fun advance(nowMillis: Double, longestMillis: Double = Double.POSITIVE_INFINITY) {
         lastAdvance = nowMillis
         if (updatesPerSecond == 0.0) return
         val round = 1000 / updatesPerSecond
@@ -103,7 +105,13 @@ class SimulatedFeed(private val items: MovingItems) {
         // After a long pause, such as a hidden browser tab, one update per item is enough. The same
         // goes for a rate that is faster than the frames.
         lastUpdate = maxOf(lastUpdate, nowMillis - round)
+        val start = TimeSource.Monotonic.markNow()
+        var sent = 0
         while (lastUpdate + step <= nowMillis) {
+            if (++sent % 1024 == 0 && start.elapsedNow().inWholeMicroseconds > longestMillis * 1000) {
+                lastUpdate = nowMillis
+                break
+            }
             lastUpdate += step
             update(order[turn], lastUpdate)
             turn = (turn + 1) % items.capacity
@@ -115,23 +123,34 @@ class SimulatedFeed(private val items: MovingItems) {
         // The map stops an item without news after ten seconds, so it goes on from there.
         val seconds = ((timeMillis - times[item]) / 1000).coerceIn(0.0, MAX_SECONDS)
         times[item] = maxOf(times[item], timeMillis)
-        val course = courses[item] * PI / 180
-        val distance = speeds[item] * seconds / METRES_PER_DEGREE
-        var latitude = items.latitude(item) + distance * cos(course)
-        var longitude = items.longitude(item) + distance * sin(course) / cos(items.latitude(item) * PI / 180)
+        var course = items.course(item)
+        val speed = items.speed(item)
+        val distance = speed * seconds / METRES_PER_DEGREE
+        val before = items.latitude(item)
+        var latitude = before + distance * cosine(course.toDouble())
+        var longitude = items.longitude(item) + distance * cosine(course - 90.0) / cosine(before)
         // Turn back shortly before a pole, where longitude stops making sense.
         if (latitude > MAX_LATITUDE || latitude < -MAX_LATITUDE) {
             latitude = latitude.coerceIn(-MAX_LATITUDE, MAX_LATITUDE)
-            courses[item] = 180f - courses[item]
+            course = 180f - course
         }
         if (longitude > 180) longitude -= 360 else if (longitude < -180) longitude += 360
-        courses[item] += (random.nextFloat() - 0.5f) * 4f * sqrt(seconds).toFloat()
-        items.update(item, longitude, latitude, courses[item], speeds[item], times[item].toInt())
+        course += (random.nextFloat() - 0.5f) * 4f * sqrt(seconds).toFloat()
+        items.update(item, longitude, latitude, course, speed, times[item].toInt())
     }
+
+    /** From a table, because a feed that costs more than the map would spoil every measurement. */
+    private fun cosine(degrees: Double): Double =
+        COSINES[(degrees * STEPS_PER_DEGREE).roundToInt() and COSINES.size - 1]
 
     companion object {
         /** Real speeds are too slow to see on a world map, so the simulation runs faster. */
         const val TIME_FACTOR = 20f
+        private val COSINES = DoubleArray(1 shl 16) { cos(it * 2 * PI / (1 shl 16)) }
+        private const val STEPS_PER_DEGREE = (1 shl 16) / 360.0
+        /** Time for updates in each frame of a window, about half of it. */
+        const val LONGEST_MILLIS = 8.0
+
         private const val MAX_SECONDS = 10.0
         private const val METRES_PER_DEGREE = 111_195.0
         private const val MAX_LATITUDE = 89.5

@@ -139,7 +139,7 @@ private class SkiaPainter(
         } else if (!interval.isNaN()) {
             demo.stats.intervals.add(interval)
         }
-        demo.feed.advance(started)
+        demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
 
         canvas.clear(OPAQUE or Demo.BACKGROUND)
         for (raster in demo.scene.rasters) drawRaster(canvas, raster, started.toInt())

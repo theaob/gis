@@ -46,7 +46,7 @@ fun main(args: Array<String>) {
         demo.drawing.update()
         demo.terrain.update()
         if (benchmark != null) benchmark.frameStarted(started, interval) else demo.stats.intervals.add(interval)
-        demo.feed.advance(started)
+        demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
         renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)), demo.iconScale())
         val work = clock.millis() - started
         if (benchmark != null) benchmark.frameFinished(work) else demo.stats.work.add(work)
