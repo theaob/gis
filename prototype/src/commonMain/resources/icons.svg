@@ -7,6 +7,7 @@
   <symbol id="terrain" viewBox="0 0 22 22"><path d="M2 18l6.5-12 4 7 2-3L20 18z"/></symbol>
   <symbol id="open" viewBox="0 0 22 22"><path d="M3 18V4h6l2 3h8v11z"/></symbol>
   <symbol id="symbols" viewBox="0 0 22 22"><path d="M3 5.5h16v11H3zM3 5.5l16 11M19 5.5l-16 11"/></symbol>
+  <symbol id="headings" viewBox="0 0 22 22"><path d="M7.5 9.5l5 5-5 5-5-5zM10 12L19 3m-6 0h6v6"/></symbol>
   <symbol id="labels" viewBox="0 0 22 22"><path d="M3 3.5h7.5l8.5 8.5-7 7L3 11zM7 7.5h.1"/></symbol>
   <symbol id="group" viewBox="0 0 22 22"><path d="M11 3a3 3 0 1 0 .1 0zM6 12a3 3 0 1 0 .1 0zM16 12a3 3 0 1 0 .1 0z"/></symbol>
   <symbol id="draw" viewBox="0 0 22 22"><path d="M3 19l1-5L15 3l4 4L8 18zM12 6l4 4"/></symbol>

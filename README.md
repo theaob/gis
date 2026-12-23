@@ -21,8 +21,8 @@ the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
 
 The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
 browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
-click switches a label on or off, S switches between symbols and arrows, and L goes from the labels
-that fit to all labels and to none. **Labels** in the toolbar does the same.
+click switches a label on or off, S switches between symbols and arrows, H switches the heading lines,
+and L goes from the labels that fit to all labels and to none. **Labels** in the toolbar does the same.
 
 **Debug** in the browser changes the number of symbols and how often each one is updated, while the
 map is running. On the desktop, `+` and `-` change the number, and `.` and `,` the update rate.
@@ -187,6 +187,13 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
 - In the browser, a bundler or an import map has to provide `@armyc2.c5isr.renderer/mil-sym-ts-web`.
   `prototype/src/wasmJsMain/resources/index.html` shows how.
 
+### Heading lines
+
+`scene.headings = HeadingLines()` draws an arrow from every moving item in its direction of travel, the
+direction of movement of the standard. The graphics card does the work, from the course and speed that
+the item already has. `null`, the default, switches them off. The arrow starts at the edge of the
+symbol for land units too, where the standard bends it down from the bottom of the frame.
+
 ## Labels
 
 Every item can have a label, joined to it by a line. The label follows its item.
@@ -200,7 +207,7 @@ labels.setEnabled(item, false)             // switches one label off
 
 labels.startDrag(x, y)                     // pointer down: takes hold of the label there, if any
 labels.dragTo(x, y)                        // pointer moves: the label stays under it
-labels.endDrag()                           // pointer up
+labels.endDrag(nowMillis)                  // pointer up: a double click puts the label back
 
 labels.formatter = LabelFormatter { item, fields, label ->      // any layout, with live values
     label.line("Track $item")
@@ -210,7 +217,7 @@ labels.formatter = LabelFormatter { item, fields, label ->      // any layout, w
 ```
 
 - A user can drag a label as far away as they like. It stays joined to its symbol by the line and
-  follows it at the new distance. `resetPosition` puts it back, and `move` moves it from code.
+  follows it at the new distance. A double click or `resetPosition` puts it back, and `move` moves it from code.
 - For touch, give `startDrag` a radius of about 12 pixels times the pixel ratio.
 - A label that would cover another one is left out. Labels that a user has moved are always drawn.
 - `avoidOverlap = false` shows the labels of all items, one above the other where they are close

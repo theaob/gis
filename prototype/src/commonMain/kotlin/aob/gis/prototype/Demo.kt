@@ -5,6 +5,7 @@ import aob.gis.geometry.GeometryBatch
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
+import aob.gis.map.HeadingLines
 import aob.gis.map.IconAtlas
 import aob.gis.map.ItemClustering
 import aob.gis.map.ItemHighlights
@@ -111,6 +112,17 @@ class Demo(
         val course = items.course(item)
         return course - floor(course / 360) * 360
     }
+
+    /** Draws an arrow from every item in its direction of travel. */
+    var showsHeadings: Boolean
+        get() = scene.headings != null
+        set(value) {
+            scene.headings = if (value) {
+                HeadingLines(22 * pixelRatio, 1.5f * pixelRatio, 7 * pixelRatio)
+            } else {
+                null
+            }
+        }
 
     val showsSymbols: Boolean get() = symbols != null
 

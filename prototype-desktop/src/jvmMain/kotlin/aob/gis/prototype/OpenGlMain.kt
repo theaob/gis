@@ -103,6 +103,7 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
             if (key == GLFW_KEY_B) demo.nextBackground(pixelRatio(window))
             if (key == GLFW_KEY_T) demo.nextTerrain()
             if (key == GLFW_KEY_S) demo.switchSymbols()
+            if (key == GLFW_KEY_H) demo.showsHeadings = !demo.showsHeadings
             if (key == GLFW_KEY_L) demo.switchLabels()
             DRAWING_KEYS[key]?.let(demo::drawingKey)
             if (key == GLFW_KEY_G) demo.groupItems(demo.scene.clustering == null, pixelRatio(window))

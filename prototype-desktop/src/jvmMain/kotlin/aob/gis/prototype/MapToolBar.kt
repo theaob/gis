@@ -54,6 +54,7 @@ internal class MapToolBar(
         main.add(button("open", "Open map file: MBTiles, GeoTIFF or DTED") { openFile() })
         main.addGap()
         main.add(toggle("symbols", "Military symbols (S)", { demo.showsSymbols }) { demo.switchSymbols() })
+        main.add(toggle("headings", "Heading lines (H)", { demo.showsHeadings }) { demo.showsHeadings = !demo.showsHeadings })
         main.add(menu("labels", "Labels (L)", { LABEL_MODES }, { demo.labelMode.ordinal }) { demo.labelMode = LabelMode.entries[it] })
         main.add(toggle("group", "Group nearby items (G)", { demo.scene.clustering != null }) {
             demo.groupItems(demo.scene.clustering == null, pixelRatio())

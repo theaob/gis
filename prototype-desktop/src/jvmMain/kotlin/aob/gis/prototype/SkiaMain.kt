@@ -171,6 +171,7 @@ private class SkiaPainter(
         }
         val now = started.toInt()
         for (shapes in demo.scene.shapes) if (!shapes.aboveItems) drawShapes(canvas, shapes)
+        if (mesh.buildHeadings(now, demo.itemSize(density), demo.iconScale()) > 0) drawMesh(canvas)
         mesh.buildItems(now, demo.itemSize(density), demo.iconScale())
         drawMesh(canvas)
         demo.scene.clustering?.let { drawGroups(canvas, it, now) }
@@ -386,6 +387,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: Item
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)
             if (event.keyCode == KeyEvent.VK_T) demo.nextTerrain()
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
+            if (event.keyCode == KeyEvent.VK_H) demo.showsHeadings = !demo.showsHeadings
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
             DRAWING_KEYS[event.keyCode]?.let(demo::drawingKey)
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, layer.contentScale)

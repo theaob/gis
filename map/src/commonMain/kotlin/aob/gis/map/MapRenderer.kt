@@ -41,6 +41,13 @@ public class MapRenderer(
         listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR, Attribute.INT1),
         blends = true,
     )
+    private val headingPipeline = device.createPipeline(
+        HEADING_VERTEX,
+        HEADING_FRAGMENT,
+        // The same buffers as for the items.
+        listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR, Attribute.INT1),
+        blends = true,
+    )
     private val quadPipeline = device.createPipeline(
         QUAD_VERTEX,
         ITEM_FRAGMENT,
@@ -139,6 +146,13 @@ public class MapRenderer(
         floats[6] = MovingItems.MAX_PREDICTION_SECONDS
         floats[7] = iconScale
         device.bindTexture(iconTexture)
+        scene.headings?.let {
+            floats[8] = it.lengthPixels
+            floats[9] = it.widthPixels
+            floats[10] = it.headPixels
+            val buffer = if (clustering == null) itemBuffer else singleBuffer
+            device.draw(headingPipeline, buffer, clustering?.singleCount ?: scene.items.capacity, ints, floats)
+        }
         if (clustering == null) {
             device.draw(itemPipeline, itemBuffer, scene.items.capacity, ints, floats)
         } else {
@@ -335,6 +349,8 @@ public class MapRenderer(
          *
          * For raster tiles, the size in pixels is a shift in grid units, the longest prediction is
          * the opacity, and the colour is the place and size of the tile in its picture.
+         *
+         * For heading lines, the colour is the length, the width and the size of the head.
          *
          * For shapes, the size is the pixel scale, the longest prediction is a shift in grid units,
          * and the colour is the place of the centre in the fill patterns.
@@ -636,6 +652,68 @@ void main() {
     vec2 corner = SHAPE[gl_VertexID] * floats[0].w;
     pixels += up * corner.y + vec2(up.y, -up.x) * corner.x;
     gl_Position = vec4(pixels * floats[1].xy, 0.0, 1.0);
+}
+"""
+
+        /** One rectangle per item, from its centre to the tip. The fragment shader cuts out the arrow. */
+        private const val HEADING_VERTEX = """
+layout(location = 0) in ivec2 position;
+layout(location = 1) in vec2 velocity;
+layout(location = 2) in int time;
+layout(location = 3) in vec4 itemColor;
+layout(location = 4) in int icon;
+$UNIFORMS
+$ICONS
+flat out vec4 vertexColor;
+// Pixels back from the tip, and to the side.
+out vec2 place;
+void main() {
+    float speed = length(velocity);
+    if (itemColor.a == 0.0 || speed == 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    vertexColor = itemColor;
+    float seconds = clamp(float(ints.z - time) * 0.001, 0.0, floats[1].z);
+    vec2 pixels = (vec2(position - ints.xy) - floats[0].xy + velocity * seconds) * floats[0].z;
+    vec2 direction = velocity / speed;
+    float edge = floats[0].w * 0.5;
+    ivec2 size = icon == 0 ? ivec2(0) : iconPart(icon, 1);
+    if (size.x > 0) {
+        // Where the line leaves the rectangle of the icon.
+        vec2 center = vec2(iconPart(icon, 2) - ${IconAtlas.CENTER_OFFSET}) / ${IconAtlas.CENTER_STEPS.toInt()}.0;
+        vec2 room = vec2(
+            direction.x > 0.0 ? float(size.x) - center.x : center.x,
+            direction.y > 0.0 ? center.y : float(size.y) - center.y
+        );
+        vec2 distances = room / max(abs(direction), vec2(0.0001));
+        edge = max(min(distances.x, distances.y), 0.0) * floats[1].w;
+    }
+    float end = edge + floats[2].x * floats[1].w;
+    float halfWidth = max(floats[2].y * 0.5, floats[2].z * floats[1].w * ${HeadingLines.HEAD_SLOPE}) + 2.0;
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1) * 2.0 - 1.0);
+    float along = corner.x * (end + 2.0);
+    place = vec2(end - along, corner.y * halfWidth);
+    pixels += direction * along + vec2(-direction.y, direction.x) * place.y;
+    gl_Position = vec4(pixels * floats[1].xy, 0.0, 1.0);
+}
+"""
+
+        /** A thin dark edge keeps the arrow visible on any background. */
+        private const val HEADING_FRAGMENT = """
+$UNIFORMS
+flat in vec4 vertexColor;
+in vec2 place;
+out vec4 color;
+void main() {
+    float head = floats[2].z * floats[1].w;
+    float side = abs(place.y);
+    float line = max(side - floats[2].y * 0.5, head * 0.5 - place.x);
+    float tip = max((side - place.x * ${HeadingLines.HEAD_SLOPE}) * 0.91, place.x - head);
+    float distance = head > 0.0 ? min(line, tip) : line;
+    float inside = clamp(0.5 - distance, 0.0, 1.0);
+    float edge = clamp(1.5 - distance, 0.0, 1.0) * 0.7;
+    color = vec4(vertexColor.rgb * inside, max(inside, edge));
 }
 """
 
