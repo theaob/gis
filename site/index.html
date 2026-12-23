@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AoB GIS: a Kotlin map library for desktop and web</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A small, pure Kotlin mapping library for command and control applications. See it move 100,000 items in your browser.">
+<meta name="theme-color" content="#0b1a24">
+<style>
+  :root {
+    color-scheme: dark;
+    --sea: #0b1a24; --panel: #122835; --line: #37596b; --ink: #e4eff4; --soft: #b4cbd6; --pale: #cfe9f5; --mark: #ffd166;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--sea); color: var(--ink); font: 17px/1.55 system-ui, sans-serif; overflow-x: clip; }
+  a { color: inherit; text-underline-offset: 3px; }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.08; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+  h2 { font-size: clamp(26px, 3.2vw, 36px); line-height: 1.15; letter-spacing: -.01em; text-wrap: balance; }
+  h3 { font-size: 19px; }
+  .band { padding: clamp(40px, 6vw, 80px) max(5vw, 16px); }
+  .band > * { max-width: 1180px; margin-inline: auto; }
+  nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 10px max(5vw, 16px); }
+  nav strong { margin-right: auto; font-size: 19px; }
+  nav a { padding: 10px 0; }
+
+  .intro { padding-block: clamp(24px, 4vw, 48px) 28px; }
+  .intro > div { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px 56px; align-items: end; }
+  .intro p { color: var(--soft); max-width: 46ch; }
+
+  #live { position: relative; height: min(68vh, 680px); min-height: 380px; background: var(--sea); border-block: 1px solid var(--line); }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
+  #map:active { cursor: grabbing; }
+  #message { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--soft); pointer-events: none; }
+  #message:empty { display: none; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 14px max(5vw, 16px); background: var(--panel); }
+  #projections { display: flex; flex-wrap: wrap; }
+  button {
+    min-height: 44px; padding: 0 16px; border: 1px solid var(--line); background: transparent;
+    color: inherit; font: inherit; font-size: 16px; cursor: pointer;
+  }
+  #projections button { margin: 0 0 0 -1px; }
+  button:hover { background: #1b3a4b; }
+  button[aria-pressed=true] { background: var(--pale); color: var(--sea); }
+  button:disabled { opacity: .5; cursor: default; }
+  .controls a { margin-left: auto; padding: 10px 0; }
+
+  .numbers { background: var(--pale); color: var(--sea); }
+  .numbers dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; margin: 32px auto 24px; }
+  .numbers dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+  .numbers dd { margin: 0; font-size: clamp(34px, 4.2vw, 52px); line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
+  .numbers dt { margin-top: 6px; }
+  .numbers p { font-size: 15px; max-width: 78ch; margin-inline: 0; }
+  .numbers .wrap { max-width: 1180px; }
+
+  .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px 48px; margin-top: 32px; }
+  .how p { margin-top: 8px; color: var(--soft); }
+
+  .plan { background: var(--panel); }
+  .plan ol { list-style: none; margin: 28px auto 0; padding: 0; }
+  .plan li { display: grid; grid-template-columns: 5rem 1fr 9rem; gap: 4px 24px; padding: 18px 0; border-top: 1px solid var(--line); }
+  .plan b { font-size: 22px; line-height: 1.2; }
+  .plan span { color: var(--soft); }
+  .plan li:first-child span { color: var(--mark); }
+
+  pre { margin: 24px auto 0; padding: 18px 20px; overflow-x: auto; background: #07121a; border: 1px solid var(--line); font: 15px/1.6 ui-monospace, monospace; }
+  .run p { margin-top: 14px; color: var(--soft); max-width: 70ch; margin-inline: 0; }
+  footer { padding: 24px max(5vw, 16px); border-top: 1px solid var(--line); color: var(--soft); font-size: 15px; }
+  @media (max-width: 820px) {
+    .intro > div, .how { grid-template-columns: 1fr; }
+    .numbers dl { grid-template-columns: 1fr 1fr; }
+    #live { height: 58vh; }
+    .plan li { grid-template-columns: 3.5rem 1fr; }
+    .plan li span { grid-column: 2; }
+    .controls a { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<nav aria-label="Main">
+  <strong>AoB GIS</strong>
+  <a href="#plan">Roadmap</a>
+  <a href="#run">Run it</a>
+  <a href="https://github.com/theaob/gis">GitHub</a>
+</nav>
+
+<main>
+  <section class="band intro">
+    <div>
+      <h1>A map with 100,000 moving items, in pure Kotlin</h1>
+      <p>AoB GIS is a small mapping library for command and control applications, on desktop and in the browser. The map below is the library running live, with simulated items.</p>
+    </div>
+  </section>
+
+  <section aria-label="Live map">
+    <div id="live">
+      <canvas id="map" role="img" aria-label="World map with 100,000 simulated moving items"></canvas>
+      <p id="message" role="status">Loading the map</p>
+    </div>
+    <div class="controls">
+      <div id="projections" role="group" aria-label="Map projection"></div>
+      <button id="in" aria-label="Zoom in" disabled>+</button>
+      <button id="out" aria-label="Zoom out" disabled>−</button>
+      <button id="pause" disabled>Pause</button>
+      <a href="demo/">Open the full-screen map and benchmark</a>
+    </div>
+  </section>
+
+  <section class="band numbers">
+    <div class="wrap">
+      <h2>Small and quick, measured</h2>
+      <dl>
+        <div><dt>for the whole browser prototype, compressed, Kotlin runtime included. Map data is extra.</dt><dd>111 KB</dd></div>
+        <div><dt>of processor work to change the projection of 100,000 items in the browser. On the desktop, 26 ms.</dt><dd>70 ms</dd></div>
+        <div><dt>of memory for each 2D point, against 45 in JTS</dt><dd>16.7 bytes</dd></div>
+        <div><dt>or more the speed of Spatial K 0.8.0 at reading GeoJSON on the desktop, and 6.1× or more in the browser engine</dt><dd>4.1×</dd></div>
+      </dl>
+      <p>Measured on 23 December 2026 on a 4-core cloud machine without a graphics card, with JVM 21 and Kotlin/Wasm in V8. AoB GIS reads GeoJSON properties only when you ask for them, which is part of its lead. Frame rates on real graphics cards are not measured yet.</p>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>How it keeps up</h2>
+    <div class="how">
+      <div><h3>The graphics card moves the items</h3><p>An update stores a position and a speed. The shader works out where each item is between updates, so an item without news costs nothing.</p></div>
+      <div><h3>The projection belongs to the view</h3><p>Positions stay in longitude and latitude. Switch between Web Mercator, UTM and polar stereographic, and every item and line follows in the next frame.</p></div>
+      <div><h3>One renderer, thin platforms</h3><p>OpenGL and WebGL share the same shaders and renderer. A new platform implements about 100 lines.</p></div>
+    </div>
+  </section>
+
+  <section class="band plan" id="plan">
+    <h2>What works now, and what comes next</h2>
+    <ol>
+      <li><b>0.1</b><div>Geometry, projections, GeoJSON, WKB and WKT, a spatial index, and the map on this page</div><span>Prototype, now</span></li>
+      <li><b>0.2</b><div>Live map with military symbols, shape drawing, distance measurement, area selection, WMS and basic WFS</div><span>Planned</span></li>
+      <li><b>0.3</b><div>DTED terrain, line of sight and viewshed</div><span>Planned</span></li>
+      <li><b>0.4</b><div>Operational analysis</div><span>Planned</span></li>
+      <li><b>0.5</b><div>More data formats</div><span>Planned</span></li>
+      <li><b>1.0</b><div>Stable release. Android and iOS follow.</div><span>Planned</span></li>
+    </ol>
+  </section>
+
+  <section class="band run" id="run">
+    <h2>Run it yourself</h2>
+<pre tabindex="0" aria-label="Commands"><code>git clone https://github.com/theaob/gis.git
+cd gis
+./gradlew :prototype:wasmJsBrowserDevelopmentRun   # browser
+./gradlew :prototype-desktop:runOpenGl             # desktop</code></pre>
+    <p>You need a JDK, version 21 or newer. Gradle downloads the rest. The library is not on Maven Central yet, and its API will change.</p>
+  </section>
+</main>
+<footer>Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>, public domain, through <a href="https://github.com/topojson/world-atlas">world-atlas</a>.</footer>
+
+<script type="module">
+  const element = id => document.getElementById(id);
+  const canvas = element("map"), message = element("message"), pause = element("pause");
+  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic"];
+
+  async function open() {
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
+    if (!gl) throw new Error("This browser does not offer WebGL 2, which the map needs.");
+
+    // The demo folder is the prototype's own web build, added when the site is published.
+    const [map, land] = await Promise.all([
+      import("./demo/aob-gis-prototype.mjs"),
+      fetch("demo/land.geojson").then(response => {
+        if (!response.ok) throw new Error("The map data could not be loaded.");
+        return response.text();
+      }),
+    ]);
+
+    let ratio = 1;
+    function resize() {
+      ratio = window.devicePixelRatio || 1;
+      const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width === width && canvas.height === height) return false;
+      canvas.width = width;
+      canvas.height = height;
+      return true;
+    }
+    resize();
+    map.start(gl, land, 100000, canvas.width, canvas.height);
+    // Start over Europe and the Mediterranean, where single items and coastlines can be told apart.
+    const world = Math.min(canvas.width, canvas.height), middle = [canvas.width / 2, canvas.height / 2];
+    map.pan(-0.05 * world, 0.12 * world);
+    map.zoom(Math.max(7, 2.5 * canvas.width / world), ...middle);
+    message.textContent = "";
+
+    // Drawing stops while the map is paused or scrolled out of view. A change still draws one frame.
+    let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let visible = true, lost = false, request = 0;
+    function draw(time) {
+      request = 0;
+      if (lost) return;
+      resize();
+      map.frame(time, canvas.width, canvas.height, ratio);
+      if (!paused && visible) redraw();
+    }
+    function redraw() {
+      if (!request) request = requestAnimationFrame(draw);
+    }
+    new IntersectionObserver(entries => {
+      visible = entries.at(-1).isIntersecting;
+      if (visible) redraw();
+    }).observe(canvas);
+    new ResizeObserver(redraw).observe(canvas);
+    canvas.addEventListener("webglcontextlost", () => {
+      lost = true;
+      message.textContent = "The graphics card was reset. Reload the page to see the map.";
+    });
+
+    const buttons = names.map((name, index) => {
+      const button = document.createElement("button");
+      button.textContent = name;
+      button.onclick = () => {
+        map.changeProjection(index);
+        mark(index);
+        redraw();
+      };
+      element("projections").append(button);
+      return button;
+    });
+    const mark = index => buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
+    mark(0);
+
+    function label() {
+      pause.textContent = paused ? "Play" : "Pause";
+    }
+    pause.onclick = () => {
+      paused = !paused;
+      label();
+      redraw();
+    };
+    label();
+    const zoom = factor => () => {
+      map.zoom(factor, canvas.width / 2, canvas.height / 2);
+      redraw();
+    };
+    element("in").onclick = zoom(1.6);
+    element("out").onclick = zoom(1 / 1.6);
+    for (const id of ["in", "out", "pause"]) element(id).disabled = false;
+
+    // The wheel and vertical swipes keep scrolling the page. Dragging moves the map.
+    let last = null;
+    canvas.onpointerdown = event => {
+      if (!event.isPrimary) return;
+      canvas.setPointerCapture(event.pointerId);
+      last = [event.offsetX, event.offsetY];
+    };
+    canvas.onpointerup = canvas.onpointercancel = () => last = null;
+    canvas.onpointermove = event => {
+      if (!last || !event.isPrimary) return;
+      map.pan((event.offsetX - last[0]) * ratio, (event.offsetY - last[1]) * ratio);
+      last = [event.offsetX, event.offsetY];
+      redraw();
+    };
+    redraw();
+  }
+
+  open().catch(error => {
+    console.error(error);
+    message.textContent = `The map could not start. ${error.message}`;
+  });
+</script>
+</body>
+</html>
