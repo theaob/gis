@@ -1,13 +1,18 @@
 package aob.gis.prototype
 
+import aob.gis.map.FillPattern
 import aob.gis.map.ItemClustering
+import aob.gis.map.LineDash
 import aob.gis.map.MeshBuilder
 import aob.gis.map.PixelImage
 import aob.gis.map.RasterImage
 import aob.gis.map.RasterLayer
+import aob.gis.map.ShapeLayer
+import aob.gis.map.ShapePainter
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.FilterMipmap
 import org.jetbrains.skia.FilterMode
@@ -17,8 +22,14 @@ import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Paint
+import org.jetbrains.skia.PaintMode
+import org.jetbrains.skia.PaintStrokeCap
+import org.jetbrains.skia.PaintStrokeJoin
+import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathEffect
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
@@ -75,6 +86,15 @@ private class SkiaPainter(
     /** Forgets a picture as soon as the layer does. */
     private val shaders = WeakHashMap<RasterImage, Shader>()
     private val linePaint = Paint().apply { isAntiAlias = true }
+    private val fillPaint = Paint()
+    private val patternPaint = Paint()
+    private val patterns = HashMap<FillPattern, Image>()
+    private val strokePaint = Paint().apply {
+        isAntiAlias = true
+        mode = PaintMode.STROKE
+        strokeCap = PaintStrokeCap.ROUND
+        strokeJoin = PaintStrokeJoin.ROUND
+    }
     private val groupPaint = Paint().apply { isAntiAlias = true }
     private val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
     private var benchmark: Benchmark? = null
@@ -88,6 +108,7 @@ private class SkiaPainter(
         val density = layer.contentScale
         demo.scene.view.resize(width, height)
         demo.background.update()
+        demo.drawing.update()
         if (runBenchmark && benchmark == null) benchmark = Benchmark(demo, "Desktop Skia (${layer.renderApi})")
         val running = benchmark
         if (running != null) {
@@ -105,10 +126,12 @@ private class SkiaPainter(
             canvas.drawLines(mesh.buildLines(lines), linePaint)
         }
         val now = started.toInt()
+        for (shapes in demo.scene.shapes) if (!shapes.aboveItems) drawShapes(canvas, shapes)
         mesh.buildItems(now, demo.itemSize(density), demo.iconScale())
         drawMesh(canvas)
         demo.scene.clustering?.let { drawGroups(canvas, it, now) }
         if (mesh.buildLabels(now, demo.itemSize(density), demo.iconScale()) > 0) drawMesh(canvas)
+        for (shapes in demo.scene.shapes) if (shapes.aboveItems) drawShapes(canvas, shapes)
 
         val work = clock.millis() - started
         if (running != null) {
@@ -141,11 +164,62 @@ private class SkiaPainter(
         canvas.restore()
     }
 
-    private fun toShader(image: PixelImage): Shader {
+    private fun drawShapes(canvas: Canvas, layer: ShapeLayer) {
+        val view = demo.scene.view
+        val scale = layer.pixelScale
+        canvas.save()
+        if (view.projection.wrapsAround) {
+            val world = (view.projection.bounds.width / view.metresPerPixel).toFloat()
+            canvas.clipRect(Rect.makeXYWH((view.width - world) / 2, 0f, world, view.height.toFloat()))
+        }
+        val (patternX, patternY) = mesh.patternOffset(scale)
+        mesh.buildShapes(layer, object : ShapePainter {
+            override fun fill(triangles: FloatArray, argb: Int, pattern: FillPattern) {
+                fillPaint.color = argb
+                if (pattern == FillPattern.SOLID) {
+                    canvas.drawVertices(VertexMode.TRIANGLES, triangles, null, null, null, BlendMode.SRC_OVER, fillPaint)
+                    return
+                }
+                val tile = patterns.getOrPut(pattern) { toImage(mesh.buildPattern(pattern, scale)) }
+                tile.makeShader(FilterTileMode.REPEAT, FilterTileMode.REPEAT, SamplingMode.DEFAULT, Matrix33.makeTranslate(patternX, patternY)).use {
+                    patternPaint.shader = it
+                    patternPaint.alpha = argb ushr 24
+                    patternPaint.colorFilter = ColorFilter.makeBlend(argb or OPAQUE, BlendMode.SRC_IN)
+                    canvas.drawVertices(VertexMode.TRIANGLES, triangles, null, triangles, null, BlendMode.SRC_OVER, patternPaint)
+                    patternPaint.shader = null
+                }
+            }
+
+            override fun line(points: FloatArray, argb: Int, width: Float, dash: LineDash) {
+                strokePaint.color = argb
+                strokePaint.strokeWidth = width
+                strokePaint.pathEffect = when (dash) {
+                    LineDash.SOLID -> null
+                    LineDash.DASHED -> PathEffect.makeDash(floatArrayOf(3 * width, 3 * width), 0f)
+                    LineDash.DOTTED -> PathEffect.makeDash(floatArrayOf(0.01f, 2.5f * width), 0f)
+                    LineDash.DASH_DOT -> PathEffect.makeDash(floatArrayOf(3 * width, 3 * width, 0.01f, 3 * width), 0f)
+                }
+                PathBuilder().use { path ->
+                    path.moveTo(points[0], points[1])
+                    for (i in 2 until points.size step 2) path.lineTo(points[i], points[i + 1])
+                    // A point is a line without a length, which only has its round ends.
+                    if (points.size == 4 && points[0] == points[2] && points[1] == points[3]) path.lineTo(points[0] + 0.01f, points[1])
+                    path.detach().use { canvas.drawPath(it, strokePaint) }
+                }
+            }
+        })
+        canvas.restore()
+        if (mesh.buildShapeTexts(layer) > 0) drawMesh(canvas)
+    }
+
+    private fun toImage(image: PixelImage): Image {
         val bytes = ByteBuffer.allocate(image.pixels.size * 4).order(ByteOrder.LITTLE_ENDIAN)
         bytes.asIntBuffer().put(image.pixels)
-        val info = ImageInfo(image.width, image.height, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
-        return Image.makeRaster(info, bytes.array(), image.width * 4)
+        return Image.makeRaster(ImageInfo(image.width, image.height, ColorType.RGBA_8888, ColorAlphaType.PREMUL), bytes.array(), image.width * 4)
+    }
+
+    private fun toShader(image: PixelImage): Shader {
+        return toImage(image)
             .makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
     }
 
@@ -204,6 +278,12 @@ private class SkiaPainter(
     }
 }
 
+private val DRAWING_KEYS = mapOf(
+    KeyEvent.VK_D to DrawingKey.NEXT_TOOL, KeyEvent.VK_ENTER to DrawingKey.FINISH, KeyEvent.VK_ESCAPE to DrawingKey.CANCEL,
+    KeyEvent.VK_DELETE to DrawingKey.REMOVE, KeyEvent.VK_BACK_SPACE to DrawingKey.REMOVE, KeyEvent.VK_Z to DrawingKey.UNDO,
+    KeyEvent.VK_Y to DrawingKey.REDO, KeyEvent.VK_X to DrawingKey.EXAMPLES,
+)
+
 private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
@@ -247,6 +327,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
+            DRAWING_KEYS[event.keyCode]?.let(demo::drawingKey)
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, layer.contentScale)
             val projection = event.keyCode - KeyEvent.VK_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)

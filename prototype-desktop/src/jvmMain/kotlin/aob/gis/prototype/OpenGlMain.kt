@@ -43,6 +43,7 @@ fun main(args: Array<String>) {
         val (pixelWidth, pixelHeight) = framebufferSize(window)
         demo.scene.view.resize(pixelWidth, pixelHeight)
         demo.background.update()
+        demo.drawing.update()
         if (benchmark != null) benchmark.frameStarted(started, interval) else demo.stats.intervals.add(interval)
         demo.feed.advance(started)
         renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)), demo.iconScale())
@@ -61,6 +62,12 @@ fun main(args: Array<String>) {
     glfwDestroyWindow(window)
     glfwTerminate()
 }
+
+private val DRAWING_KEYS = mapOf(
+    GLFW_KEY_D to DrawingKey.NEXT_TOOL, GLFW_KEY_ENTER to DrawingKey.FINISH, GLFW_KEY_ESCAPE to DrawingKey.CANCEL,
+    GLFW_KEY_DELETE to DrawingKey.REMOVE, GLFW_KEY_BACKSPACE to DrawingKey.REMOVE, GLFW_KEY_Z to DrawingKey.UNDO,
+    GLFW_KEY_Y to DrawingKey.REDO, GLFW_KEY_X to DrawingKey.EXAMPLES,
+)
 
 private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
     val view = demo.scene.view
@@ -94,6 +101,7 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
             if (key == GLFW_KEY_B) demo.nextBackground(pixelRatio(window))
             if (key == GLFW_KEY_S) demo.switchSymbols()
             if (key == GLFW_KEY_L) demo.switchLabels()
+            DRAWING_KEYS[key]?.let(demo::drawingKey)
             if (key == GLFW_KEY_G) demo.groupItems(demo.scene.clustering == null, pixelRatio(window))
             val projection = key - GLFW_KEY_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)

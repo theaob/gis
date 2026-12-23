@@ -97,6 +97,7 @@
       <option value="2">All</option>
     </select>
   </label>
+  <button id="draw" aria-pressed="false" aria-controls="drawing" disabled>Draw</button>
   <button id="group" title="Click a group to zoom in" aria-pressed="false" disabled>Group nearby items</button>
   <button id="debugButton" aria-pressed="false" aria-controls="debug" disabled>Debug</button>
   <button id="run" disabled>Run benchmark</button>
@@ -135,6 +136,7 @@
   </section>
 </main>
 <script type="module">
+  import { setupDrawing } from "./drawing.mjs";
   const element = id => document.getElementById(id);
   const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
   const names = ["Web Mercator", "UTM", "Arctic", "Antarctic"];
@@ -334,6 +336,12 @@
     group.disabled = false;
     group.onclick = () => setGrouped(!grouped);
 
+    const drawButton = element("draw");
+    const drawing = setupDrawing(map, canvas, drawButton, element("left"), () => ratio);
+    drawButton.disabled = false;
+    // True while a drag belongs to the drawing.
+    let draws = false;
+
     const pointers = new Map();
     // The place where a press began, until it turns into a drag or a pinch.
     let press = null;
@@ -343,11 +351,28 @@
       canvas.setPointerCapture(event.pointerId);
       press = pointers.size ? null : [event.offsetX, event.offsetY];
       pointers.set(event.pointerId, [event.offsetX, event.offsetY]);
+      if (drawing.active) {
+        // A second finger zooms the map instead.
+        if (pointers.size > 1) drawing.cancel();
+        draws = pointers.size === 1 && drawing.down(event);
+        dragged = -1;
+        return;
+      }
       dragged = pointers.size === 1 && !running ? map.labelAt(event.offsetX * ratio, event.offsetY * ratio) : -1;
     };
-    canvas.onpointercancel = event => pointers.delete(event.pointerId);
+    canvas.onpointercancel = event => {
+      pointers.delete(event.pointerId);
+      if (drawing.active) drawing.cancel();
+      draws = false;
+    };
     canvas.onpointerup = event => {
       pointers.delete(event.pointerId);
+      if (drawing.active) {
+        drawing.up(event);
+        draws = false;
+        press = null;
+        return;
+      }
       if (press && !running) {
         const [x, y] = [press[0] * ratio, press[1] * ratio];
         // Labels lie above groups, and groups above items.
@@ -358,6 +383,10 @@
     canvas.onpointermove = event => {
       const last = pointers.get(event.pointerId);
       if (running) return;
+      if (drawing.active && pointers.size < 2) {
+        drawing.move(event);
+        if (!last || draws) return;
+      }
       if (!last) {
         canvas.style.cursor = map.labelAt(event.offsetX * ratio, event.offsetY * ratio) >= 0 ? "move" : "";
         return;
@@ -395,9 +424,10 @@
     run.disabled = false;
     run.onclick = () => {
       running = true;
+      drawing.setActive(false);
       // The benchmark draws every item.
       setGrouped(false);
-      run.disabled = symbols.disabled = group.disabled = labels.disabled = true;
+      run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
       buttons.forEach(button => button.disabled = true);
       background.disabled = element("open").disabled = true;
@@ -408,7 +438,7 @@
     };
     function finish(report) {
       running = false;
-      run.disabled = symbols.disabled = group.disabled = labels.disabled = false;
+      run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
       buttons.forEach(button => button.disabled = false);
       background.disabled = element("open").disabled = false;
@@ -429,6 +459,7 @@
       if (grouped && ratio !== groupedRatio) setGrouped(true);
       map.frame(time, canvas.width, canvas.height, ratio);
       showBackground();
+      drawing.update();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();

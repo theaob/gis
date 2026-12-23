@@ -1,5 +1,6 @@
 package aob.gis.prototype
 
+import aob.gis.drawing.DrawingTool
 import aob.gis.map.AwtLabelFont
 import aob.gis.raster.FileSource
 import aob.gis.symbols.JavaSymbolSource
@@ -10,6 +11,7 @@ import kotlin.math.roundToInt
 internal const val WINDOW_WIDTH = 1280
 internal const val WINDOW_HEIGHT = 800
 internal const val HELP = "keys 1 to 4 change the projection, 0 shows the whole map, S switches symbols, L labels (where they fit, all, none), G groups, B the next background, " +
+    "D draws shapes (next tool), Enter ends one, Escape cancels, Delete removes, Z and Y undo and redo, X adds examples, " +
     "+ and - the number of items, . and , their update rate"
 
 /** Creates the demo with labels and symbols. */
@@ -43,24 +45,65 @@ internal fun Demo.debugKey(key: Char) {
     }
 }
 
+/** What a key does for drawing. */
+internal enum class DrawingKey { NEXT_TOOL, FINISH, CANCEL, REMOVE, UNDO, REDO, EXAMPLES }
+
+internal fun Demo.drawingKey(key: DrawingKey) {
+    val editor = drawing.editor
+    when (key) {
+        DrawingKey.NEXT_TOOL -> {
+            drawing.isActive = true
+            editor.tool = DrawingTool.entries[(editor.tool.ordinal + 1) % DrawingTool.entries.size]
+        }
+        DrawingKey.FINISH -> editor.finish()
+        // First the unfinished shape, then the tool, then drawing itself.
+        DrawingKey.CANCEL -> when {
+            editor.isDrawing -> editor.cancel()
+            editor.tool != DrawingTool.SELECT -> editor.tool = DrawingTool.SELECT
+            else -> drawing.isActive = false
+        }
+        DrawingKey.REMOVE -> editor.remove(editor.selected)
+        DrawingKey.UNDO -> editor.undo()
+        DrawingKey.REDO -> editor.redo()
+        DrawingKey.EXAMPLES -> drawing.addExamples()
+    }
+}
+
 /** Drags the map, or the label that the drag starts on. A right click switches one label on or off. */
 internal class PointerInput(private val demo: Demo) {
     private var dragging = false
+    private var x = 0.0
+    private var y = 0.0
+
+    /** True while a drag belongs to the drawing. */
+    private var draws = false
     private var label = -1
         // The number of items can go down during a drag.
         get() = if (field < demo.itemCount) field else -1
 
     fun press(x: Double, y: Double) {
         dragging = true
+        this.x = x
+        this.y = y
+        if (demo.drawing.isActive) {
+            label = -1
+            draws = demo.drawing.editor.pointerDown(x.toFloat(), y.toFloat())
+            return
+        }
         label = demo.labels?.itemAt(x.toFloat(), y.toFloat()) ?: -1
     }
 
     fun release() {
         dragging = false
+        draws = false
+        if (demo.drawing.isActive) demo.drawing.editor.pointerUp(x.toFloat(), y.toFloat())
     }
 
     fun move(deltaX: Double, deltaY: Double) {
-        if (!dragging) return
+        x += deltaX
+        y += deltaY
+        if (demo.drawing.isActive) demo.drawing.editor.pointerMove(x.toFloat(), y.toFloat())
+        if (!dragging || draws) return
         if (label >= 0) {
             demo.labels?.move(label, deltaX.toFloat(), deltaY.toFloat())
         } else {
@@ -69,6 +112,10 @@ internal class PointerInput(private val demo: Demo) {
     }
 
     fun rightClick(x: Double, y: Double, nowMillis: Int) {
+        if (demo.drawing.isActive) {
+            demo.drawing.editor.removePointAt(x.toFloat(), y.toFloat())
+            return
+        }
         val labels = demo.labels ?: return
         val item = demo.itemAt(x.toFloat(), y.toFloat(), nowMillis)
         if (item >= 0) labels.setEnabled(item, !labels.isEnabled(item))
@@ -90,7 +137,8 @@ internal fun Demo.nextBackground(pixelRatio: Float) =
 
 /** Items, projection, background with its credit, and what went wrong, for the title of the window. */
 internal fun Demo.describe(): String =
-    listOf("$itemCount items", "${feed.updatesPerSecond} updates/s each", scene.view.projection.name, background.name, background.attribution, background.problem)
+    listOf("$itemCount items", "${feed.updatesPerSecond} updates/s each", scene.view.projection.name,
+        if (drawing.isActive) "drawing: ${drawing.editor.tool.name.lowercase().replace('_', ' ')}" else "", background.name, background.attribution, background.problem)
         .filter { it.isNotEmpty() && it != "None" }.joinToString(", ")
 
 /** Milliseconds since the program started. */

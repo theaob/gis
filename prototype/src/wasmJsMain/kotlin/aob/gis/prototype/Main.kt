@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
  * and everything on the map is drawn from here.
  */
 
-private lateinit var demo: Demo
+internal lateinit var demo: Demo
 private lateinit var renderer: MapRenderer
 private var benchmark: Benchmark? = null
 private var lastReport = ""
@@ -43,6 +43,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     val running = benchmark
     demo.scene.view.resize(width, height)
     demo.background.update()
+    demo.drawing.update()
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     demo.feed.advance(started)
     lastDraw = started.toInt()

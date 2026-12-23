@@ -4,8 +4,8 @@ import aob.gis.projection.Projection
 import kotlin.math.hypot
 
 /**
- * Everything on one map: the view, the raster layers, the line layers above them, the moving
- * items, and their labels if there are any.
+ * Everything on one map: the view, the raster layers, the line layers above them, the drawn shapes,
+ * the moving items, and their labels if there are any.
  *
  * @param icons the pictures for [MovingItems.setIcon]. [labels] must use the same atlas.
  */
@@ -23,6 +23,11 @@ public class MapScene(
 
     /** The raster layers from bottom to top. */
     public val rasters: List<RasterLayer> get() = rasterLayers
+
+    private val shapeLayers = ArrayList<ShapeLayer>()
+
+    /** The layers with drawn shapes, from bottom to top. */
+    public val shapes: List<ShapeLayer> get() = shapeLayers
 
     internal val tileSlots = TileSlots()
 
@@ -46,6 +51,26 @@ public class MapScene(
     /** Takes a layer off the map and frees its pictures. */
     public fun removeRaster(layer: RasterLayer) {
         if (rasterLayers.remove(layer)) layer.detach()
+    }
+
+    /** Adds a layer of shapes above those that are there, or at another place among them. */
+    public fun addShapes(layer: ShapeLayer, index: Int = shapes.size) {
+        layer.changeProjection(view.projection, grid)
+        shapeLayers.add(index, layer)
+    }
+
+    /** Takes a layer of shapes off the map. */
+    public fun removeShapes(layer: ShapeLayer) {
+        shapeLayers.remove(layer)
+    }
+
+    /**
+     * Returns the topmost shape of [layer] at a pixel, or -1. A shape is hit on its line, with
+     * [radius] pixels to spare, and inside if it is filled.
+     */
+    public fun shapeAt(layer: ShapeLayer, pixelX: Float, pixelY: Float, radius: Float): Int {
+        layer.update()
+        return layer.shapeAt(ScreenPlacement(this, 0), pixelX, pixelY, radius)
     }
 
     /**
@@ -87,6 +112,7 @@ public class MapScene(
 
     private fun projectAll() {
         for (layer in rasterLayers) layer.changeProjection(view.projection, grid)
+        for (layer in shapeLayers) layer.changeProjection(view.projection, grid)
         for (layer in lines) layer.changeProjection(view.projection, grid)
         items.changeProjection(view.projection, grid)
     }

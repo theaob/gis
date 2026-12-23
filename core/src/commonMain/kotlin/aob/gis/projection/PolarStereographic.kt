@@ -36,6 +36,8 @@ public class PolarStereographic private constructor(
         falseNorthing + radiusFactor,
     )
 
+    override val area: Bounds = if (north) Bounds(-180.0, 0.0, 180.0, 90.0) else Bounds(-180.0, -90.0, 180.0, 0.0)
+
     override fun forward(
         source: DoubleArray,
         sourceOffset: Int,

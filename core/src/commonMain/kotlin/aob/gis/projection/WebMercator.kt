@@ -17,6 +17,7 @@ public object WebMercator : Projection {
 
     override val name: String get() = "Web Mercator"
     override val bounds: Bounds = Bounds(-HALF_WORLD, -HALF_WORLD, HALF_WORLD, HALF_WORLD)
+    override val area: Bounds = Bounds(-180.0, -MAX_LATITUDE, 180.0, MAX_LATITUDE)
     override val wrapsAround: Boolean get() = true
 
     override fun forward(
