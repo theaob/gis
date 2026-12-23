@@ -14,6 +14,7 @@ import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
 import aob.gis.prototype.Demo
+import aob.gis.prototype.LabelMode
 import kotlinx.serialization.json.JsonObject
 import org.maplibre.spatialk.geojson.FeatureCollection
 import org.maplibre.spatialk.geojson.LineString
@@ -111,10 +112,12 @@ private fun frameWork(land: ByteArray) {
 /** The same frame with labels, which are laid out on the processor. Every item has one. */
 private fun labels(land: ByteArray) {
     val demo = Demo(land, Demo.ITEM_COUNT, 1920, 1080, BlockFont)
-    demo.labels?.maxMetresPerPixel = Double.POSITIVE_INFINITY
     val renderer = MapRenderer(NullDevice(), demo.scene, 0)
     var now = 0.0
-    for ((place, metresPerPixel) in listOf("the whole world" to 1e9, "a region" to 1000.0)) {
+    val places = listOf("the whole world" to 1e9, "a region" to 1000.0)
+    for (all in listOf(false, true)) for ((place, metresPerPixel) in places) {
+        demo.labelMode = if (all) LabelMode.ALL else LabelMode.WHERE_THEY_FIT
+        demo.labels?.maxMetresPerPixel = Double.POSITIVE_INFINITY
         demo.scene.view.lookAt(33.0, 38.0, metresPerPixel)
         val millis = measure(runs = 101) {
             now += 1000.0 / 60
@@ -122,7 +125,7 @@ private fun labels(land: ByteArray) {
             renderer.draw(now.toInt(), 5f)
             now
         }
-        println("  The same frame with labels, $place (${demo.labels?.drawnCount} fit): ${millis.rounded()} ms")
+        println("  The same frame with labels, $place (${demo.labels?.drawnCount} ${if (all) "in sight of all" else "fit"}): ${millis.rounded()} ms")
     }
 }
 

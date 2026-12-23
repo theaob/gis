@@ -9,6 +9,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PrototypeTest {
+    private var clock = 0
     private val land = """{"type":"LineString","coordinates":[[0,0],[10,10]]}""".encodeToByteArray()
 
     @Test
@@ -29,6 +30,45 @@ class PrototypeTest {
         for (item in 0 until 2000) {
             assertTrue(abs(items.longitude(item)) <= 180 && abs(items.latitude(item)) < 90)
         }
+    }
+
+    @Test
+    fun theUpdateRateAndTheNumberOfItemsCanChange() {
+        val demo = Demo(land, itemCount = 100, width = 800, height = 600)
+        val feed = demo.feed
+        fun updatesUntil(millis: Int): Long {
+            val before = feed.updates
+            for (now in clock + 10..millis step 10) feed.advance(now.toDouble())
+            clock = millis
+            return feed.updates - before
+        }
+        assertEquals(100, updatesUntil(1000))
+        feed.updatesPerSecond = 5.0
+        assertEquals(500.0, updatesUntil(2000).toDouble(), 2.0)
+        demo.itemCount = 300
+        assertEquals(1500.0, updatesUntil(3000).toDouble(), 5.0)
+        feed.updatesPerSecond = 0.0
+        assertEquals(0, updatesUntil(20_000))
+        // A lost connection comes back: the items go on from where the map stopped them.
+        val latitude = demo.scene.items.latitude(0)
+        feed.updatesPerSecond = 1.0
+        updatesUntil(21_000)
+        assertTrue(abs(demo.scene.items.latitude(0) - latitude) < 1.0)
+        demo.itemCount = 10
+        assertEquals(10.0, updatesUntil(22_000).toDouble(), 1.0)
+    }
+
+    @Test
+    fun itemsMoveEquallyFarAtAnyRate() {
+        fun distance(rate: Double): Double {
+            val items = MovingItems(200)
+            val feed = SimulatedFeed(items)
+            val before = List(200) { items.latitude(it) }
+            feed.updatesPerSecond = rate
+            for (now in 0..4000 step 10) feed.advance(now.toDouble())
+            return (0 until 200).sumOf { abs(items.latitude(it) - before[it]) }
+        }
+        assertEquals(1.0, distance(20.0) / distance(2.0), 0.15)
     }
 
     @Test

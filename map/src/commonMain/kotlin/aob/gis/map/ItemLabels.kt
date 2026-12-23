@@ -1,5 +1,6 @@
 package aob.gis.map
 
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.round
 
@@ -51,7 +52,7 @@ public fun interface LabelFormatter {
  * time through [set]. A [formatter] turns them into text.
  *
  * Labels that would cover another label are left out, unless [avoidOverlap] is off. The ones a
- * user has moved are always drawn. All calls must come from the thread that draws the map.
+ * user has moved are always drawn. The labels follow [MovingItems.resize]. All calls must come from the thread that draws the map.
  */
 public class ItemLabels(
     private val items: MovingItems,
@@ -60,15 +61,22 @@ public class ItemLabels(
     public val style: LabelStyle = LabelStyle(),
 ) {
     private val glyphs = GlyphCache(font, icons)
-    private val fields = arrayOfNulls<LinkedHashMap<String, String>>(items.capacity)
-    private val layouts = arrayOfNulls<Layout>(items.capacity)
-    private val offsets = FloatArray(items.capacity * 2) { if (it % 2 == 0) style.offsetX else style.offsetY }
-    private val flags = ByteArray(items.capacity)
+    private var fields = arrayOfNulls<LinkedHashMap<String, String>>(items.capacity)
+    private var layouts = arrayOfNulls<Layout>(items.capacity)
+    private var offsets = FloatArray(items.capacity * 2) { if (it % 2 == 0) style.offsetX else style.offsetY }
+    private var flags = ByteArray(items.capacity)
+
+    /** Width and height of labels that are covered by others, so that their text need not be kept. */
+    private var hiddenSizes = FloatArray(0)
 
     /** Shows or hides all labels, without changing [isEnabled]. */
     public var visible: Boolean = true
 
-    /** Leaves out labels that would cover another one. */
+    /**
+     * Leaves out labels that would cover another one. Switch it off to show the labels of all items
+     * on the screen, one above the other where they are close together. Only those that can't be
+     * seen at all, because others cover them, are then left out.
+     */
     public var avoidOverlap: Boolean = true
 
     /** Zoomed out further than this, only labels that were moved by hand are drawn. */
@@ -79,6 +87,7 @@ public class ItemLabels(
         set(value) {
             field = value
             layouts.fill(null)
+            hiddenSizes.fill(0f)
         }
 
     /** What to draw, laid out as the graphics card reads it. */
@@ -99,27 +108,47 @@ public class ItemLabels(
     private var candidatePositions = FloatArray(512)
     private var covered = BooleanArray(0)
 
+    init {
+        items.onResize += ::resize
+    }
+
+    private fun resize(capacity: Int) {
+        val before = flags.size
+        fields = fields.copyOf(capacity)
+        layouts = layouts.copyOf(capacity)
+        flags = flags.copyOf(capacity)
+        offsets = offsets.copyOf(capacity * 2)
+        for (item in before until capacity) {
+            offsets[2 * item] = style.offsetX
+            offsets[2 * item + 1] = style.offsetY
+        }
+        if (hiddenSizes.isNotEmpty()) hiddenSizes = hiddenSizes.copyOf(capacity * 2)
+        // The last frame can have labels of items that are gone.
+        drawnCount = 0
+    }
+
     /** Sets a field, or adds it after the existing ones. */
     public fun set(item: Int, name: String, value: String) {
         val values = fields[item] ?: LinkedHashMap<String, String>(4).also { fields[item] = it }
-        if (values.put(name, value) != value) layouts[item] = null
+        if (values.put(name, value) != value) refresh(item)
     }
 
     public fun get(item: Int, name: String): String? = fields[item]?.get(name)
 
     public fun remove(item: Int, name: String) {
-        if (fields[item]?.remove(name) != null) layouts[item] = null
+        if (fields[item]?.remove(name) != null) refresh(item)
     }
 
     /** Removes all fields. */
     public fun clear(item: Int) {
         fields[item] = null
-        layouts[item] = null
+        refresh(item)
     }
 
     /** Calls the [formatter] again, when it uses something that the map doesn't know about. */
     public fun refresh(item: Int) {
         layouts[item] = null
+        if (hiddenSizes.isNotEmpty()) hiddenSizes[2 * item] = 0f
     }
 
     /** Switches the label of one item on or off. All are on at first. */
@@ -162,9 +191,10 @@ public class ItemLabels(
         val columns = view.width / CELL + 1
         val rows = view.height / CELL + 1
         if (covered.size != columns * rows) covered = BooleanArray(columns * rows) else covered.fill(false)
+        if (!avoidOverlap && hiddenSizes.isEmpty()) hiddenSizes = FloatArray(items.capacity * 2)
 
         // Moved labels come first. Then the ones that were drawn before, so that labels don't
-        // take turns while their items move.
+        // take turns while their items move. If all are shown, they keep the order of the items.
         for (group in 0 until 3) {
             for (i in 0 until count) {
                 val item = candidates[i]
@@ -172,14 +202,14 @@ public class ItemLabels(
                 val moved = hasFlag(item, MOVED)
                 val inGroup = when (group) {
                     0 -> moved
-                    1 -> hasFlag(item, DRAWN)
+                    1 -> avoidOverlap && hasFlag(item, DRAWN)
                     else -> true
                 }
                 if (!inGroup) continue
                 val x = candidatePositions[2 * i]
                 val y = candidatePositions[2 * i + 1]
                 candidates[i] = -1
-                setFlag(item, DRAWN, place(item, x, y, moved, columns, rows, itemSizePixels, iconScale))
+                setFlag(item, DRAWN, place(item, x, y, moved, view))
             }
         }
         // Drawn from bottom to top, so that the most important labels end up above the others.
@@ -213,10 +243,10 @@ public class ItemLabels(
         return count
     }
 
-    /** Finds room for a label. Returns false if it is empty or would cover another one. */
-    private fun place(
-        item: Int, x: Float, y: Float, moved: Boolean, columns: Int, rows: Int, itemSize: Float, iconScale: Float,
-    ): Boolean {
+    /** Finds room for a label. Returns false if it is empty, has no room or can't be seen. */
+    private fun place(item: Int, x: Float, y: Float, moved: Boolean, view: MapView): Boolean {
+        val columns = view.width / CELL + 1
+        val rows = view.height / CELL + 1
         val left = round(x + offsets[2 * item])
         val top = round(y + offsets[2 * item + 1])
         val checks = avoidOverlap && !moved
@@ -224,13 +254,25 @@ public class ItemLabels(
         val leastRight = left + 2 * style.padding
         val leastBottom = top + font.lineHeight + 2 * style.padding
         if (checks && isCovered(left, top, leastRight, leastBottom, columns, rows)) return false
+        val showsAll = !avoidOverlap && !moved
+        if (showsAll && hiddenSizes[2 * item] > 0) {
+            // It was covered before. A new position hardly changes its size, so the old one will do.
+            if (isHidden(left, top, left + hiddenSizes[2 * item], top + hiddenSizes[2 * item + 1], view)) return false
+            hiddenSizes[2 * item] = 0f
+        }
         val layout = layout(item)
         if (layout.lineCount == 0) return false
         val right = left + layout.width
         val bottom = top + layout.height
         if (checks && isCovered(left, top, right, bottom, columns, rows)) return false
-        if (right <= 0 || bottom <= 0 || left >= columns * CELL || top >= rows * CELL) return false
-        cover(left, top, right, bottom, columns, rows)
+        if (right <= 0 || bottom <= 0 || left >= view.width || top >= view.height) return false
+        if (showsAll && isHidden(left, top, right, bottom, view)) {
+            hiddenSizes[2 * item] = layout.width
+            hiddenSizes[2 * item + 1] = layout.height
+            layouts[item] = null
+            return false
+        }
+        if (avoidOverlap) cover(left, top, right, bottom, columns, rows) else hideBelow(left, top, right, bottom, view)
         if (drawnCount == drawnItems.size) {
             drawnItems = drawnItems.copyOf(drawnCount * 2)
             drawnBoxes = drawnBoxes.copyOf(drawnCount * 8)
@@ -387,6 +429,30 @@ public class ItemLabels(
         for (row in cell(top, rows)..cell(bottom, rows)) {
             covered.fill(true, row * columns + cell(left, columns), row * columns + cell(right, columns) + 1)
         }
+    }
+
+    /** True if nothing of a label can be seen, because every square it touches is full. */
+    private fun isHidden(left: Float, top: Float, right: Float, bottom: Float, view: MapView): Boolean {
+        val columns = view.width / CELL + 1
+        val rows = view.height / CELL + 1
+        val lastColumn = cell(minOf(right, view.width.toFloat()) - 1, columns)
+        for (row in cell(top, rows)..cell(minOf(bottom, view.height.toFloat()) - 1, rows)) {
+            for (column in cell(left, columns)..lastColumn) {
+                if (!covered[row * columns + column]) return false
+            }
+        }
+        return true
+    }
+
+    /** Marks only the squares that a label fills completely, as far as they are on the screen. */
+    private fun hideBelow(left: Float, top: Float, right: Float, bottom: Float, view: MapView) {
+        val columns = view.width / CELL + 1
+        val firstColumn = ceil(maxOf(left, 0f) / CELL).toInt()
+        val endColumn = if (right >= view.width) columns else (right / CELL).toInt()
+        val firstRow = ceil(maxOf(top, 0f) / CELL).toInt()
+        val endRow = if (bottom >= view.height) view.height / CELL + 1 else (bottom / CELL).toInt()
+        if (firstColumn >= endColumn) return
+        for (row in firstRow until endRow) covered.fill(true, row * columns + firstColumn, row * columns + endColumn)
     }
 
     private fun cell(pixel: Float, count: Int) = (pixel / CELL).toInt().coerceIn(0, count - 1)

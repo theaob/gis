@@ -31,13 +31,18 @@
     min-height: 40px; padding: 0 10px; border: 1px solid #37596b; background: #122835;
     color: inherit; font: inherit;
   }
-  select:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
+  select:focus-visible, #debug input:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
   #credit {
     position: absolute; right: 0; bottom: 0; margin: 0; padding: 2px 8px;
     background: #0b1a24cc; font-size: 13px;
   }
+  #left {
+    position: absolute; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px));
+    display: grid; justify-items: start; gap: 12px; pointer-events: none;
+  }
+  #left > * { pointer-events: auto; }
   #problem {
-    position: absolute; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px)); margin: 0;
+    margin: 0;
     padding: 10px 14px; background: #3d1f1af2; border: 1px solid #a5583f; overflow-wrap: anywhere;
   }
   button:hover { background: #1b3a4b; }
@@ -48,6 +53,17 @@
   main { position: relative; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   canvas:active { cursor: grabbing; }
+  #debug {
+    width: 300px; max-width: 100%; display: grid; gap: 14px;
+    padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b;
+  }
+  #debug[hidden] { display: none; }
+  #debug h2 { margin: 0; font-size: 16px; }
+  #debug div { display: grid; grid-template-columns: minmax(0, 1fr) 110px; align-items: center; gap: 4px 12px; }
+  #debug label { grid-column: 1 / -1; }
+  #debug input { width: 100%; min-width: 0; min-height: 40px; margin: 0; accent-color: #80e0ff; font: inherit; }
+  #debug input[type=number] { padding: 0 10px; border: 1px solid #37596b; background: #0b1a24; color: inherit; }
+  #debug p { margin: 0; color: #b4cbd6; white-space: pre-line; font-variant-numeric: tabular-nums; }
   #report {
     position: absolute; left: 16px; bottom: 16px; max-width: min(720px, calc(100% - 32px));
     padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b;
@@ -74,14 +90,37 @@
   <button id="open" disabled>Open map file</button>
   <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff" hidden>
   <button id="symbols" aria-pressed="false" disabled>Symbols</button>
-  <button id="labels" aria-pressed="true" disabled>Labels</button>
+  <label>Labels
+    <select id="labels" disabled>
+      <option value="0">Hidden</option>
+      <option value="1" selected>Where they fit</option>
+      <option value="2">All</option>
+    </select>
+  </label>
   <button id="group" title="Click a group to zoom in" aria-pressed="false" disabled>Group nearby items</button>
+  <button id="debugButton" aria-pressed="false" aria-controls="debug" disabled>Debug</button>
   <button id="run" disabled>Run benchmark</button>
   <p id="status" role="status">Loading the map</p>
 </header>
 <main>
-  <canvas id="map" aria-label="Map with 100,000 moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
-  <p id="problem" role="alert" hidden></p>
+  <canvas id="map" aria-label="Map with moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
+  <div id="left">
+    <p id="problem" role="alert" hidden></p>
+    <section id="debug" aria-label="Debug" hidden>
+      <h2>Debug</h2>
+      <div>
+        <label for="count">Number of symbols</label>
+        <input id="countSlider" type="range" min="0" step="1" aria-label="Number of symbols">
+        <input id="count" type="number" min="1" step="1">
+      </div>
+      <div>
+        <label for="rate">Updates per second, each symbol</label>
+        <input id="rateSlider" type="range" min="0" step="1" aria-label="Updates per second, each symbol">
+        <input id="rate" type="number" min="0" max="60" step="any">
+      </div>
+      <p id="debugText"></p>
+    </section>
+  </div>
   <p id="credit" hidden></p>
   <section id="item" aria-label="Selected item" hidden>
     <h2 id="itemName"></h2>
@@ -100,7 +139,9 @@
   const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
   const names = ["Web Mercator", "UTM", "Arctic", "Antarctic"];
   // Add ?items=20000 to the address to try another number of items.
-  const items = Math.max(1, Math.min(2e6, Number(new URLSearchParams(location.search).get("items")) || 100000));
+  const MAX_ITEMS = 2e6;
+  let items = Math.max(1, Math.min(MAX_ITEMS, Number(new URLSearchParams(location.search).get("items")) || 100000));
+  items = Math.round(items);
 
   function fail(problem) {
     status.textContent = problem;
@@ -202,12 +243,10 @@
       map.showArrows();
       setPressed(symbols, false);
     };
-    labels.onclick = () => {
-      setPressed(labels, !isPressed(labels));
-      map.showLabels(isPressed(labels));
-    };
+    labels.onchange = () => map.showLabels(Number(labels.value));
     labels.disabled = false;
-    map.showLabels(true);
+    // Some browsers keep the choice when the page is loaded again.
+    map.showLabels(Number(labels.value));
 
     // The panel of the item that was clicked last.
     let selected = -1;
@@ -223,6 +262,67 @@
     element("itemNote").oninput = event => map.setLabelField(selected, "Note", event.target.value);
     element("itemReset").onclick = () => map.resetLabel(selected);
     element("itemClose").onclick = () => select(-1);
+
+    /** Joins a slider that has useful steps with a field for any other value. */
+    function setting(id, steps, max, value, apply) {
+      const field = element(id), slider = element(`${id}Slider`);
+      const nearest = value => steps.reduce((best, step, i) =>
+        Math.abs(Math.log((step + .01) / (value + .01))) < Math.abs(Math.log((steps[best] + .01) / (value + .01))) ? i : best, 0);
+      const show = value => {
+        field.value = value;
+        slider.value = nearest(value);
+        slider.setAttribute("aria-valuetext", value.toLocaleString("en"));
+      };
+      slider.max = steps.length - 1;
+      field.max = max;
+      slider.oninput = () => field.value = steps[slider.value];
+      slider.onchange = () => set(steps[slider.value]);
+      field.onchange = () => {
+        const typed = field.valueAsNumber;
+        set(Number.isNaN(typed) ? value : Math.max(Number(field.min), Math.min(max, typed)));
+      };
+      function set(next) {
+        value = id === "count" ? Math.round(next) : next;
+        show(value);
+        apply(value);
+      }
+      show(value);
+    }
+    let rate = 1;
+    setting("count", [100, 1e3, 1e4, 25e3, 5e4, 1e5, 2e5, 5e5, 1e6], MAX_ITEMS, items, value => {
+      items = value;
+      if (selected >= items) select(-1);
+      if (dragged >= items) dragged = -1;
+      map.setItemCount(items);
+      startCounting();
+    });
+    setting("rate", [0, .1, .2, .5, 1, 2, 5, 10, 30, 60], 60, rate, value => {
+      rate = value;
+      map.setUpdateRate(rate);
+      startCounting();
+    });
+    let countedUpdates = 0, countedSince = 0;
+    function startCounting() {
+      countedUpdates = map.updateCount();
+      countedSince = performance.now();
+    }
+    function showDebug() {
+      const seconds = (performance.now() - countedSince) / 1000;
+      if (seconds < .9) return;
+      const updates = Math.round((map.updateCount() - countedUpdates) / seconds);
+      const wanted = items * rate;
+      startCounting();
+      element("debugText").textContent = `${updates.toLocaleString("en")} updates per second in total` +
+        (updates < wanted * .8 ? `, of ${Math.round(wanted).toLocaleString("en")} wanted` : "") +
+        `\n${map.labelCount().toLocaleString("en")} labels in sight`;
+    }
+    const debug = element("debug"), debugButton = element("debugButton");
+    debugButton.disabled = false;
+    debugButton.onclick = () => {
+      debug.hidden = !debug.hidden;
+      setPressed(debugButton, !debug.hidden);
+      startCounting();
+    };
 
     let grouped = false, groupedRatio = 0;
     function setGrouped(on) {
@@ -290,13 +390,15 @@
     }, { passive: false });
 
     let running = false;
+    const debugInputs = debug.querySelectorAll("input");
     loadSymbols();
     run.disabled = false;
     run.onclick = () => {
       running = true;
       // The benchmark draws every item.
       setGrouped(false);
-      run.disabled = symbols.disabled = group.disabled = true;
+      run.disabled = symbols.disabled = group.disabled = labels.disabled = true;
+      debugInputs.forEach(input => input.disabled = true);
       buttons.forEach(button => button.disabled = true);
       background.disabled = element("open").disabled = true;
       element("report").hidden = true;
@@ -306,7 +408,8 @@
     };
     function finish(report) {
       running = false;
-      run.disabled = symbols.disabled = group.disabled = false;
+      run.disabled = symbols.disabled = group.disabled = labels.disabled = false;
+      debugInputs.forEach(input => input.disabled = false);
       buttons.forEach(button => button.disabled = false);
       background.disabled = element("open").disabled = false;
       mark(0);
@@ -328,6 +431,7 @@
       showBackground();
       if (time - lastStatus > 1000) {
         lastStatus = time;
+        if (!debug.hidden) showDebug();
         const speed = map.readStats();
         const groups = grouped ? `. ${map.groupCount()} groups` : "";
         status.textContent = running

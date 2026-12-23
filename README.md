@@ -19,7 +19,11 @@ Drag to move, scroll to zoom. In the browser, buttons change the projection. On 
 
 The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
 browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
-click switches a label on or off, S switches between symbols and arrows, and L hides all labels.
+click switches a label on or off, S switches between symbols and arrows, and L goes from the labels
+that fit to all labels and to none. **Labels** does the same in the browser.
+
+**Debug** in the browser changes the number of symbols and how often each one is updated, while the
+map is running. On the desktop, `+` and `-` change the number, and `.` and `,` the update rate.
 
 To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
@@ -127,8 +131,10 @@ labels.formatter = LabelFormatter { item, fields, label ->      // any layout, w
 }
 ```
 
-- A label that would cover another one is left out, unless `avoidOverlap` is off. Labels that a user
-  has moved are always drawn.
+- A label that would cover another one is left out. Labels that a user has moved are always drawn.
+- `avoidOverlap = false` shows the labels of all items, one above the other where they are close
+  together. Labels that others cover completely cost almost nothing, so this works with 100,000 items.
+- `items.resize(count)` changes the number of items, and the labels follow.
 - `maxMetresPerPixel` hides labels when zoomed out.
 - Letters are placed one by one, so scripts that join letters, such as Arabic, don't look right yet.
 - With clustering, an item in a group has no symbol and no label. `keepSingle = labels::isMoved` keeps
@@ -168,6 +174,8 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | Processor work per frame at 60 frames per second, before the upload | 0.3 ms | 1.3 ms |
 | The same with 100,000 labelled items, about 250 labels fit, zoomed in to a region | 3.7 ms | 4.6 ms |
 | The same, whole world on the screen, about 160 labels fit | 6.0 ms | 14 ms |
+| The same with the labels of all items, zoomed in to a region, about 1,900 labels in sight | 3.2 ms | 7.8 ms |
+| The same with the labels of all items, whole world on the screen, about 2,100 labels in sight | 11 ms | 24 ms |
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.3 ms (4.1×) | 5.5 ms (11.5×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.7×) | 44 ms (6.1×) |

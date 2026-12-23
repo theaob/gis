@@ -240,6 +240,8 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
     layer.addMouseMotionListener(mouse)
     layer.addMouseWheelListener(mouse)
     layer.addKeyListener(object : KeyAdapter() {
+        override fun keyTyped(event: KeyEvent) = demo.debugKey(event.keyChar)
+
         override fun keyPressed(event: KeyEvent) {
             if (event.keyCode == KeyEvent.VK_0) view.showAll()
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)

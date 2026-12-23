@@ -2,6 +2,8 @@ package aob.gis.map
 
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.WebMercator
+import kotlin.math.round
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -129,6 +131,83 @@ class ItemLabelsTest {
         build()
         assertEquals(3, labels.drawnCount)
         assertEquals(2, labels.itemAt(540f, 360f))
+    }
+
+    @Test
+    fun allLabelsAreDrawnExceptThoseThatCannotBeSeen() {
+        labels.avoidOverlap = false
+        // The first is 110 by 50 pixels. The second sticks out on the right, the third lies under it.
+        labels.set(0, "A", "11111111")
+        labels.set(0, "B", "1")
+        for (item in 1 until 3) labels.set(item, "A", "1")
+        items.update(1, 0.0898, 0.0, 0f, 0f, 0)
+        items.update(2, 0.0072, -0.0072, 0f, 0f, 0)
+        repeat(2) {
+            build()
+            assertEquals(2, labels.drawnCount)
+            assertEquals(0, labels.itemAt(545f, 365f))
+            assertEquals(1, labels.itemAt(650f, 355f))
+        }
+        // A longer text makes the hidden one visible again.
+        labels.set(2, "A", "1".repeat(20))
+        build()
+        assertEquals(3, labels.drawnCount)
+        assertEquals(2, labels.itemAt(700f, 365f))
+        labels.set(2, "A", "1")
+        build()
+        assertEquals(2, labels.drawnCount)
+        // So does taking away the one above it.
+        labels.setEnabled(0, false)
+        build()
+        assertEquals(2, labels.itemAt(545f, 365f))
+    }
+
+    @Test
+    fun everyPixelShowsALabelIfOneIsThere() {
+        val random = Random(5)
+        val items = MovingItems(3000)
+        val labels = ItemLabels(items, icons, BlockFont, LabelStyle(padding = 5f, offsetX = 30f, offsetY = -50f))
+        val scene = MapScene(view, emptyList(), items, icons, labels)
+        labels.avoidOverlap = false
+        for (item in 0 until 3000) {
+            items.setColor(item, 0xFFFFFF)
+            items.update(item, random.nextDouble(-0.5, 0.5), random.nextDouble(-0.4, 0.4), 0f, 0f, 0)
+            labels.set(item, "A", "1".repeat(1 + item % 5))
+        }
+        labels.build(scene, 0, 10f, 1f)
+        assertTrue(labels.drawnCount in 100..2000, "${labels.drawnCount} of 3000 can be seen")
+        // The topmost label at a pixel is the first item whose label is there.
+        val placement = ScreenPlacement(scene, 0)
+        val boxes = (0 until 3000).filter { placement.locate(it, 0f) }.map { item ->
+            placement.locate(item, 0f)
+            Triple(item, round(placement.x + 30f), round(placement.y - 50f))
+        }
+        for (x in 0 until 1000 step 7) for (y in 0 until 800 step 7) {
+            val top = boxes.firstOrNull { (item, left, top) ->
+                x >= left && y >= top && x < left + 10 * (3 + item % 5) + 10 && y < top + 30
+            }
+            assertEquals(top?.first ?: -1, labels.itemAt(x.toFloat(), y.toFloat()), "$x, $y")
+        }
+    }
+
+    @Test
+    fun labelsFollowTheNumberOfItems() {
+        labels.set(0, "A", "1")
+        labels.set(2, "A", "1")
+        labels.move(2, 5f, 5f)
+        build()
+        items.resize(1)
+        assertEquals(-1, labels.itemAt(531f, 351f), "the last frame may show items that are gone")
+        build()
+        assertEquals(1, labels.drawnCount)
+        items.resize(1000)
+        assertNull(labels.get(2, "A"))
+        assertFalse(labels.isMoved(2))
+        items.setColor(999, 0xFFFFFF)
+        items.update(999, 0.2695, 0.0, 0f, 0f, 0)
+        labels.set(999, "A", "1")
+        build()
+        assertEquals(999, labels.itemAt(832f, 351f))
     }
 
     @Test
