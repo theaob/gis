@@ -1,18 +1,18 @@
 // The panel with the drawing tools. The drawing itself happens in the map module.
 
 const TOOLS = [
-  ["SELECT", "Select", "M5 3l12 8-6 1-2 6z"],
-  ["POINT", "Point", "M11 7a4 4 0 1 0 .1 0z"],
-  ["LINE", "Line", "M3 17l6-9 4 5 6-9"],
-  ["ARROW", "Arrow", "M3 18L18 4m-7 0h7v7"],
-  ["POLYGON", "Polygon", "M4 8l7-5 8 6-3 10H6z"],
-  ["RECTANGLE", "Rectangle", "M3 5h16v12H3z"],
-  ["CIRCLE", "Circle", "M11 3a8 8 0 1 0 .1 0zM11 11h8"],
-  ["ELLIPSE", "Ellipse", "M11 6c-5 0-9 2-9 5s4 5 9 5 9-2 9-5-4-5-9-5z"],
-  ["SECTOR", "Sector", "M4 18L8 3a15 15 0 0 1 11 11z"],
-  ["CORRIDOR", "Corridor", "M2 13l7-7 11 4M4 19l6-7 9 4"],
-  ["FREEHAND_LINE", "Freehand line", "M3 15c3-12 6-10 7-4s4 7 9-6"],
-  ["FREEHAND_AREA", "Freehand area", "M5 7c4-7 14-3 14 3s-6 4-8 7-8 0-8-4 1-4 2-6z"],
+  ["SELECT", "Select"],
+  ["POINT", "Point"],
+  ["LINE", "Line"],
+  ["ARROW", "Arrow"],
+  ["POLYGON", "Polygon"],
+  ["RECTANGLE", "Rectangle"],
+  ["CIRCLE", "Circle"],
+  ["ELLIPSE", "Ellipse"],
+  ["SECTOR", "Sector"],
+  ["CORRIDOR", "Corridor"],
+  ["FREEHAND_LINE", "Freehand line"],
+  ["FREEHAND_AREA", "Freehand area"],
 ];
 const HINTS = {
   SELECT: "Click a shape to change it. Drag its points, or drag the shape to move it. Right-click a point to remove it.",
@@ -44,7 +44,6 @@ const STYLE = `
   #drawing p { margin: 0; color: #b4cbd6; }
   #drawing .tools { display: grid; grid-template-columns: repeat(6, 1fr); }
   #drawing .tools button { padding: 0; margin: 0 -1px -1px 0; display: grid; place-items: center; }
-  #drawing svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
   #drawing .fields { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 5px 12px; }
   #drawing label { display: contents; }
   #drawing select, #drawing input { width: 100%; min-width: 0; font: inherit; }
@@ -72,8 +71,8 @@ export function setupDrawing(map, canvas, button, parent, ratio) {
   panel.setAttribute("aria-label", "Draw shapes");
   panel.innerHTML = `
     <h2>Draw shapes</h2>
-    <div class="tools" role="group" aria-label="Tools">${TOOLS.map(([id, name, path]) =>
-      `<button data-tool="${id}" title="${name}" aria-label="${name}"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="${path}"/></svg></button>`).join("")}</div>
+    <div class="tools" role="group" aria-label="Tools">${TOOLS.map(([id, name]) =>
+      `<button data-tool="${id}" title="${name}" aria-label="${name}"><svg aria-hidden="true"><use href="icons.svg#${id.toLowerCase().replace("_", "-")}"/></svg></button>`).join("")}</div>
     <p class="hint"></p>
     <div class="fields">
       <label data-for="text"><span>Text</span><input type="text" data-part="text" maxlength="60" autocomplete="off"></label>

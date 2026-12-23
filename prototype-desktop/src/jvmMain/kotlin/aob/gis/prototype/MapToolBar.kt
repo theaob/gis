@@ -1,0 +1,207 @@
+package aob.gis.prototype
+
+import aob.gis.drawing.DrawingTool
+import java.awt.BorderLayout
+import java.awt.Color
+import java.awt.Dimension
+import java.awt.Graphics
+import java.awt.event.ActionListener
+import javax.swing.AbstractButton
+import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.BoxLayout
+import javax.swing.ButtonGroup
+import javax.swing.JButton
+import javax.swing.JComponent
+import javax.swing.JFileChooser
+import javax.swing.JLabel
+import javax.swing.JOptionPane
+import javax.swing.JPanel
+import javax.swing.JPopupMenu
+import javax.swing.JRadioButtonMenuItem
+import javax.swing.JToggleButton
+import javax.swing.Timer
+
+/**
+ * The toolbar above the map, with the same icons as the web page. The keys keep working, and each
+ * tooltip names its key. While drawing is on, a second line has the drawing tools.
+ */
+internal class MapToolBar(
+    private val demo: Demo,
+    private val pixelRatio: () -> Float,
+    private val list: JComponent,
+    private val focusMap: () -> Unit,
+) : JPanel(BorderLayout()) {
+    /** What makes each button show the state of the demo, which keys can change as well. */
+    private val updates = ArrayList<() -> Unit>()
+    private val status = JLabel().apply {
+        foreground = MUTED
+        border = BorderFactory.createEmptyBorder(0, 10, 0, 10)
+        // Gives way first when the window is narrow.
+        minimumSize = Dimension(0, 0)
+    }
+    private val drawingLine = line()
+
+    init {
+        val main = line()
+        main.add(menu("projection", "Projection (1 to 4)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
+        main.add(menu("background", "Background (B)", { Background.NAMES }, { Background.NAMES.indexOf(demo.background.name) }) {
+            demo.background.choose(it, pixelRatio())
+        })
+        main.add(menu("terrain", "Terrain (T)", { TerrainLook.entries.map { it.title } }, { demo.terrain.look.ordinal }) {
+            demo.chooseTerrain(TerrainLook.entries[it])
+        })
+        main.add(button("open", "Open map file: MBTiles, GeoTIFF or DTED") { openFile() })
+        main.addGap()
+        main.add(toggle("symbols", "Military symbols (S)", { demo.showsSymbols }) { demo.switchSymbols() })
+        main.add(menu("labels", "Labels (L)", { LABEL_MODES }, { demo.labelMode.ordinal }) { demo.labelMode = LabelMode.entries[it] })
+        main.add(toggle("group", "Group nearby items (G)", { demo.scene.clustering != null }) {
+            demo.groupItems(demo.scene.clustering == null, pixelRatio())
+        })
+        main.addGap()
+        main.add(toggle("draw", "Draw shapes (D)", { demo.drawing.isActive }) { demo.drawing.isActive = !demo.drawing.isActive })
+        main.add(status)
+        main.add(Box.createHorizontalGlue())
+        main.add(toggle("list", "Item list", { list.isVisible }) { list.isVisible = !list.isVisible })
+
+        val editor = demo.drawing.editor
+        for (tool in DrawingTool.entries) {
+            val name = tool.name.lowercase()
+            drawingLine.add(toggle(name.replace('_', '-'), name.replace('_', ' ').replaceFirstChar(Char::uppercase), { editor.tool == tool }) {
+                editor.tool = tool
+            })
+        }
+        drawingLine.addGap()
+        drawingLine.add(button("undo", "Undo (Z)", { editor.canUndo }) { demo.drawingKey(DrawingKey.UNDO) })
+        drawingLine.add(button("redo", "Redo (Y)", { editor.canRedo }) { demo.drawingKey(DrawingKey.REDO) })
+        drawingLine.add(button("delete", "Delete the selected shape (Delete)", { editor.selected >= 0 }) { demo.drawingKey(DrawingKey.REMOVE) })
+        drawingLine.add(button("examples", "Add examples (X)") { demo.drawingKey(DrawingKey.EXAMPLES) })
+
+        add(main, BorderLayout.NORTH)
+        add(drawingLine, BorderLayout.SOUTH)
+        update()
+        Timer(100) { update() }.start()
+    }
+
+    fun showStatus(text: String) {
+        status.text = text
+        status.toolTipText = text
+    }
+
+    private fun update() {
+        updates.forEach { it() }
+        if (drawingLine.isVisible != demo.drawing.isActive) {
+            drawingLine.isVisible = demo.drawing.isActive
+            revalidate()
+        }
+    }
+
+    private fun openFile() {
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Open a map file, or DTED files and folders"
+            fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
+            isMultiSelectionEnabled = true
+        }
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return
+        val problem = demo.openFiles(chooser.selectedFiles.toList())
+        if (problem.isNotEmpty()) JOptionPane.showMessageDialog(this, problem)
+    }
+
+    private fun line() = JPanel().apply {
+        layout = BoxLayout(this, BoxLayout.X_AXIS)
+        background = BACKGROUND
+        border = BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, LINE), BorderFactory.createEmptyBorder(4, 8, 4, 8),
+        )
+    }
+
+    /** A thin line between two groups of tools. */
+    private fun JPanel.addGap() {
+        add(Box.createHorizontalStrut(7))
+        add(JPanel().apply {
+            background = LINE
+            maximumSize = Dimension(1, 28)
+            preferredSize = maximumSize
+            minimumSize = maximumSize
+        })
+        add(Box.createHorizontalStrut(7))
+    }
+
+    private fun button(icon: String, name: String, isUsable: () -> Boolean = { true }, action: () -> Unit) =
+        setUp(JButton(ToolIcon(icon)), name) { action() }.also { updates += { it.isEnabled = isUsable() } }
+
+    private fun toggle(icon: String, name: String, isOn: () -> Boolean, action: () -> Unit) =
+        setUp(Toggle(icon), name) { action() }.also {
+            updates += {
+                it.isSelected = isOn()
+                it.foreground = if (it.isSelected) BACKGROUND else TEXT
+            }
+        }
+
+    private fun menu(icon: String, name: String, choices: () -> List<String>, current: () -> Int, choose: (Int) -> Unit): JButton {
+        val button = MenuButton(icon)
+        setUp(button, name) {
+            val popup = JPopupMenu()
+            val group = ButtonGroup()
+            choices().forEachIndexed { index, choice ->
+                val item = JRadioButtonMenuItem(choice, index == current())
+                item.addActionListener {
+                    choose(index)
+                    update()
+                    focusMap()
+                }
+                group.add(item)
+                popup.add(item)
+            }
+            popup.show(button, 0, button.height)
+        }
+        return button
+    }
+
+    private fun <T : AbstractButton> setUp(button: T, name: String, action: ActionListener): T = button.apply {
+        toolTipText = name
+        getAccessibleContext().accessibleName = name
+        preferredSize = Dimension(36, 36)
+        minimumSize = preferredSize
+        maximumSize = preferredSize
+        foreground = TEXT
+        isContentAreaFilled = false
+        isBorderPainted = false
+        isRolloverEnabled = true
+        // The keys belong to the map, also after a click here.
+        isFocusable = false
+        addActionListener(action)
+        addActionListener { update() }
+    }
+
+    private class Toggle(icon: String) : JToggleButton(ToolIcon(icon)) {
+        override fun paintComponent(graphics: Graphics) {
+            if (isSelected) {
+                graphics.color = ON
+                graphics.fillRect(0, 0, width, height)
+            }
+            super.paintComponent(graphics)
+        }
+    }
+
+    /** A button with a small corner, which tells that it opens a menu. */
+    private class MenuButton(icon: String) : JButton(ToolIcon(icon)) {
+        override fun paintComponent(graphics: Graphics) {
+            super.paintComponent(graphics)
+            graphics.color = foreground
+            val right = width - 3
+            val bottom = height - 3
+            graphics.fillPolygon(intArrayOf(right, right, right - 5), intArrayOf(bottom - 5, bottom, bottom), 3)
+        }
+    }
+
+    private companion object {
+        /** In the order of [LabelMode]. */
+        val LABEL_MODES = listOf("Hidden", "Where they fit", "All")
+        val BACKGROUND = Color(0x122835)
+        val LINE = Color(0x37596B)
+        val TEXT = Color(0xE4EFF4)
+        val MUTED = Color(0xB4CBD6)
+        val ON = Color(0xCFE9F5)
+    }
+}

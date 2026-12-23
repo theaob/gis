@@ -14,18 +14,20 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Desktop, direct OpenGL | `./gradlew :prototype-desktop:runOpenGl` |
 | Desktop, Skia (the engine inside Compose) | `./gradlew :prototype-desktop:runSkia` |
 
-Drag to move, scroll to zoom. In the browser, buttons change the projection. On the desktop, keys
-1 to 4 do, and 0 shows the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
+Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
+name, and in the Skia window also its key. An icon with a small corner opens a menu. The OpenGL window
+has only the keys. The **projection** can also be changed with keys 1 to 4 on the desktop, and 0 shows
+the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
 
 The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
 browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
 click switches a label on or off, S switches between symbols and arrows, and L goes from the labels
-that fit to all labels and to none. **Labels** does the same in the browser.
+that fit to all labels and to none. **Labels** in the toolbar does the same.
 
 **Debug** in the browser changes the number of symbols and how often each one is updated, while the
 map is running. On the desktop, `+` and `-` change the number, and `.` and `,` the update rate.
 
-**Item list** in the browser, and the right side of the Skia window, list all items. Click any column
+**Item list** shows or hides the list of all items next to the map. Click any column
 title to sort by that column, click again to reverse it, and drag it to move the column. **Filters** opens a drawer with a filter for each column, for
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
@@ -35,15 +37,15 @@ command. It takes about 30 seconds and prints a report. Run it on a computer wit
 card, and keep the window visible.
 
 **Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
-file from your computer. On the desktop, B changes the background, and `-Pfile=map.mbtiles` opens a file.
+file from your computer. On the desktop, B also changes the background, and `-Pfile=map.mbtiles` opens a file.
 
 **Terrain** shows heights from DTED files as a coloured map, a gray height map or hill shading, with
 the height under the pointer. It starts with a part of the Alps. **Open map file** also takes DTED
-files, several at once. On the desktop, T changes the terrain, and `-Pfile=folder` opens all DTED files
+files, several at once. On the desktop, T also changes the terrain, and `-Pfile=folder` opens all DTED files
 in a folder.
 
-**Draw** in the browser opens the drawing tools, with undo, and **Save** and **Open** for GeoJSON files.
-On the desktop, D goes through the tools, Enter ends a line or an area, Escape cancels, Delete removes
+**Draw shapes** opens the drawing tools, with undo. In the browser they also have colours, and **Save**
+and **Open** for GeoJSON files. On the desktop, D goes through the tools, Enter ends a line or an area, Escape cancels, Delete removes
 the selected shape, Z and Y undo and redo, and X adds examples.
 
 ## Web page

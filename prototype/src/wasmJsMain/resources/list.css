@@ -85,7 +85,4 @@ header { grid-column: 1 / -1; }
   body { grid-template-columns: minmax(0, 1fr); }
   #list { width: auto; max-width: none; border-left: 0; border-top: 1px solid #37596b; }
   .list-edge { display: none; }
-  /* Leaves room for both the map and the list: what was in several lines can be scrolled sideways. */
-  body:has(#list:not([hidden])) header { flex-wrap: nowrap; overflow-x: auto; }
-  body:has(#list:not([hidden])) header > * { flex: none; }
 }
