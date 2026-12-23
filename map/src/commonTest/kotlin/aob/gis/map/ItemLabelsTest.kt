@@ -79,6 +79,64 @@ class ItemLabelsTest {
     }
 
     @Test
+    fun aDraggedLabelStaysUnderThePointerWhileItsItemMoves() {
+        labels.set(0, "A", "1")
+        labels.set(1, "A", "1")
+        build()
+        // The label is at 530..570, 350..380.
+        assertEquals(-1, labels.startDrag(525f, 360f))
+        assertEquals(0, labels.startDrag(525f, 360f, radius = 12f), "a finger may miss it a little")
+        labels.endDrag()
+        assertEquals(0, labels.startDrag(540f, 360f))
+        assertFalse(labels.isMoved(0), "a click does not move it")
+        labels.dragTo(240f, 700f)
+        build()
+        assertEquals(0, labels.itemAt(231f, 691f))
+        // The item moves 100 pixels to the right, and the pointer stands still.
+        items.update(0, 0.08983, 0.0, 0f, 0f, 1000)
+        build(1000)
+        assertEquals(0, labels.itemAt(231f, 691f))
+        labels.endDrag()
+        assertEquals(-1, labels.draggedItem)
+        items.update(0, 0.0, 0.0, 0f, 0f, 2000)
+        build(2000)
+        assertEquals(0, labels.itemAt(132f, 691f), "after the drag it follows the item again")
+        // The item leaves the screen at the top, but its label can still be seen.
+        view.pan(300.0, -420.0)
+        build(2000)
+        assertEquals(0, labels.itemAt(432f, 271f))
+        // Nothing happens without a label in hand.
+        labels.dragTo(0f, 0f)
+        build(2000)
+        assertEquals(0, labels.itemAt(432f, 271f))
+    }
+
+    @Test
+    fun theLabelThatWasDraggedLastIsOnTop() {
+        for (item in 0 until 2) labels.set(item, "A", "1")
+        for (all in listOf(false, true)) for (item in listOf(0, 1, 0)) {
+            labels.avoidOverlap = !all
+            for (other in 0 until 2) labels.resetPosition(other)
+            build()
+            labels.move(1 - item, if (item == 0) -300f else 300f, 0f)
+            assertEquals(item, labels.startDrag(535f + 300 * item, 355f))
+            labels.dragTo(535f + 300 * (1 - item), 355f)
+            labels.move(1 - item, if (item == 0) 300f else -300f, 0f)
+            build()
+            assertEquals(2, labels.drawnCount)
+            assertEquals(item, labels.itemAt(540f + 300 * (1 - item), 360f))
+            labels.endDrag()
+            build()
+            assertEquals(item, labels.itemAt(540f + 300 * (1 - item), 360f))
+        }
+        labels.startDrag(540f, 360f)
+        items.resize(0)
+        assertEquals(-1, labels.draggedItem)
+        labels.dragTo(1f, 1f)
+        build()
+    }
+
+    @Test
     fun aLabelFollowsItsItemBetweenUpdatesAndInAnotherProjection() {
         labels.set(0, "A", "1")
         items.update(0, 0.0, 0.0, 90f, 1000f, 0)
