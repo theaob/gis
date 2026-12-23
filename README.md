@@ -15,7 +15,11 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Desktop, Skia (the engine inside Compose) | `./gradlew :prototype-desktop:runSkia` |
 
 Drag to move, scroll to zoom. In the browser, buttons change the projection. On the desktop, keys
-1 to 4 do, and 0 shows the whole map.
+1 to 4 do, and 0 shows the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
+
+The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
+browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
+click switches a label on or off, S switches between symbols and arrows, and L hides all labels.
 
 To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
@@ -39,11 +43,13 @@ python3 -m http.server -d build/site
 | `core` | Geometry in flat arrays, Web Mercator, UTM, polar stereographic | 34 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, line layers, renderer for OpenGL and WebGL | 31 KB |
+| `map` | View, moving items, icons, labels, clustering, line layers, renderer for OpenGL and WebGL | 90 KB |
+| `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 111 KB compressed, plus map data.
+The whole browser prototype, with the Kotlin runtime, is 136 KB compressed, plus map data. The
+military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 ## How it works
 
@@ -55,6 +61,68 @@ The whole browser prototype, with the Kotlin runtime, is 111 KB compressed, plus
   in the world, so items don't shake when zoomed in.
 - **One renderer, thin platforms.** The shaders and the renderer are shared. A platform only
   implements `GraphicsDevice`, about 100 lines.
+
+## Military symbols
+
+```kotlin
+val symbols = SymbolIcons(JavaSymbolSource(), scene.icons)   // in the browser: loadSymbolSource
+val fighter = SymbolCode.of(Identity.HOSTILE, SymbolSet.AIR, "110104")
+items.setIcon(item, symbols.icon(fighter))
+items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
+```
+
+- Units, equipment, installations, activities and every other symbol with one position can be drawn.
+  `canDraw` tells if the standard has a symbol. Lines and areas (tactical graphics) are not there yet.
+- Items with the same symbol share one picture, so 100,000 of them are still drawn in one go. A map
+  has room for a few thousand different pictures.
+- `Amplifier` adds text around a symbol. Text that differs for every item belongs in a label.
+- The pictures come from [mil-sym-java](https://github.com/missioncommand/mil-sym-java) and
+  [mil-sym-ts](https://github.com/missioncommand/mil-sym-ts), Apache License 2.0. They support
+  MIL-STD-2525D change 1, codes that start with 11.
+- In the browser, a bundler or an import map has to provide `@armyc2.c5isr.renderer/mil-sym-ts-web`.
+  `prototype/src/wasmJsMain/resources/index.html` shows how.
+
+## Labels
+
+Every item can have a label, joined to it by a line. The label follows its item.
+
+```kotlin
+val labels = ItemLabels(items, icons, AwtLabelFont(font))    // in the browser: CanvasLabelFont
+val scene = MapScene(view, lines, items, icons, labels)
+
+labels.set(item, "Fuel", "78%")            // adds or changes a field, at any time
+labels.setEnabled(item, false)             // switches one label off
+labels.move(item, deltaX, deltaY)          // while the user drags the label under labels.itemAt(x, y)
+
+labels.formatter = LabelFormatter { item, fields, label ->      // any layout, with live values
+    label.line("Track $item")
+    label.line("${items.speed(item).toInt()} m/s", rgb = 0xB4CBD6)
+    fields["Fuel"]?.let { label.line("Fuel $it") }
+}
+```
+
+- A label that would cover another one is left out, unless `avoidOverlap` is off. Labels that a user
+  has moved are always drawn.
+- `maxMetresPerPixel` hides labels when zoomed out.
+- Letters are placed one by one, so scripts that join letters, such as Arabic, don't look right yet.
+- With clustering, an item in a group has no symbol and no label. `keepSingle = labels::isMoved` keeps
+  the items out of groups whose labels were moved.
+
+## Clustering
+
+Clustering is optional and off by default. It shows items that are close together on the screen as
+one marker with their number. The ring shows how much of the group has each item colour.
+
+```kotlin
+scene.clustering = ItemClustering(keepSingle = { item -> item == selected }) // on
+scene.clustering = null                                                      // off
+```
+
+- `minimumItems`, `spacingPixels` and `minimumMetresPerPixel` set when items are grouped.
+- `keepSingle` names items that are always shown by themselves.
+- `groupAt` finds the group under a pixel, and `items` lists what is in it.
+- Items are grouped again four times per second. In between, a marker moves with its items.
+- With `MeshBuilder`, for example in Skia, the app draws the markers. `SkiaMain.kt` shows how.
 
 ## Test and measure
 
@@ -72,6 +140,9 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | --- | --- | --- |
 | Projection change, 100,000 items and 108,000 static points, processor work | 26 ms | 70 ms |
 | Processor work per frame at 60 frames per second, before the upload | 0.3 ms | 1.3 ms |
+| The same with 100,000 labelled items, about 250 labels fit, zoomed in to a region | 3.7 ms | 4.6 ms |
+| The same, whole world on the screen, about 160 labels fit | 6.0 ms | 14 ms |
+| Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.3 ms (4.1×) | 5.5 ms (11.5×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.7×) | 44 ms (6.1×) |
 | Memory per 2D point (JTS: 45 bytes) | 16.7 bytes | |

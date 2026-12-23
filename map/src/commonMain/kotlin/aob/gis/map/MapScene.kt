@@ -19,6 +19,12 @@ public class MapScene(
     internal var grid = WorldGrid(view.projection)
         private set
 
+    /**
+     * Shows items that are close together as one marker with their number. Null, the default, shows
+     * every item. It can be set and removed at any time, from the thread that draws.
+     */
+    public var clustering: ItemClustering? = null
+
     init {
         projectAll()
     }
@@ -55,6 +61,10 @@ public class MapScene(
         }
         return nearest
     }
+
+    /** Brings [clustering] up to date for a frame, and returns it if there is one. */
+    internal fun refreshClustering(nowMillis: Int): ItemClustering? =
+        clustering?.also { it.refresh(items, view, grid, nowMillis) }
 
     private fun projectAll() {
         for (layer in lines) layer.changeProjection(view.projection, grid)

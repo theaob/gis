@@ -220,8 +220,10 @@ public class ItemLabels(
         val left = round(x + offsets[2 * item])
         val top = round(y + offsets[2 * item + 1])
         val checks = avoidOverlap && !moved
-        // Most labels of a crowded map stop here, before any text is made.
-        if (checks && isCovered(left, top, left, top, columns, rows)) return false
+        // Most labels of a crowded map stop here, before any text is made: even one line is this large.
+        val leastRight = left + 2 * style.padding
+        val leastBottom = top + font.lineHeight + 2 * style.padding
+        if (checks && isCovered(left, top, leastRight, leastBottom, columns, rows)) return false
         val layout = layout(item)
         if (layout.lineCount == 0) return false
         val right = left + layout.width

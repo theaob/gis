@@ -8,6 +8,7 @@ import kotlin.math.floor
  */
 internal class ScreenPlacement(private val scene: MapScene, private val nowMillis: Int) {
     private val records = scene.items.records
+    private val clustering = scene.clustering
     private val unitsX = scene.grid.toUnitsX(scene.view.centerX)
     private val unitsY = scene.grid.toUnitsY(scene.view.centerY)
     val centerX: Int = floor(unitsX).toLong().toInt()
@@ -26,10 +27,14 @@ internal class ScreenPlacement(private val scene: MapScene, private val nowMilli
     var y = 0f
         private set
 
-    /** Finds a drawn item. Returns false if it is hidden, or off the screen by more than [margin] pixels. */
+    /**
+     * Finds a drawn item. Returns false if it is hidden, part of a group, or off the
+     * screen by more than [margin] pixels.
+     */
     fun locate(item: Int, margin: Float): Boolean {
         val record = item * MovingItems.RECORD_SIZE
         if (records[record + MovingItems.COLOR] == 0) return false
+        if (clustering != null && clustering.groupOf(item) >= 0) return false
         val seconds = ((nowMillis - records[record + MovingItems.TIME]) * 0.001f)
             .coerceIn(0f, MovingItems.MAX_PREDICTION_SECONDS)
         val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])

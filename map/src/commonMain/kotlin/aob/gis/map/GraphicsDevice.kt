@@ -28,7 +28,8 @@ public interface GraphicsDevice {
      * Compiles a shader pair and returns its number. The device adds the `#version` line and the
      * precision statements.
      *
-     * @param blends mixes the shader's colour, multiplied by its alpha, with what is already drawn.
+     * @param blends true to mix colours with what is already drawn. The fragment shader then has to
+     * multiply red, green and blue by alpha.
      */
     public fun createPipeline(
         vertexShader: String,

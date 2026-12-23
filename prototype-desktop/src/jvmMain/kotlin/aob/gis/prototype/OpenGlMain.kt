@@ -90,6 +90,7 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
             if (key == GLFW_KEY_0) view.showAll()
             if (key == GLFW_KEY_S) demo.switchSymbols()
             if (key == GLFW_KEY_L) demo.switchLabels()
+            if (key == GLFW_KEY_G) demo.groupItems(demo.scene.clustering == null, pixelRatio(window))
             val projection = key - GLFW_KEY_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)
         }

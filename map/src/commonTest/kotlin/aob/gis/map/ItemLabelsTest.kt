@@ -25,7 +25,7 @@ class ItemLabelsTest {
 
     init {
         for (item in 0 until 3) items.setColor(item, 0xFFFFFF)
-        // The three are 300 pixels apart, with the first in the middle of the screen.
+        // 300 pixels apart, with the first in the middle of the screen and the third outside it.
         for (item in 0 until 3) items.update(item, item * 0.2695, 0.0, 0f, 0f, 0)
     }
 
@@ -162,6 +162,26 @@ class ItemLabelsTest {
         build()
         assertEquals(1, labels.drawnCount)
         assertEquals(1, labels.itemAt(832f, 365f))
+    }
+
+    @Test
+    fun groupedItemsHaveNoLabel() {
+        for (item in 0 until 3) labels.set(item, "A", "1")
+        items.update(1, 0.0, 0.0, 0f, 0f, 0)
+        items.update(2, 0.2695, 0.0, 0f, 0f, 0)
+        scene.clustering = ItemClustering(keepSingle = labels::isMoved)
+        scene.refreshClustering(0)
+        build()
+        assertEquals(1, labels.drawnCount)
+        assertEquals(-1, labels.itemAt(531f, 351f))
+        assertEquals(-1, scene.itemAt(500f, 400f, 0, 10f))
+        // A moved label takes its item out of the group.
+        labels.move(0, 0f, 100f)
+        items.update(2, 0.0, 0.0, 0f, 0f, 1)
+        scene.refreshClustering(1000)
+        build(1000)
+        assertEquals(0, labels.itemAt(531f, 451f))
+        assertEquals(1, labels.drawnCount)
     }
 
     @Test

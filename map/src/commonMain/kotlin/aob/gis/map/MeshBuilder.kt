@@ -33,11 +33,15 @@ public class MeshBuilder(private val scene: MapScene) {
     /**
      * Fills [positions] with six corners (two triangles) per item, and returns the item count. An
      * item's colour is multiplied by its icon, which is white for arrows.
+     *
+     * With [MapScene.clustering], this leaves out the items in groups. Draw a marker for each group
+     * on top, with the positions, sizes and colours that [ItemClustering] gives.
      */
     public fun buildItems(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
         val items = scene.items
         val records = items.records
         val icons = scene.icons
+        scene.refreshClustering(nowMillis)
         reserve(items.capacity)
         val placement = ScreenPlacement(scene, nowMillis)
         var count = 0
@@ -53,7 +57,10 @@ public class MeshBuilder(private val scene: MapScene) {
         return count
     }
 
-    /** Fills [positions] with six corners per rectangle of the labels, and returns their number. */
+    /**
+     * Fills [positions] with six corners per rectangle of the labels, and returns their number. Call
+     * it after [buildItems], and draw the labels on top.
+     */
     public fun buildLabels(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
         val labels = scene.labels ?: return 0
         labels.build(scene, nowMillis, sizePixels, iconScale)

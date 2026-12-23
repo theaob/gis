@@ -116,13 +116,13 @@ class OpenGlDevice : GraphicsDevice {
         glViewport(0, 0, width, height)
         glClearColor((rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f, 1f)
         glClear(GL_COLOR_BUFFER_BIT)
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
     }
 
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
         val target = pipelines[pipeline]
         glUseProgram(target.program)
         if (target.blends) glEnable(GL_BLEND) else glDisable(GL_BLEND)
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         glUniform4iv(target.ints, ints)
         glUniform4fv(target.floats, floats)
         glBindVertexArray(buffers[buffer].vertexArray)

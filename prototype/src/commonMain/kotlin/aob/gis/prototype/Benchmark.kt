@@ -34,6 +34,8 @@ class Benchmark(private val demo: Demo, private val surface: String) {
         private set
 
     init {
+        // Every item is drawn, so that results can be compared.
+        demo.scene.clustering = null
         if (demo.projection != 0) demo.changeProjection(0)
         demo.scene.view.showAll()
     }

@@ -191,14 +191,7 @@ private fun writeTextureFromMemory(
 }""",
 )
 
-private fun setBlending(gl: JsAny, on: Boolean): Unit = js(
-    """{
-    if (!on) return gl.disable(gl.BLEND);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-}""",
-)
-
+private fun setBlending(gl: JsAny, on: Boolean): Unit = js("on ? gl.enable(gl.BLEND) : gl.disable(gl.BLEND)")
 private fun allocateBuffer(gl: JsAny, bytes: Int): Unit = js("gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW)")
 private fun drawInstances(gl: JsAny, count: Int): Unit = js("gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)")
 
@@ -234,6 +227,7 @@ private fun clear(gl: JsAny, width: Int, height: Int, red: Float, green: Float, 
     gl.viewport(0, 0, width, height);
     gl.clearColor(red, green, blue, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 }""",
 )
 

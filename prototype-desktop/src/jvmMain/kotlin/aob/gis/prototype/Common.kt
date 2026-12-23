@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 
 internal const val WINDOW_WIDTH = 1280
 internal const val WINDOW_HEIGHT = 800
-internal const val HELP = "keys 1 to 4 change the projection, 0 shows the whole map, S switches symbols, L labels"
+internal const val HELP = "keys 1 to 4 change the projection, 0 shows the whole map, S switches symbols, L labels, G groups"
 
 /** Creates the demo with labels and symbols. */
 internal fun createDemo(width: Int, height: Int, pixelRatio: Float): Demo {
