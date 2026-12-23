@@ -21,6 +21,17 @@ To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenc
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
 card, and keep the window visible.
 
+## Web page
+
+`site/index.html` is the project page, <https://theaob.github.io/gis/>. Each push to `main` publishes
+it together with the browser prototype. To see it on your computer:
+
+```
+./gradlew :prototype:wasmJsBrowserDistribution
+site/build.sh
+python3 -m http.server -d build/site
+```
+
 ## Modules
 
 | Module | Contents | Desktop size |
