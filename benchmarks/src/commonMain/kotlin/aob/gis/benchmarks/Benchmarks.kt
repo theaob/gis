@@ -44,6 +44,7 @@ internal fun runBenchmarks(platform: String, landGeoJson: ByteArray) {
     projectionChange(landGeoJson)
     frameWork(landGeoJson)
     labels(landGeoJson)
+    aMillionItems(landGeoJson)
     grouping(landGeoJson)
     shapes()
     itemList(landGeoJson)
@@ -151,6 +152,31 @@ private fun labels(land: ByteArray) {
             now
         }
         println("  The same frame with labels, $place (${demo.labels?.drawnCount} ${if (all) "in sight of all" else "fit"}): ${millis.rounded()} ms")
+    }
+}
+
+/** One frame at 60 frames per second with a million items, each updated once per second. */
+private fun aMillionItems(land: ByteArray) {
+    val demo = Demo(land, Demo.MAX_ITEM_COUNT, 1920, 1080, BlockFont)
+    val renderer = MapRenderer(NullDevice(), demo.scene, 0)
+    var now = 0.0
+    val feed = measure(runs = 101) {
+        now += 1000.0 / 60
+        demo.feed.advance(now)
+        now
+    }
+    println("  A million items, one frame of updates (16,667 items): ${feed.rounded()} ms")
+    for (mode in LabelMode.entries) {
+        demo.labelMode = mode
+        demo.labels?.maxMetresPerPixel = Double.POSITIVE_INFINITY
+        val millis = measure(runs = 101) {
+            now += 1000.0 / 60
+            demo.feed.advance(now)
+            // As large as the symbols of the demo are at this scale.
+            renderer.draw(now.toInt(), 12f)
+            now
+        }
+        println("  The same with drawing, labels $mode (${demo.labels?.drawnCount}): ${millis.rounded()} ms")
     }
 }
 

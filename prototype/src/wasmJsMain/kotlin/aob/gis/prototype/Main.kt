@@ -49,7 +49,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.drawing.update()
     demo.terrain.update()
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
-    demo.feed.advance(started)
+    demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
     lastDraw = started.toInt()
     renderer.draw(lastDraw, demo.itemSize(pixelRatio.toFloat()), demo.iconScale())
     val work = now() - started

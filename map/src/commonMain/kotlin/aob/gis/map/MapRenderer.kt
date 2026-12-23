@@ -58,7 +58,6 @@ public class MapRenderer(
     private val lineVersions = IntArray(scene.lines.size)
     private val itemBuffer = device.createBuffer(itemPipeline)
     private val quadBuffer = device.createBuffer(quadPipeline)
-    private var quadBufferSize = 0
 
     /** What the graphics card has of a layer of shapes. */
     private class ShapeBuffers(val records: Int, val texts: Int) {
@@ -71,7 +70,8 @@ public class MapRenderer(
     private val iconTexture = device.createTexture(mipmaps = true)
     private var iconTextureHeight = 0
 
-    private var itemBufferSize = scene.items.records.size
+    /** The choice of [VisibleItems] that is in [itemBuffer]. */
+    private var itemsVersion = 0
 
     // Used only with clustering. The items that are not in a group have a small buffer of their own.
     private val singleBuffer = device.createBuffer(itemPipeline)
@@ -85,13 +85,10 @@ public class MapRenderer(
     private val floats = FloatArray(UNIFORM_FLOATS)
 
     init {
-        device.resizeBuffer(itemBuffer, itemBufferSize)
         // Textures and buffers of an earlier renderer are gone.
         scene.rasters.forEach(RasterLayer::reload)
         scene.tileSlots.freeTextures.clear()
         scene.tileSlots.freeBuffers.clear()
-        // A new buffer needs every item, whatever an earlier renderer has already seen.
-        device.writeBuffer(itemBuffer, scene.items.records, 0, scene.items.records.size)
     }
 
     /**
@@ -102,7 +99,7 @@ public class MapRenderer(
      * @param iconScale size of the icons, where 1 is the size of their pictures.
      */
     public fun draw(nowMillis: Int, itemSizePixels: Float, iconScale: Float = 1f) {
-        val clustering = scene.refreshClustering(nowMillis)
+        val clustering = scene.refreshItems(nowMillis, itemSizePixels, iconScale)
         // Labels may add letters to the icons, so they come before the upload.
         scene.labels?.build(scene, nowMillis, itemSizePixels, iconScale)
         uploadShapes()
@@ -151,10 +148,10 @@ public class MapRenderer(
             floats[9] = it.widthPixels
             floats[10] = it.headPixels
             val buffer = if (clustering == null) itemBuffer else singleBuffer
-            device.draw(headingPipeline, buffer, clustering?.singleCount ?: scene.items.capacity, ints, floats)
+            device.draw(headingPipeline, buffer, scene.drawnCount, ints, floats)
         }
         if (clustering == null) {
-            device.draw(itemPipeline, itemBuffer, scene.items.capacity, ints, floats)
+            device.draw(itemPipeline, itemBuffer, scene.visibleItems.count, ints, floats)
         } else {
             device.draw(itemPipeline, singleBuffer, clustering.singleCount, ints, floats)
             device.draw(clusterPipeline, clusterBuffer, markers.count, ints, floats)
@@ -280,32 +277,16 @@ public class MapRenderer(
         }
     }
 
-    /** While clustering is on this is not called, and the changes wait until it is off again. */
     private fun uploadItems() {
-        val items = scene.items
-        if (itemBufferSize != items.records.size) {
-            // After a resize, all items count as changed.
-            itemBufferSize = items.records.size
-            device.resizeBuffer(itemBuffer, itemBufferSize)
-        }
-        if (items.changedFrom < items.changedTo) {
-            device.writeBuffer(
-                itemBuffer,
-                items.records,
-                items.changedFrom * MovingItems.RECORD_SIZE,
-                items.changedTo * MovingItems.RECORD_SIZE,
-            )
-            items.clearChanges()
-        }
+        val visible = scene.visibleItems
+        if (itemsVersion == visible.version) return
+        itemsVersion = visible.version
+        replaceBuffer(itemBuffer, visible.records, visible.count * MovingItems.RECORD_SIZE)
     }
 
     private fun uploadLabels() {
         val labels = scene.labels ?: return
-        if (quadBufferSize < labels.quads.size) {
-            quadBufferSize = labels.quads.size
-            device.resizeBuffer(quadBuffer, quadBufferSize)
-        }
-        device.writeBuffer(quadBuffer, labels.quads, 0, labels.quadCount * ItemLabels.QUAD_SIZE)
+        if (labels.quadCount > 0) replaceBuffer(quadBuffer, labels.quads, labels.quadCount * ItemLabels.QUAD_SIZE)
     }
 
     private fun uploadIcons() {
@@ -334,6 +315,7 @@ public class MapRenderer(
         replaceBuffer(clusterBuffer, markers.records, markers.count * ClusterMarkers.RECORD_SIZE)
     }
 
+    /** New room for each upload, because the graphics card may still be reading the old one. */
     private fun replaceBuffer(buffer: Int, data: IntArray, size: Int) {
         device.resizeBuffer(buffer, size)
         device.writeBuffer(buffer, data, 0, size)

@@ -1,9 +1,10 @@
 package aob.gis.map
 
 import aob.gis.projection.Projection
+import aob.gis.projection.WebMercator
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.sqrt
 
 /**
@@ -23,9 +24,10 @@ public class MovingItems(capacity: Int) {
         private set
 
     private var positions = DoubleArray(capacity * 2)
-    private var courses = FloatArray(capacity)
-    private var speeds = FloatArray(capacity)
-    private var colors = IntArray(capacity)
+
+    // Course and speed, as the bits of floats, and colour. They are together because each update
+    // needs all three, and one trip to the memory takes longer than the calculation.
+    private var motions = IntArray(capacity * MOTION_SIZE)
 
     /** The projected copy, laid out exactly as the graphics card reads it. */
     internal var records = IntArray(capacity * RECORD_SIZE)
@@ -34,10 +36,8 @@ public class MovingItems(capacity: Int) {
     /** Called with the new capacity after [resize]. */
     internal val onResize = ArrayList<(Int) -> Unit>()
 
-    /** Items changed since the last [clearChanges]. The range is empty if `from >= to`. */
-    internal var changedFrom = capacity
-        private set
-    internal var changedTo = 0
+    /** Goes up with every change, so that others know when to look again. */
+    internal var version = 0
         private set
 
     private var projection: Projection? = null
@@ -55,13 +55,10 @@ public class MovingItems(capacity: Int) {
         require(capacity >= 0) { "The capacity can't be negative" }
         if (capacity == this.capacity) return
         positions = positions.copyOf(capacity * 2)
-        courses = courses.copyOf(capacity)
-        speeds = speeds.copyOf(capacity)
-        colors = colors.copyOf(capacity)
+        motions = motions.copyOf(capacity * MOTION_SIZE)
         records = records.copyOf(capacity * RECORD_SIZE)
         this.capacity = capacity
-        changedFrom = 0
-        changedTo = capacity
+        version++
         for (listener in onResize) listener(capacity)
     }
 
@@ -69,10 +66,10 @@ public class MovingItems(capacity: Int) {
     public fun latitude(item: Int): Double = positions[2 * item + 1]
 
     /** Direction of travel in degrees, clockwise from true north. */
-    public fun course(item: Int): Float = courses[item]
+    public fun course(item: Int): Float = Float.fromBits(motions[item * MOTION_SIZE + COURSE])
 
     /** Speed in metres per second. */
-    public fun speed(item: Int): Float = speeds[item]
+    public fun speed(item: Int): Float = Float.fromBits(motions[item * MOTION_SIZE + SPEED])
 
     /**
      * Puts an item at a new position.
@@ -84,18 +81,18 @@ public class MovingItems(capacity: Int) {
     public fun update(item: Int, longitude: Double, latitude: Double, course: Float, speed: Float, timeMillis: Int) {
         positions[2 * item] = longitude
         positions[2 * item + 1] = latitude
-        courses[item] = course
-        speeds[item] = speed
+        motions[item * MOTION_SIZE + COURSE] = course.toRawBits()
+        motions[item * MOTION_SIZE + SPEED] = speed.toRawBits()
         records[item * RECORD_SIZE + TIME] = timeMillis
         project(item, 1)
-        markChanged(item)
+        version++
     }
 
     /** Sets the colour as `0xRRGGBB` and makes the item visible. */
     public fun setColor(item: Int, rgb: Int) {
-        colors[item] = (0xFF shl 24) or ((rgb and 0xFF) shl 16) or (rgb and 0xFF00) or ((rgb shr 16) and 0xFF)
+        motions[item * MOTION_SIZE + ITEM_COLOR] = (0xFF shl 24) or ((rgb and 0xFF) shl 16) or (rgb and 0xFF00) or ((rgb shr 16) and 0xFF)
         project(item, 1)
-        markChanged(item)
+        version++
     }
 
     /**
@@ -103,22 +100,22 @@ public class MovingItems(capacity: Int) {
      * and makes the item visible. Icon 0 is an arrow in the direction of travel, as at first.
      */
     public fun setIcon(item: Int, icon: Int) {
-        if (colors[item] == 0) setColor(item, 0xFFFFFF)
+        if (isHidden(item)) setColor(item, 0xFFFFFF)
         records[item * RECORD_SIZE + ICON] = icon
-        markChanged(item)
+        version++
     }
 
     public fun icon(item: Int): Int = records[item * RECORD_SIZE + ICON]
 
     /** Hides an item until its next [setColor] or [setIcon]. */
     public fun hide(item: Int) {
-        colors[item] = 0
+        motions[item * MOTION_SIZE + ITEM_COLOR] = 0
         records[item * RECORD_SIZE + COLOR] = 0
-        markChanged(item)
+        version++
     }
 
     /** True for an item without a colour or an icon: one after [hide], or a slot that was never used. */
-    public fun isHidden(item: Int): Boolean = colors[item] == 0
+    public fun isHidden(item: Int): Boolean = motions[item * MOTION_SIZE + ITEM_COLOR] == 0
 
     internal fun changeProjection(projection: Projection, grid: WorldGrid) {
         this.projection = projection
@@ -129,18 +126,7 @@ public class MovingItems(capacity: Int) {
             project(item, count)
             item += count
         }
-        changedFrom = 0
-        changedTo = capacity
-    }
-
-    internal fun clearChanges() {
-        changedFrom = capacity
-        changedTo = 0
-    }
-
-    private fun markChanged(item: Int) {
-        if (item < changedFrom) changedFrom = item
-        if (item >= changedTo) changedTo = item + 1
+        version++
     }
 
     /**
@@ -151,13 +137,17 @@ public class MovingItems(capacity: Int) {
     private fun project(first: Int, count: Int) {
         val projection = projection ?: return
         val grid = grid ?: return
+        if (projection === WebMercator) {
+            for (item in first until first + count) projectToWebMercator(item, grid)
+            return
+        }
         for (i in 0 until count) {
             val item = first + i
             val longitude = positions[2 * item]
             val latitude = positions[2 * item + 1]
-            val course = courses[item] * DEGREES_TO_RADIANS
-            val speed = speeds[item].toDouble()
-            val sinLatitude = sin(latitude * DEGREES_TO_RADIANS)
+            val course = course(item) * DEGREES_TO_RADIANS
+            val speed = speed(item).toDouble()
+            val sinLatitude = fastSin(latitude * DEGREES_TO_RADIANS)
             // Radii of WGS 84 across the meridian and along it.
             val w = 1.0 - E2 * sinLatitude * sinLatitude
             val across = A / sqrt(w)
@@ -166,8 +156,8 @@ public class MovingItems(capacity: Int) {
             val at = i * POINTS_PER_ITEM * 2
             scratch[at] = longitude
             scratch[at + 1] = latitude
-            scratch[at + 2] = longitude + speed * sin(course) / parallelRadius / DEGREES_TO_RADIANS
-            scratch[at + 3] = latitude + speed * cos(course) / along / DEGREES_TO_RADIANS
+            scratch[at + 2] = longitude + speed * fastSin(course) / parallelRadius / DEGREES_TO_RADIANS
+            scratch[at + 3] = latitude + speed * fastCos(course) / along / DEGREES_TO_RADIANS
         }
         projection.forward(scratch, 0, scratch, 0, count * POINTS_PER_ITEM)
         for (i in 0 until count) {
@@ -188,8 +178,41 @@ public class MovingItems(capacity: Int) {
             records[record + Y] = WorldGrid.wrap(grid.toUnitsY(y))
             records[record + VELOCITY_X] = if (moves) velocityX.toRawBits() else 0
             records[record + VELOCITY_Y] = if (moves) velocityY.toRawBits() else 0
-            records[record + COLOR] = colors[first + i]
+            records[record + COLOR] = motions[(first + i) * MOTION_SIZE + ITEM_COLOR]
         }
+    }
+
+    /**
+     * The same for Web Mercator in one step, which is three times as fast. Its scale is the same in
+     * all directions, so the speed on the map follows from the latitude.
+     */
+    private fun projectToWebMercator(item: Int, grid: WorldGrid) {
+        val record = item * RECORD_SIZE
+        val latitude = positions[2 * item + 1]
+        if (!(abs(latitude) <= WebMercator.MAX_LATITUDE)) {
+            records.fill(0, record + X, record + TIME)
+            records[record + COLOR] = 0
+            return
+        }
+        val sinLatitude = fastSin(latitude * DEGREES_TO_RADIANS)
+        val x = A * DEGREES_TO_RADIANS * positions[2 * item]
+        val y = A * 0.5 * ln((1 + sinLatitude) / (1 - sinLatitude))
+        records[record + X] = WorldGrid.wrap(grid.toUnitsX(x))
+        records[record + Y] = WorldGrid.wrap(grid.toUnitsY(y))
+        records[record + COLOR] = motions[item * MOTION_SIZE + ITEM_COLOR]
+        val speed = speed(item)
+        if (speed == 0f) {
+            records[record + VELOCITY_X] = 0
+            records[record + VELOCITY_Y] = 0
+            return
+        }
+        // Radii of WGS 84, as above, divided by the radius of the circle of latitude on the sphere.
+        val w = 1.0 - E2 * sinLatitude * sinLatitude
+        val across = 1 / sqrt(w)
+        val perMetre = speed * grid.unitsPerMetre / sqrt(1.0 - sinLatitude * sinLatitude)
+        val course = course(item) * DEGREES_TO_RADIANS
+        records[record + VELOCITY_X] = (perMetre * fastSin(course) / across).toFloat().toRawBits()
+        records[record + VELOCITY_Y] = (perMetre * fastCos(course) * w / (across * (1.0 - E2))).toFloat().toRawBits()
     }
 
     internal companion object {
@@ -217,6 +240,11 @@ public class MovingItems(capacity: Int) {
         /** How far ahead an item is drawn, for a position of [time]. */
         fun predictedSeconds(time: Int, nowMillis: Int): Float =
             ((nowMillis - time) * 0.001f).coerceIn(0f, MAX_PREDICTION_SECONDS)
+
+        private const val COURSE = 0
+        private const val SPEED = 1
+        private const val ITEM_COLOR = 2
+        private const val MOTION_SIZE = 3
 
         private const val BATCH_SIZE = 256
         private const val POINTS_PER_ITEM = 2

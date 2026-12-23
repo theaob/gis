@@ -248,8 +248,11 @@ class ItemClusteringTest {
             assertTrue((0 until clustering.singleCount).all { clustering.singles[it] < count })
             scene.clustering = null
             renderer.draw(2, 5f)
-            assertEquals(listOf(count), device.drawn)
-            assertTrue(device.buffers.any { it.contentEquals(items.records) })
+            // New items are hidden at first.
+            val visible = minOf(count, 100)
+            assertEquals(listOf(visible), device.drawn)
+            val records = items.records.copyOf(visible * MovingItems.RECORD_SIZE)
+            assertTrue(device.buffers.any { it.contentEquals(records) })
         }
     }
 

@@ -55,7 +55,6 @@ class MapSceneTest {
             scene(fresh, projection)
             fill(fresh, Random(seed))
             assertTrue(fresh.records.contentEquals(changed.records), projection.name)
-            assertEquals(0 to 1000, changed.changedFrom to changed.changedTo)
         }
     }
 

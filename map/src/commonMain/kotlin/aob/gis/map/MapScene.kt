@@ -29,6 +29,16 @@ public class MapScene(
     /** The layers with drawn shapes, from bottom to top. */
     public val shapes: List<ShapeLayer> get() = shapeLayers
 
+    /** The items to draw while [clustering] is off. */
+    internal val visibleItems = VisibleItems(this)
+
+    /** The items of this frame that are drawn one by one, from bottom to top, after [refreshItems]. */
+    internal val drawnItems: IntArray get() = clustering?.singles ?: visibleItems.items
+    internal val drawnCount: Int get() = clustering?.singleCount ?: visibleItems.count
+
+    /** Copies of their records, next to each other. */
+    internal val drawnRecords: IntArray get() = clustering?.singleRecords ?: visibleItems.records
+
     internal val tileSlots = TileSlots()
 
     /**
@@ -181,6 +191,22 @@ public class MapScene(
     /** Brings [clustering] up to date for a frame, and returns it if there is one. */
     internal fun refreshClustering(nowMillis: Int): ItemClustering? =
         clustering?.also { it.refresh(items, view, grid, nowMillis) }
+
+    /**
+     * Decides for a frame which items are drawn, and returns [clustering] if there is one. Without
+     * it, [visibleItems] has the answer.
+     *
+     * @param itemSizePixels length of an arrow on the screen, for items without an icon.
+     */
+    internal fun refreshItems(nowMillis: Int, itemSizePixels: Float, iconScale: Float): ItemClustering? {
+        val clustering = refreshClustering(nowMillis)
+        if (clustering == null) {
+            visibleItems.refresh(nowMillis, itemSizePixels, iconScale)
+        } else {
+            visibleItems.invalidate()
+        }
+        return clustering
+    }
 
     private fun projectAll() {
         for (layer in rasterLayers) layer.changeProjection(view.projection, grid)
