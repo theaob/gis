@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AoB GIS prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #0b1a24; color: #e4eff4; font: 15px/1.45 system-ui, sans-serif;
+    display: grid; grid-template-rows: auto minmax(0, 1fr);
+  }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
+    padding: 10px 16px; background: #122835;
+  }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  #projections { display: flex; flex-wrap: wrap; }
+  button {
+    min-height: 40px; padding: 0 14px; border: 1px solid #37596b; background: transparent;
+    color: inherit; font: inherit; cursor: pointer;
+  }
+  #projections button { margin-left: -1px; }
+  button:hover { background: #1b3a4b; }
+  button[aria-pressed=true] { background: #cfe9f5; color: #0b1a24; }
+  button:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { margin: 0; font-variant-numeric: tabular-nums; color: #b4cbd6; }
+  main { position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #report {
+    position: absolute; left: 16px; bottom: 16px; max-width: min(720px, calc(100% - 32px));
+    padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b;
+  }
+  #report p { margin: 0 0 12px; white-space: pre-line; user-select: text; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AoB GIS prototype</h1>
+  <div id="projections" role="group" aria-label="Map projection"></div>
+  <button id="run" disabled>Run benchmark</button>
+  <p id="status" role="status">Loading the map</p>
+</header>
+<main>
+  <canvas id="map" aria-label="Map with 100,000 moving items. Drag to move, scroll or pinch to zoom."></canvas>
+  <section id="report" hidden>
+    <p id="reportText"></p>
+    <button id="copy">Copy result</button>
+    <button id="close">Close</button>
+  </section>
+</main>
+<script type="module">
+  const element = id => document.getElementById(id);
+  const canvas = element("map"), status = element("status"), run = element("run");
+  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic"];
+  // Add ?items=20000 to the address to try another number of items.
+  const items = Math.max(1, Math.min(2e6, Number(new URLSearchParams(location.search).get("items")) || 100000));
+
+  function fail(problem) {
+    status.textContent = problem;
+  }
+
+  async function open() {
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
+    if (!gl) return fail("This browser or computer does not offer WebGL 2, which the map needs.");
+    canvas.addEventListener("webglcontextlost", () => fail("The graphics card was reset. Reload the page to continue."));
+
+    const [map, land] = await Promise.all([
+      import("./aob-gis-prototype.mjs"),
+      fetch("land.geojson").then(response => {
+        if (!response.ok) throw new Error("The map data could not be loaded.");
+        return response.text();
+      }),
+    ]);
+
+    let ratio = 1;
+    function resize() {
+      ratio = window.devicePixelRatio || 1;
+      const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+      const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+    }
+    resize();
+    map.start(gl, land, items, canvas.width, canvas.height);
+
+    const buttons = names.map((name, index) => {
+      const button = document.createElement("button");
+      button.textContent = name;
+      button.onclick = () => choose(index);
+      element("projections").append(button);
+      return button;
+    });
+    function choose(index) {
+      map.changeProjection(index);
+      mark(index);
+    }
+    function mark(index) {
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
+    }
+    mark(0);
+
+    const pointers = new Map();
+    canvas.onpointerdown = event => {
+      canvas.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, [event.offsetX, event.offsetY]);
+    };
+    canvas.onpointerup = canvas.onpointercancel = event => pointers.delete(event.pointerId);
+    canvas.onpointermove = event => {
+      const last = pointers.get(event.pointerId);
+      if (!last || running) return;
+      const now = [event.offsetX, event.offsetY];
+      const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+      // With two fingers down, each finger's move counts for half.
+      const share = other ? 0.5 : 1;
+      map.pan((now[0] - last[0]) * ratio * share, (now[1] - last[1]) * ratio * share);
+      if (other) {
+        const spread = point => Math.max(1, Math.hypot(point[0] - other[0], point[1] - other[1]));
+        const middle = [(now[0] + other[0]) / 2 * ratio, (now[1] + other[1]) / 2 * ratio];
+        map.zoom(spread(now) / spread(last), middle[0], middle[1]);
+      }
+      pointers.set(event.pointerId, now);
+    };
+    canvas.addEventListener("wheel", event => {
+      event.preventDefault();
+      if (running) return;
+      const pixels = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      map.zoom(Math.exp(-pixels * 0.0015), event.offsetX * ratio, event.offsetY * ratio);
+    }, { passive: false });
+
+    let running = false;
+    run.disabled = false;
+    run.onclick = () => {
+      running = true;
+      run.disabled = true;
+      buttons.forEach(button => button.disabled = true);
+      element("report").hidden = true;
+      const debug = gl.getExtension("WEBGL_debug_renderer_info");
+      const card = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+      map.startBenchmark(`Web (${card})`);
+    };
+    function finish(report) {
+      running = false;
+      run.disabled = false;
+      buttons.forEach(button => button.disabled = false);
+      mark(0);
+      element("reportText").textContent = report;
+      element("report").hidden = false;
+    }
+    element("close").onclick = () => element("report").hidden = true;
+    element("copy").onclick = async event => {
+      const copied = await navigator.clipboard.writeText(element("reportText").textContent).then(() => true, () => false);
+      event.target.textContent = copied ? "Copied" : "Select the text to copy it";
+      setTimeout(() => event.target.textContent = "Copy result", 2000);
+    };
+
+    let lastStatus = 0;
+    function draw(time) {
+      resize();
+      map.frame(time, canvas.width, canvas.height, ratio);
+      if (time - lastStatus > 1000) {
+        lastStatus = time;
+        const speed = map.readStats();
+        status.textContent = running
+          ? "Benchmark running, about 30 seconds. Keep this page visible."
+          : `${items.toLocaleString("en")} moving items, ${map.projectionName()}. ${speed}`;
+      }
+      if (running) {
+        const report = map.benchmarkReport();
+        if (report) finish(report);
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  }
+
+  open().catch(error => {
+    console.error(error);
+    fail(`The map could not start: ${error.message}`);
+  });
+</script>
+</body>
+</html>

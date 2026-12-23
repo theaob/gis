@@ -1,0 +1,108 @@
+package aob.gis.prototype
+
+import aob.gis.map.MapRenderer
+import org.lwjgl.glfw.GLFW.*
+import org.lwjgl.glfw.GLFWErrorCallback
+import org.lwjgl.opengl.GL
+import org.lwjgl.opengl.GL33C.GL_RENDERER
+import org.lwjgl.opengl.GL33C.glGetString
+import org.lwjgl.system.MemoryStack
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/** Desktop route 1: direct OpenGL in a GLFW window. */
+fun main(args: Array<String>) {
+    GLFWErrorCallback.createPrint(System.err).set()
+    check(glfwInit()) { "GLFW could not start" }
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3)
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3)
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE)
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE)
+    glfwWindowHint(GLFW_SAMPLES, 4)
+    val window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS, OpenGL: $HELP", 0, 0)
+    check(window != 0L) { "No window with OpenGL 3.3 could be opened" }
+    glfwMakeContextCurrent(window)
+    glfwSwapInterval(1)
+    GL.createCapabilities()
+
+    val (width, height) = framebufferSize(window)
+    val demo = Demo(loadLand(), width = width, height = height)
+    val renderer = MapRenderer(OpenGlDevice(), demo.scene, Demo.BACKGROUND)
+    listenToInput(window, demo)
+
+    val surface = "Desktop OpenGL (${glGetString(GL_RENDERER)})"
+    val benchmark = if ("--benchmark" in args) Benchmark(demo, surface) else null
+    val clock = Clock()
+    var lastFrame = clock.millis()
+    var lastTitle = 0.0
+    while (!glfwWindowShouldClose(window) && benchmark?.report == null) {
+        val started = clock.millis()
+        val interval = started - lastFrame
+        lastFrame = started
+        val (pixelWidth, pixelHeight) = framebufferSize(window)
+        demo.scene.view.resize(pixelWidth, pixelHeight)
+        if (benchmark != null) benchmark.frameStarted(started, interval) else demo.stats.intervals.add(interval)
+        demo.feed.advance(started)
+        renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)))
+        val work = clock.millis() - started
+        if (benchmark != null) benchmark.frameFinished(work) else demo.stats.work.add(work)
+        glfwSwapBuffers(window)
+        glfwPollEvents()
+        if (benchmark == null && started - lastTitle > 1000) {
+            lastTitle = started
+            val rate = (1000 / demo.stats.intervals.percentile(0.5)).roundToInt()
+            glfwSetWindowTitle(window, "AoB GIS, OpenGL, ${demo.scene.view.projection.name}, $rate fps: $HELP")
+            demo.stats.clear()
+        }
+    }
+    benchmark?.report?.let(::println)
+    glfwDestroyWindow(window)
+    glfwTerminate()
+}
+
+private fun listenToInput(window: Long, demo: Demo) {
+    val view = demo.scene.view
+    var dragging = false
+    var lastX = 0.0
+    var lastY = 0.0
+    // GLFW reports the pointer in window units, which differ from pixels on some screens.
+    glfwSetMouseButtonCallback(window) { _, button, action, _ ->
+        if (button == GLFW_MOUSE_BUTTON_LEFT) dragging = action == GLFW_PRESS
+    }
+    glfwSetCursorPosCallback(window) { _, x, y ->
+        val scale = pixelsPerUnit(window)
+        if (dragging) view.pan((x - lastX) * scale, (y - lastY) * scale)
+        lastX = x
+        lastY = y
+    }
+    glfwSetScrollCallback(window) { _, _, scroll ->
+        val scale = pixelsPerUnit(window)
+        view.zoom(1.2.pow(scroll), lastX * scale, lastY * scale)
+    }
+    glfwSetKeyCallback(window) { _, key, _, action, _ ->
+        if (action == GLFW_PRESS) {
+            if (key == GLFW_KEY_0) view.showAll()
+            val projection = key - GLFW_KEY_1
+            if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)
+        }
+    }
+}
+
+private fun framebufferSize(window: Long): Pair<Int, Int> = MemoryStack.stackPush().use { stack ->
+    val width = stack.mallocInt(1)
+    val height = stack.mallocInt(1)
+    glfwGetFramebufferSize(window, width, height)
+    width[0] to height[0]
+}
+
+private fun pixelsPerUnit(window: Long): Double = MemoryStack.stackPush().use { stack ->
+    val width = stack.mallocInt(1)
+    glfwGetWindowSize(window, width, null)
+    framebufferSize(window).first / maxOf(width[0], 1).toDouble()
+}
+
+private fun pixelRatio(window: Long): Float = MemoryStack.stackPush().use { stack ->
+    val scale = stack.mallocFloat(1)
+    glfwGetWindowContentScale(window, scale, null)
+    scale[0]
+}

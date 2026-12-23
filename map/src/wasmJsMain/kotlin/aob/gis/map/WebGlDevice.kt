@@ -1,0 +1,165 @@
+@file:OptIn(
+    kotlin.js.ExperimentalWasmJsInterop::class,
+    kotlin.wasm.ExperimentalWasmInterop::class,
+    kotlin.wasm.unsafe.UnsafeWasmMemoryApi::class,
+)
+
+package aob.gis.map
+
+import kotlin.wasm.unsafe.Pointer
+import kotlin.wasm.unsafe.wasmMemory
+import kotlin.wasm.unsafe.withScopedMemoryAllocator
+
+/**
+ * Draws with WebGL 2.
+ *
+ * @param gl a `WebGL2RenderingContext`.
+ */
+public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
+    private class Pipeline(val program: JsAny, val attributes: List<Attribute>, val ints: JsAny?, val floats: JsAny?)
+    private class Buffer(val buffer: JsAny, val vertexArray: JsAny)
+
+    private val pipelines = ArrayList<Pipeline>()
+    private val buffers = ArrayList<Buffer>()
+
+    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>): Int {
+        val program = linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader)
+        pipelines += Pipeline(program, attributes, uniform(gl, program, "ints"), uniform(gl, program, "floats"))
+        return pipelines.size - 1
+    }
+
+    override fun createBuffer(pipeline: Int): Int {
+        val attributes = pipelines[pipeline].attributes
+        val buffer = createBuffer(gl)
+        val vertexArray = createVertexArray(gl)
+        bindVertexArray(gl, vertexArray)
+        bindBuffer(gl, buffer)
+        val stride = attributes.sumOf { it.ints } * Int.SIZE_BYTES
+        var offset = 0
+        for ((location, attribute) in attributes.withIndex()) {
+            when (attribute) {
+                Attribute.INT1, Attribute.INT2 -> intAttribute(gl, location, attribute.ints, stride, offset)
+                Attribute.FLOAT2 -> floatAttribute(gl, location, 2, stride, offset)
+                Attribute.COLOR -> byteAttribute(gl, location, 4, stride, offset)
+            }
+            offset += attribute.ints * Int.SIZE_BYTES
+        }
+        buffers += Buffer(buffer, vertexArray)
+        return buffers.size - 1
+    }
+
+    override fun resizeBuffer(buffer: Int, size: Int) {
+        bindBuffer(gl, buffers[buffer].buffer)
+        allocateBuffer(gl, size * Int.SIZE_BYTES)
+    }
+
+    override fun writeBuffer(buffer: Int, data: IntArray, from: Int, to: Int) {
+        if (from >= to) return
+        bindBuffer(gl, buffers[buffer].buffer)
+        // JavaScript cannot see a Kotlin array, only the module's linear memory. Copying through
+        // it is a plain loop inside Wasm, where one JavaScript call per number would be slow.
+        withScopedMemoryAllocator { allocator ->
+            val staging = allocator.allocate(minOf(to - from, STAGING_INTS) * Int.SIZE_BYTES)
+            var start = from
+            while (start < to) {
+                val count = minOf(STAGING_INTS, to - start)
+                for (i in 0 until count) {
+                    Pointer(staging.address + (i * Int.SIZE_BYTES).toUInt()).storeInt(data[start + i])
+                }
+                writeBufferFromMemory(gl, start * Int.SIZE_BYTES, wasmMemory, staging.address.toInt(), count)
+                start += count
+            }
+        }
+    }
+
+    override fun beginFrame(width: Int, height: Int, rgb: Int) {
+        clear(gl, width, height, (rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f)
+    }
+
+    override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
+        val target = pipelines[pipeline]
+        useProgram(gl, target.program)
+        setInts(gl, target.ints, ints[0], ints[1], ints[2], ints[3])
+        setFloats(
+            gl, target.floats,
+            floats[0], floats[1], floats[2], floats[3], floats[4], floats[5],
+            floats[6], floats[7], floats[8], floats[9], floats[10], floats[11],
+        )
+        bindVertexArray(gl, buffers[buffer].vertexArray)
+        drawInstances(gl, instances)
+    }
+
+    private companion object {
+        const val HEADER = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+        const val STAGING_INTS = 1 shl 16
+    }
+}
+
+private fun linkProgram(gl: JsAny, vertexShader: String, fragmentShader: String): JsAny = js(
+    """{
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertexShader], [gl.FRAGMENT_SHADER, fragmentShader]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+    return program;
+}""",
+)
+
+private fun uniform(gl: JsAny, program: JsAny, name: String): JsAny? = js("gl.getUniformLocation(program, name)")
+private fun createBuffer(gl: JsAny): JsAny = js("gl.createBuffer()")
+private fun createVertexArray(gl: JsAny): JsAny = js("gl.createVertexArray()")
+private fun bindBuffer(gl: JsAny, buffer: JsAny): Unit = js("gl.bindBuffer(gl.ARRAY_BUFFER, buffer)")
+private fun bindVertexArray(gl: JsAny, array: JsAny): Unit = js("gl.bindVertexArray(array)")
+private fun useProgram(gl: JsAny, program: JsAny): Unit = js("gl.useProgram(program)")
+private fun allocateBuffer(gl: JsAny, bytes: Int): Unit = js("gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW)")
+private fun drawInstances(gl: JsAny, count: Int): Unit = js("gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)")
+
+private fun intAttribute(gl: JsAny, location: Int, size: Int, stride: Int, offset: Int): Unit = js(
+    """{
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribIPointer(location, size, gl.INT, stride, offset);
+    gl.vertexAttribDivisor(location, 1);
+}""",
+)
+
+private fun floatAttribute(gl: JsAny, location: Int, size: Int, stride: Int, offset: Int): Unit = js(
+    """{
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
+    gl.vertexAttribDivisor(location, 1);
+}""",
+)
+
+private fun byteAttribute(gl: JsAny, location: Int, size: Int, stride: Int, offset: Int): Unit = js(
+    """{
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.UNSIGNED_BYTE, true, stride, offset);
+    gl.vertexAttribDivisor(location, 1);
+}""",
+)
+
+private fun writeBufferFromMemory(gl: JsAny, offset: Int, memory: JsAny, address: Int, count: Int): Unit =
+    js("gl.bufferSubData(gl.ARRAY_BUFFER, offset, new Int32Array(memory.buffer, address, count))")
+
+private fun clear(gl: JsAny, width: Int, height: Int, red: Float, green: Float, blue: Float): Unit = js(
+    """{
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(red, green, blue, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+}""",
+)
+
+private fun setInts(gl: JsAny, location: JsAny?, a: Int, b: Int, c: Int, d: Int): Unit =
+    js("gl.uniform4i(location, a, b, c, d)")
+
+private fun setFloats(
+    gl: JsAny, location: JsAny?,
+    a: Float, b: Float, c: Float, d: Float, e: Float, f: Float,
+    g: Float, h: Float, i: Float, j: Float, k: Float, l: Float,
+): Unit = js("gl.uniform4fv(location, [a, b, c, d, e, f, g, h, i, j, k, l])")
