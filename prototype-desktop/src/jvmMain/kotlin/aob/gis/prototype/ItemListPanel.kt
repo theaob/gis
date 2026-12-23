@@ -7,7 +7,6 @@ import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
 import java.awt.Dimension
-import java.awt.FlowLayout
 import java.awt.Insets
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
@@ -16,6 +15,8 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.util.prefs.Preferences
 import javax.swing.BorderFactory
+import javax.swing.Box
+import javax.swing.BoxLayout
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComponent
@@ -37,6 +38,7 @@ import javax.swing.event.TableColumnModelListener
 import javax.swing.table.AbstractTableModel
 import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.TableColumn
+import kotlin.math.abs
 
 /**
  * The item list as a Swing panel. [ItemList] decides what is in it, as on the web page. Click a row
@@ -53,28 +55,36 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         override fun getColumnName(column: Int) = table.columns[column].title
         override fun getValueAt(row: Int, column: Int): Any = table.columns[column].text(table.item(row))
     }
-    private val filterRow = FilterRow()
+    private val filters = FilterDrawer()
+    private val drawer = JScrollPane(filters).apply {
+        preferredSize = Dimension(190, 0)
+        border = BorderFactory.createMatteBorder(0, 1, 0, 0, LINE)
+        isVisible = false
+    }
+    private val filterButton = button("Filters") {
+        drawer.isVisible = !drawer.isVisible
+        revalidate()
+    }
     private val grid = object : JTable(model) {
-        override fun configureEnclosingScrollPane() {
-            super.configureEnclosingScrollPane()
-            val head = JPanel(BorderLayout()).apply {
-                add(tableHeader, BorderLayout.NORTH)
-                add(filterRow, BorderLayout.CENTER)
-            }
-            (SwingUtilities.getAncestorOfClass(JScrollPane::class.java, this) as? JScrollPane)?.setColumnHeaderView(head)
-        }
+        /** Scrolls sideways if there is no room for all columns, for example next to the open drawer. */
+        override fun getScrollableTracksViewportWidth() = preferredSize.width < parent.width
     }
     private val status = JLabel()
-    private val search = field("Search names, sides and types") { text ->
+    private val search = field("Search", "Search names, sides and types") { text ->
         table.search = text.trim()
         true
+    }.apply {
+        toolTipText = "Search names, sides and types"
+        minimumSize = Dimension(80, preferredSize.height)
+        preferredSize = minimumSize
+        maximumSize = Dimension(Int.MAX_VALUE, preferredSize.height)
     }
-    private val centerButton = button("Centre on map") { center(list.centerPicked(nowMillis())) }
-    private val allButton = button("Highlight all") { list.selection.pickAll() }
-    private val noneButton = button("Clear highlights") { list.selection.clear() }
-    private val unfilterButton = button("Clear filters") {
+    private val centerButton = button("Centre", "Centre the map on the highlighted items") { center(list.centerPicked(nowMillis())) }
+    private val allButton = button("Highlight all", "Highlight all items in the list") { list.selection.pickAll() }
+    private val noneButton = button("Clear", "Clear highlights") { list.selection.clear() }
+    private val unfilterButton = button("✕", "Clear search and filters") {
         search.text = ""
-        filterRow.clear { true }
+        filters.clear { true }
         table.clearFilters()
     }
 
@@ -90,29 +100,30 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         // Lets the user make the list as narrow as they like.
         minimumSize = Dimension(0, 0)
         background = PANEL
-        val tools = JPanel(BorderLayout(8, 0)).apply {
+        // Always one line, in which the search field gives way first.
+        val tools = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
             border = BorderFactory.createEmptyBorder(8, 8, 8, 8)
             background = PANEL
-            add(search, BorderLayout.CENTER)
-            add(button("Columns") { showChooser(it) }, BorderLayout.EAST)
+            add(search)
+            val columnsButton = button("Columns") { showChooser(it) }
+            for (button in listOf(
+                filterButton, unfilterButton, columnsButton, centerButton, allButton, noneButton,
+            )) {
+                add(Box.createHorizontalStrut(4))
+                add(button)
+            }
         }
-        val foot = JPanel(BorderLayout()).apply {
-            border = BorderFactory.createEmptyBorder(8, 8, 4, 8)
-            background = PANEL
-            status.foreground = MUTED
-            add(status, BorderLayout.NORTH)
-            add(JPanel(FlowLayout(FlowLayout.LEFT, 0, 6)).apply {
-                background = PANEL
-                for (button in listOf(centerButton, allButton, noneButton, unfilterButton)) add(button)
-            })
-        }
+        status.foreground = MUTED
+        status.border = BorderFactory.createEmptyBorder(6, 8, 6, 8)
         setUpGrid()
         add(tools, BorderLayout.NORTH)
         add(JScrollPane(grid).apply {
             border = null
             viewport.background = PANEL
         })
-        add(foot, BorderLayout.SOUTH)
+        add(drawer, BorderLayout.EAST)
+        add(status, BorderLayout.SOUTH)
         applyLayout()
         Timer(250) { tick() }.start()
     }
@@ -127,7 +138,7 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         grid.setShowVerticalLines(false)
         grid.tableHeader.background = HEAD
         grid.tableHeader.foreground = TEXT
-        grid.tableHeader.toolTipText = "Click to sort, drag to move"
+        grid.tableHeader.toolTipText = "Click to sort by this column, drag to move it"
         grid.setDefaultRenderer(Any::class.java, CellRenderer())
         val pointer = object : MouseAdapter() {
             override fun mouseMoved(event: MouseEvent) = holdRows()
@@ -150,9 +161,16 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
             override fun keyPressed(event: KeyEvent) = pressKey(event)
         })
         grid.tableHeader.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(event: MouseEvent) {
+            private var pressedAt = 0
+
+            override fun mousePressed(event: MouseEvent) {
+                pressedAt = event.x
+            }
+
+            // Not mouseClicked, which leaves out clicks during which the pointer moved a little.
+            override fun mouseReleased(event: MouseEvent) {
                 val at = grid.columnAtPoint(event.point)
-                if (at < 0) return
+                if (at < 0 || !SwingUtilities.isLeftMouseButton(event) || abs(event.x - pressedAt) > 4) return
                 table.toggleSort(table.visibleColumns[at])
                 changed()
                 grid.scrollRectToVisible(grid.getCellRect(0, 0, true))
@@ -163,10 +181,10 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
                 if (isRebuilding || event.fromIndex == event.toIndex) return
                 table.moveColumn(table.visibleColumns[event.fromIndex], event.toIndex)
                 settings.put(COLUMNS, table.layout)
-                filterRow.fill()
+                filters.fill()
             }
 
-            override fun columnMarginChanged(event: ChangeEvent) = filterRow.revalidate()
+            override fun columnMarginChanged(event: ChangeEvent) = Unit
             override fun columnAdded(event: TableColumnModelEvent) = Unit
             override fun columnRemoved(event: TableColumnModelEvent) = Unit
             override fun columnSelectionChanged(event: ListSelectionEvent) = Unit
@@ -259,6 +277,9 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         noneButton.isEnabled = picked > 0
         allButton.isEnabled = table.rowCount > 0
         unfilterButton.isVisible = table.isFiltered
+        // The filters can be out of sight, so the button and the titles tell which ones are on.
+        val count = table.visibleColumns.count { table.filter(it) != null }
+        filterButton.text = if (count > 0) "Filters ($count)" else "Filters"
     }
 
     private fun applyLayout() {
@@ -272,8 +293,8 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
             })
         }
         isRebuilding = false
-        filterRow.clear { !table.isVisible(it) }
-        filterRow.fill()
+        filters.clear { !table.isVisible(it) }
+        filters.fill()
         changed()
     }
 
@@ -302,50 +323,58 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         popup.show(opener, 0, opener.height)
     }
 
-    /** A filter for each column, right below its title. */
-    private inner class FilterRow : JPanel(null) {
-        private val cells = HashMap<Column, JComponent>()
+    /** A filter for each column. It is out of sight until someone wants to filter. */
+    private inner class FilterDrawer : JPanel() {
+        private val sections = HashMap<Column, JComponent>()
         private val resets = HashMap<Column, () -> Unit>()
 
         init {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            border = BorderFactory.createEmptyBorder(8, 10, 8, 10)
             background = HEAD
             for (column in table.columns) if (column is ChoiceColumn) addChoices(column) else addText(column)
         }
 
+        private fun addSection(column: Column, parts: List<JComponent>) {
+            sections[column] = JPanel().apply {
+                layout = BoxLayout(this, BoxLayout.Y_AXIS)
+                border = BorderFactory.createEmptyBorder(0, 0, 10, 0)
+                background = HEAD
+                alignmentX = LEFT_ALIGNMENT
+                add(JLabel(column.title).apply { foreground = TEXT })
+                for (part in parts) {
+                    part.alignmentX = LEFT_ALIGNMENT
+                    add(part)
+                }
+            }
+        }
+
         private fun addText(column: Column) {
             val isNumber = column is NumberColumn
-            val field = field(if (isNumber) "> 10" else "Contains") { text ->
+            val field = field(if (isNumber) "> 10" else "Contains", column.title) { text ->
                 list.filter(column, text).also { understood ->
                     if (!understood) say("${column.title}: type > 500, <= 20, 100-250 or 12")
                 }
             }
             field.toolTipText = if (isNumber) "Such as > 500, <= 20, 100-250 or 12" else null
-            cells[column] = field
+            field.maximumSize = Dimension(Int.MAX_VALUE, field.preferredSize.height)
+            addSection(column, listOf(field))
             resets[column] = { if (field.text.isNotEmpty()) field.text = "" }
         }
 
         private fun addChoices(column: ChoiceColumn) {
-            val boxes = column.choices.map(::JCheckBox)
-            val opener = button("All") { opener ->
-                val popup = JPopupMenu()
-                boxes.forEach(popup::add)
-                popup.show(opener, 0, opener.height)
-            }
-            fun apply() {
-                val chosen = boxes.indices.filter { boxes[it].isSelected }
-                list.choose(column, chosen.toSet())
-                opener.text = when (chosen.size) {
-                    0, boxes.size -> "All"
-                    1 -> column.choices[chosen[0]]
-                    else -> "${chosen.size} of ${boxes.size}"
+            val boxes = column.choices.map { choice ->
+                JCheckBox(choice).apply {
+                    background = HEAD
+                    foreground = TEXT
                 }
             }
+            fun apply() = list.choose(column, boxes.indices.filter { boxes[it].isSelected }.toSet())
             for (box in boxes) box.addActionListener {
                 apply()
                 changed()
             }
-            opener.horizontalAlignment = SwingConstants.LEFT
-            cells[column] = opener
+            addSection(column, boxes)
             resets[column] = {
                 boxes.forEach { it.isSelected = false }
                 apply()
@@ -355,24 +384,13 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         /** Puts the filters in the order of the columns. */
         fun fill() {
             removeAll()
-            for (column in table.visibleColumns) add(cells.getValue(column))
+            for (column in table.visibleColumns) add(sections.getValue(column))
             revalidate()
             repaint()
         }
 
         fun clear(which: (Column) -> Boolean) {
             for (column in table.columns) if (which(column)) resets.getValue(column)()
-        }
-
-        override fun getPreferredSize() = Dimension(grid.columnModel.totalColumnWidth, 32)
-
-        override fun doLayout() {
-            var x = 0
-            for (i in 0 until minOf(componentCount, grid.columnModel.columnCount)) {
-                val width = grid.columnModel.getColumn(i).width
-                getComponent(i).setBounds(x + 2, 2, width - 4, height - 6)
-                x += width
-            }
         }
     }
 
@@ -393,10 +411,10 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
             grid: JTable, value: Any?, isSelected: Boolean, hasFocus: Boolean, row: Int, at: Int,
         ): Component {
             val column = value as Column
-            val arrow = if (column !== table.sortColumn) "" else if (table.isDescending) " ▼" else " ▲"
+            val arrow = if (column !== table.sortColumn) " ↕" else if (table.isDescending) " ▼" else " ▲"
             super.getTableCellRendererComponent(grid, column.title + arrow, false, false, row, at)
             background = HEAD
-            foreground = TEXT
+            foreground = if (table.filter(column) != null) FILTERED else TEXT
             horizontalAlignment = alignment(column)
             border = BorderFactory.createEmptyBorder(6, 8, 6, 8)
             return this
@@ -407,13 +425,13 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         if (column is NumberColumn) SwingConstants.RIGHT else SwingConstants.LEFT
 
     /** @param apply gets the text after each change, and returns false if it makes no sense. */
-    private fun field(hint: String, apply: (String) -> Boolean) = object : JTextField() {
+    private fun field(hint: String, name: String = hint, apply: (String) -> Boolean) = object : JTextField() {
         init {
             background = FIELD
             foreground = TEXT
             caretColor = TEXT
             border = fieldBorder(LINE)
-            getAccessibleContext().accessibleName = hint
+            getAccessibleContext().accessibleName = name
             document.addDocumentListener(object : DocumentListener {
                 override fun insertUpdate(event: DocumentEvent) = update()
                 override fun removeUpdate(event: DocumentEvent) = update()
@@ -439,7 +457,9 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         BorderFactory.createLineBorder(color), BorderFactory.createEmptyBorder(2, 6, 2, 6),
     )
 
-    private fun button(title: String, action: (JComponent) -> Unit) = JButton(title).apply {
+    private fun button(title: String, hint: String? = null, action: (JComponent) -> Unit) = JButton(title).apply {
+        toolTipText = hint
+        if (hint != null) getAccessibleContext().accessibleName = hint
         background = HEAD
         foreground = TEXT
         margin = Insets(3, 8, 3, 8)
@@ -458,6 +478,7 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         val TEXT = Color(0xE4EFF4)
         val MUTED = Color(0x8BA7B5)
         val PICKED = Color(0x4A3D17)
+        val FILTERED = Color(0x80E0FF)
         val PROBLEM = Color(0xFF8080)
 
         /** True with the control key, or the command key on a Mac. */
