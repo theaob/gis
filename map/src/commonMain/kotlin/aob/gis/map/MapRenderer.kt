@@ -17,6 +17,15 @@ public class MapRenderer(
         blends = true,
     )
     private val linePipeline = device.createPipeline(LINE_VERTEX, LINE_FRAGMENT, listOf(Attribute.INT2, Attribute.INT2))
+    private val shapePipeline = device.createPipeline(
+        SHAPE_VERTEX,
+        SHAPE_FRAGMENT,
+        listOf(
+            Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.COLOR, Attribute.INT1,
+            Attribute.INT2,
+        ),
+        blends = true,
+    )
     private val clusterPipeline = device.createPipeline(
         CLUSTER_VERTEX,
         CLUSTER_FRAGMENT,
@@ -43,6 +52,15 @@ public class MapRenderer(
     private val itemBuffer = device.createBuffer(itemPipeline)
     private val quadBuffer = device.createBuffer(quadPipeline)
     private var quadBufferSize = 0
+
+    /** What the graphics card has of a layer of shapes. */
+    private class ShapeBuffers(val records: Int, val texts: Int) {
+        var recordRoom = -1
+        var textRoom = 0
+    }
+
+    private val shapeBuffers = HashMap<ShapeLayer, ShapeBuffers>()
+    private val freeShapeBuffers = ArrayList<ShapeBuffers>()
     private val iconTexture = device.createTexture(mipmaps = true)
     private var iconTextureHeight = 0
 
@@ -80,6 +98,7 @@ public class MapRenderer(
         val clustering = scene.refreshClustering(nowMillis)
         // Labels may add letters to the icons, so they come before the upload.
         scene.labels?.build(scene, nowMillis, itemSizePixels, iconScale)
+        uploadShapes()
         uploadLines()
         if (clustering == null) uploadItems() else uploadClustering(clustering)
         val highlights = scene.highlights
@@ -115,6 +134,7 @@ public class MapRenderer(
             floats[11] = 1f
             device.draw(linePipeline, lineBuffers[i], layer.segmentCount, ints, floats)
         }
+        for (layer in scene.shapes) if (!layer.aboveItems) drawShapes(layer)
         floats[3] = itemSizePixels
         floats[6] = MovingItems.MAX_PREDICTION_SECONDS
         floats[7] = iconScale
@@ -127,9 +147,64 @@ public class MapRenderer(
         }
         val quads = scene.labels?.quadCount ?: 0
         if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
+        for (layer in scene.shapes) if (layer.aboveItems) drawShapes(layer)
         if (highlights != null && highlights.drawnCount > 0) {
             floats[7] = highlights.scale(iconScale)
             device.draw(itemPipeline, highlightBuffer, highlights.drawnCount, ints, floats)
+        }
+    }
+
+    private fun drawShapes(layer: ShapeLayer) {
+        if (!layer.visible) return
+        val buffers = shapeBuffers.getValue(layer)
+        val view = scene.view
+        val scale = 1.0 / (view.metresPerPixel * scene.grid.unitsPerMetre)
+        floats[3] = layer.pixelScale
+        floats[6] = 0f
+        // Fill patterns are fixed to the map. The repeat length is a multiple of that of every pattern.
+        val repeat = PATTERN_REPEAT * layer.pixelScale
+        floats[8] = (scene.grid.toUnitsX(view.centerX) * scale).mod(repeat.toDouble()).toFloat()
+        floats[9] = (scene.grid.toUnitsY(view.centerY) * scale).mod(repeat.toDouble()).toFloat()
+        device.draw(shapePipeline, buffers.records, layer.recordCount, ints, floats)
+        // What crosses the edge of the world also shows at the other edge.
+        if (view.projection.wrapsAround && 2 * layer.widest + view.width / scale > WorldGrid.RANGE) {
+            floats[6] = -WorldGrid.RANGE.toFloat()
+            device.draw(shapePipeline, buffers.records, layer.recordCount, ints, floats)
+        }
+        if (layer.quadCount == 0) return
+        device.bindTexture(iconTexture)
+        device.draw(quadPipeline, buffers.texts, layer.quadCount, ints, floats)
+    }
+
+    private fun uploadShapes() {
+        if (shapeBuffers.size > 0) {
+            val gone = shapeBuffers.keys.filter { it !in scene.shapes }
+            for (layer in gone) freeShapeBuffers += shapeBuffers.remove(layer)!!.also { it.recordRoom = -1 }
+        }
+        if (scene.shapes.isEmpty()) return
+        val place = ScreenPlacement(scene, 0)
+        for (layer in scene.shapes) {
+            layer.update()
+            layer.buildTexts(scene, place)
+            val buffers = shapeBuffers.getOrPut(layer) {
+                freeShapeBuffers.removeLastOrNull()
+                    ?: ShapeBuffers(device.createBuffer(shapePipeline), device.createBuffer(quadPipeline))
+            }
+            val size = ShapeTessellator.RECORD_SIZE
+            if (buffers.recordRoom != layer.records.size) {
+                buffers.recordRoom = layer.records.size
+                device.resizeBuffer(buffers.records, layer.records.size)
+                device.writeBuffer(buffers.records, layer.records, 0, layer.recordCount * size)
+            } else if (layer.changedFrom < layer.changedTo) {
+                device.writeBuffer(buffers.records, layer.records, layer.changedFrom * size, layer.changedTo * size)
+            }
+            layer.clearChanges()
+            if (layer.quadCount == 0) continue
+            if (buffers.textRoom < layer.quads.size) {
+                buffers.textRoom = layer.quads.size
+                device.resizeBuffer(buffers.texts, buffers.textRoom)
+            }
+            device.writeBuffer(buffers.texts, layer.quads, 0, layer.quadCount * ItemLabels.QUAD_SIZE)
         }
     }
 
@@ -250,7 +325,7 @@ public class MapRenderer(
         device.writeBuffer(buffer, data, 0, size)
     }
 
-    private companion object {
+    internal companion object {
         /**
          * Uniform layout, shared by both shaders:
          * `ints` = centre of the screen in grid units, time in milliseconds, unused.
@@ -260,15 +335,18 @@ public class MapRenderer(
          *
          * For raster tiles, the size in pixels is a shift in grid units, the longest prediction is
          * the opacity, and the colour is the place and size of the tile in its picture.
+         *
+         * For shapes, the size is the pixel scale, the longest prediction is a shift in grid units,
+         * and the colour is the place of the centre in the fill patterns.
          */
-        const val UNIFORM_FLOATS = 12
+        private const val UNIFORM_FLOATS = 12
 
-        const val UNIFORMS = """
+        private const val UNIFORMS = """
 uniform ivec4 ints;
 uniform vec4 floats[3];
 """
 
-        const val RASTER_VERTEX = """
+        private const val RASTER_VERTEX = """
 layout(location = 0) in ivec2 bottomLeft;
 layout(location = 1) in ivec2 bottomRight;
 layout(location = 2) in ivec2 topLeft;
@@ -294,7 +372,7 @@ void main() {
 }
 """
 
-        const val RASTER_FRAGMENT = """
+        private const val RASTER_FRAGMENT = """
 $UNIFORMS
 uniform sampler2D image;
 in vec2 place;
@@ -307,7 +385,7 @@ void main() {
 }
 """
 
-        const val LINE_VERTEX = """
+        private const val LINE_VERTEX = """
 layout(location = 0) in ivec2 start;
 layout(location = 1) in ivec2 end;
 $UNIFORMS
@@ -322,14 +400,196 @@ void main() {
 }
 """
 
-        const val LINE_FRAGMENT = """
+        private const val LINE_FRAGMENT = """
 $UNIFORMS
 out vec4 color;
 void main() { color = floats[2]; }
 """
 
+        /** Distance between the lines of a fill pattern, times the pixel scale. */
+        private const val PATTERN_SPACING = 9
+        const val PATTERN_REPEAT = 3 * PATTERN_SPACING
+
+        /** Draws a record of [ShapeTessellator]. All distances for the fragment shader are pixels from the centre. */
+        private val SHAPE_VERTEX = """
+layout(location = 0) in ivec2 a;
+layout(location = 1) in ivec2 b;
+layout(location = 2) in ivec2 c;
+layout(location = 3) in ivec2 d;
+layout(location = 4) in vec4 shapeColor;
+layout(location = 5) in int shapeKind;
+layout(location = 6) in ivec2 widthAndDistance;
+$UNIFORMS
+flat out vec4 vertexColor;
+flat out int kind;
+flat out vec4 ends;
+flat out vec4 neighbours;
+// Half the width, and where in a dash the line begins.
+flat out vec2 widthAndStart;
+const float WORLD = 4294967296.0;
+vec2 unitsOf(ivec2 point) { return vec2(point - ints.xy) - floats[0].xy; }
+// On the same copy of the world as another point. Near the screen this changes nothing, so
+// triangles with a common corner fit together exactly.
+vec2 beside(ivec2 point, ivec2 other, vec2 otherUnits) {
+    vec2 units = unitsOf(point);
+    vec2 expected = vec2(otherUnits.x + float(point.x - other.x), float(point.y) - float(ints.y));
+    return units + round((expected - units) / WORLD) * WORLD;
+}
+// The fraction of distance * rate. A plain product has too few digits far along a line. Here both
+// are split, so that every product is exact, whole or small.
+float fractionOf(int distance, float rate) {
+    float high = floor(rate * 4096.0) / 4096.0;
+    float rest = (rate - high) * 4096.0;
+    float restHigh = floor(rest * 4096.0) / 4096.0;
+    float restLow = rest - restHigh;
+    float top = float(distance >> 24 & 255);
+    float middle = float(distance >> 12 & 4095);
+    float bottom = float(distance & 4095);
+    return fract(fract(bottom * high) + fract(middle * restHigh) + fract(top * restLow * 4096.0) +
+        bottom * (rate - high) + middle * restLow);
+}
+void main() {
+    vertexColor = shapeColor;
+    kind = shapeKind;
+    ends = vec4(0.0);
+    neighbours = vec4(0.0);
+    widthAndStart = vec2(0.0);
+    float scale = floats[0].z;
+    int type = shapeKind & ${ShapeTessellator.TYPE_MASK};
+    if (type == ${ShapeTessellator.TRIANGLE}) {
+        vec2 first = unitsOf(a) + vec2(floats[1].z, 0.0);
+        vec2 units = beside(gl_VertexID == 0 ? a : gl_VertexID == 1 ? b : c, a, first);
+        gl_Position = vec4(units * scale * floats[1].xy, 0.0, 1.0);
+        return;
+    }
+    // As for triangles, the left end decides about the copy of the world.
+    ivec2 leftEnd = b.x - a.x >= 0 ? a : b;
+    vec2 first = unitsOf(leftEnd) + vec2(floats[1].z, 0.0);
+    vec2 start = beside(a, leftEnd, first) * scale;
+    vec2 end = beside(b, leftEnd, first) * scale;
+    vec2 along = end - start;
+    float size = length(along);
+    vec2 direction = size > 0.0 ? along / size : vec2(0.0, 1.0);
+    vec2 side = vec2(-direction.y, direction.x);
+    float halfWidth = max(intBitsToFloat(widthAndDistance.x) * floats[0].w, 1.0) * 0.5;
+    float arrow = max(8.0 * halfWidth, 11.0 * floats[0].w);
+    if (type == ${ShapeTessellator.ARROW}) {
+        vec2 corner = gl_VertexID == 0 ? vec2(0.42, -1.0) : gl_VertexID == 1 ? vec2(0.0) : gl_VertexID == 2 ? vec2(0.0, -0.8) : vec2(-0.42, -1.0);
+        gl_Position = vec4((end + (side * corner.x + direction * corner.y) * arrow) * floats[1].xy, 0.0, 1.0);
+        return;
+    }
+    // Only the part near the screen is drawn, which keeps long lines exact.
+    vec2 reach = 1.0 / floats[1].xy + arrow + 2.0;
+    vec2 perPixel = 1.0 / vec2(along.x == 0.0 ? 1e-9 : along.x, along.y == 0.0 ? 1e-9 : along.y);
+    vec2 one = (-reach - start) * perPixel;
+    vec2 other = (reach - start) * perPixel;
+    vec2 enter = min(one, other);
+    vec2 leave = max(one, other);
+    float from = max(max(enter.x, enter.y), 0.0);
+    float to = min(min(leave.x, leave.y), 1.0);
+    if (from > to) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    vec2 seenStart = start + along * from;
+    vec2 seenEnd = start + along * to;
+    if (from == 0.0 && (shapeKind & ${ShapeTessellator.START_ARROW}) != 0) seenStart += direction * min(size, arrow * 0.8);
+    if (to == 1.0 && (shapeKind & ${ShapeTessellator.END_ARROW}) != 0) seenEnd -= direction * min(size, arrow * 0.8);
+    if (dot(seenEnd - seenStart, direction) < 0.0) seenEnd = seenStart;
+    ends = vec4(seenStart, seenEnd);
+    neighbours = ends;
+    if (from == 0.0 && (shapeKind & ${ShapeTessellator.HAS_PREVIOUS}) != 0) {
+        vec2 way = beside(c, a, start / scale) * scale - start;
+        neighbours.xy += way / max(length(way), 1e-6) * min(length(way), 4096.0);
+    }
+    if (to == 1.0 && (shapeKind & ${ShapeTessellator.HAS_NEXT}) != 0) {
+        vec2 way = beside(d, b, end / scale) * scale - end;
+        neighbours.zw += way / max(length(way), 1e-6) * min(length(way), 4096.0);
+    }
+    int dash = shapeKind >> ${ShapeTessellator.STYLE_SHIFT} & ${ShapeTessellator.STYLE_MASK};
+    float period = 2.0 * halfWidth * (dash == ${LineDash.DOTTED.ordinal} ? 2.5 : dash == ${LineDash.DASHED.ordinal} ? 6.0 : 9.0);
+    widthAndStart = vec2(halfWidth, fractionOf(widthAndDistance.y, scale / period) * period + size * from);
+    // One pixel more on every side, for the soft edge.
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+    vec2 pixels = (corner.x < 0.0 ? seenStart : seenEnd) + (direction * corner.x + side * corner.y) * (halfWidth + 1.0);
+    gl_Position = vec4(pixels * floats[1].xy, 0.0, 1.0);
+}
+"""
+
+        private val SHAPE_FRAGMENT = """
+$UNIFORMS
+flat in vec4 vertexColor;
+flat in int kind;
+flat in vec4 ends;
+flat in vec4 neighbours;
+flat in vec2 widthAndStart;
+out vec4 color;
+// Distance to the nearest of many lines.
+float lines(float at, float spacing) { return abs(mod(at, spacing) - spacing * 0.5); }
+float distanceTo(vec2 place, vec2 start, vec2 end) {
+    vec2 along = end - start;
+    vec2 offset = place - start;
+    return length(offset - along * clamp(dot(offset, along) / max(dot(along, along), 1e-6), 0.0, 1.0));
+}
+float fillCover(int pattern, vec2 place) {
+    if (pattern == ${FillPattern.SOLID.ordinal}) return 1.0;
+    float spacing = $PATTERN_SPACING.0 * floats[0].w;
+    float distance;
+    if (pattern == ${FillPattern.DOTS.ordinal}) {
+        distance = length(vec2(lines(place.x, spacing), lines(place.y, spacing))) - 0.6 * floats[0].w;
+    } else {
+        float up = lines(place.y - place.x, 1.5 * spacing) * 0.7071;
+        float down = lines(place.x + place.y, 1.5 * spacing) * 0.7071;
+        distance = pattern == ${FillPattern.DIAGONAL.ordinal} ? up :
+            pattern == ${FillPattern.BACK_DIAGONAL.ordinal} ? down :
+            pattern == ${FillPattern.CROSS.ordinal} ? min(up, down) :
+            pattern == ${FillPattern.HORIZONTAL.ordinal} ? lines(place.y, spacing) :
+            pattern == ${FillPattern.VERTICAL.ordinal} ? lines(place.x, spacing) :
+            min(lines(place.x, spacing), lines(place.y, spacing));
+    }
+    return clamp(0.75 * floats[0].w + 0.5 - distance, 0.0, 1.0);
+}
+float lineCover(int dash, vec2 place) {
+    vec2 along = ends.zw - ends.xy;
+    vec2 offset = place - ends.xy;
+    float part = clamp(dot(offset, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
+    float distance = length(offset - along * part);
+    // Where two pieces of a line that can be seen through meet, each pixel belongs to one of them.
+    if (vertexColor.a < 0.999) {
+        if (neighbours.xy != ends.xy && distanceTo(place, neighbours.xy, ends.xy) <= distance + 0.01) return 0.0;
+        if (neighbours.zw != ends.zw && distanceTo(place, ends.zw, neighbours.zw) < distance - 0.01) return 0.0;
+    }
+    if (dash != ${LineDash.SOLID.ordinal}) {
+        // The parts have round ends, so they look half a width longer on both sides.
+        float width = 2.0 * widthAndStart.x;
+        float at = widthAndStart.y + length(along) * part;
+        float gap;
+        if (dash == ${LineDash.DASHED.ordinal}) {
+            gap = max(abs(mod(at, 6.0 * width) - 3.0 * width) - 1.5 * width, 0.0);
+        } else if (dash == ${LineDash.DOTTED.ordinal}) {
+            gap = abs(mod(at, 2.5 * width) - 1.25 * width);
+        } else {
+            float inside = abs(mod(at, 9.0 * width) - 4.5 * width);
+            gap = min(max(inside - 1.5 * width, 0.0), 4.5 * width - inside);
+        }
+        distance = length(vec2(distance, gap));
+    }
+    return clamp(widthAndStart.x + 0.5 - distance, 0.0, 1.0);
+}
+void main() {
+    vec2 place = gl_FragCoord.xy - 1.0 / floats[1].xy;
+    // Half a world from the centre the other edge begins, which is drawn from its own copy.
+    if (abs(place.x) > 2147483648.0 * floats[0].z) discard;
+    int type = kind & ${ShapeTessellator.TYPE_MASK};
+    int style = kind >> ${ShapeTessellator.STYLE_SHIFT} & ${ShapeTessellator.STYLE_MASK};
+    float cover = type == ${ShapeTessellator.TRIANGLE} ? fillCover(style, place + floats[2].xy) :
+        type == ${ShapeTessellator.LINE} ? lineCover(style, place) : 1.0;
+    color = vec4(vertexColor.rgb, 1.0) * (vertexColor.a * cover);
+}
+"""
+
         /** Reads the directory at the top of [IconAtlas.pixels]. */
-        const val ICONS = """
+        private const val ICONS = """
 uniform sampler2D image;
 ivec2 iconPart(int icon, int part) {
     ivec2 place = ivec2(icon % ${IconAtlas.ICONS_PER_ROW} * 3 + part, icon / ${IconAtlas.ICONS_PER_ROW});
@@ -339,7 +599,7 @@ ivec2 iconPart(int icon, int part) {
 vec2 iconPlace(vec2 pixel) { return pixel / vec2(textureSize(image, 0)); }
 """
 
-        const val ITEM_VERTEX = """
+        private const val ITEM_VERTEX = """
 layout(location = 0) in ivec2 position;
 layout(location = 1) in vec2 velocity;
 layout(location = 2) in int time;
@@ -380,7 +640,7 @@ void main() {
 """
 
         /** Rectangles of [ItemLabels], in pixels. */
-        const val QUAD_VERTEX = """
+        private const val QUAD_VERTEX = """
 layout(location = 0) in vec2 origin;
 layout(location = 1) in vec2 along;
 layout(location = 2) in vec2 up;
@@ -399,7 +659,7 @@ void main() {
 }
 """
 
-        const val ITEM_FRAGMENT = """
+        private const val ITEM_FRAGMENT = """
 flat in vec4 vertexColor;
 in vec2 place;
 uniform sampler2D image;
@@ -408,7 +668,7 @@ void main() { color = texture(image, place) * vertexColor; }
 """
 
         // Draws a line with round ends, given in pixels from the middle of the marker.
-        const val CLUSTER_VERTEX = """
+        private const val CLUSTER_VERTEX = """
 layout(location = 0) in ivec2 position;
 layout(location = 1) in vec2 velocity;
 layout(location = 2) in int time;
@@ -439,7 +699,7 @@ void main() {
 }
 """
 
-        const val CLUSTER_FRAGMENT = """
+        private const val CLUSTER_FRAGMENT = """
 flat in vec4 vertexColor;
 flat in vec2 lineStart;
 flat in vec2 lineEnd;

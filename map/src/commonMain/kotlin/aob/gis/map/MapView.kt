@@ -6,6 +6,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.round
 
 /** What part of the world is on screen: a projection, a centre, a scale and a size in pixels. */
 public class MapView(projection: Projection, width: Int, height: Int) {
@@ -112,6 +113,20 @@ public class MapView(projection: Projection, width: Int, height: Int) {
             centerY + (height / 2.0 - pixelY) * metresPerPixel,
         )
         projection.inverse(point, 0, point, 0, 1)
+        return point
+    }
+
+    /**
+     * The pixel at a longitude and latitude, as `x, y`, or `NaN` if the projection cannot show it.
+     * Of a world that repeats, it is the copy nearest to the middle of the screen.
+     */
+    public fun toPixel(longitude: Double, latitude: Double): DoubleArray {
+        val point = doubleArrayOf(longitude, latitude)
+        projection.forward(point, 0, point, 0, 1)
+        var x = point[0] - centerX
+        if (projection.wrapsAround) x -= round(x / projection.bounds.width) * projection.bounds.width
+        point[0] = width / 2.0 + x / metresPerPixel
+        point[1] = height / 2.0 - (point[1] - centerY) / metresPerPixel
         return point
     }
 

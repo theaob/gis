@@ -28,6 +28,8 @@ public class TransverseMercator(
     private val falseNorthing: Double,
 ) : Projection {
     override val bounds: Bounds
+    override val area: Bounds =
+        Bounds(centralMeridian - MAX_LONGITUDE_DIFFERENCE, -90.0, centralMeridian + MAX_LONGITUDE_DIFFERENCE, 90.0)
 
     init {
         // The area is widest on the equator, where easting depends only on longitude.

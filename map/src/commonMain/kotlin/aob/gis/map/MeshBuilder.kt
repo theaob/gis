@@ -1,7 +1,21 @@
 package aob.gis.map
 
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+/** Draws what [MeshBuilder.buildShapes] finds. Positions are `x, y` in pixels, from the top left. */
+public interface ShapePainter {
+    /**
+     * Three corners for each triangle. [MeshBuilder.buildPattern] and [MeshBuilder.patternOffset] help
+     * to draw a [pattern].
+     */
+    public fun fill(triangles: FloatArray, argb: Int, pattern: FillPattern)
+
+    /** Points joined by a line with round ends and joins. */
+    public fun line(points: FloatArray, argb: Int, width: Float, dash: LineDash)
+}
 
 /**
  * Does on the processor what the shaders of [MapRenderer] do on the graphics card, for drawing
@@ -153,10 +167,13 @@ public class MeshBuilder(private val scene: MapScene) {
     public fun buildLabels(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
         val labels = scene.labels ?: return 0
         labels.build(scene, nowMillis, sizePixels, iconScale)
-        val quads = labels.quads
+        return buildQuads(labels.quads, labels.quadCount)
+    }
+
+    private fun buildQuads(quads: IntArray, count: Int): Int {
         val icons = scene.icons
         reserve(quads.size / ItemLabels.QUAD_SIZE)
-        for (quad in 0 until labels.quadCount) {
+        for (quad in 0 until count) {
             val at = quad * ItemLabels.QUAD_SIZE
             val icon = quads[at + 6]
             val x = scene.view.width / 2f + Float.fromBits(quads[at])
@@ -172,10 +189,179 @@ public class MeshBuilder(private val scene: MapScene) {
                 Float.fromBits(quads[at + 4]), -Float.fromBits(quads[at + 5]),
                 left, bottom, right, top,
             )
-            colors.fill(toArgb(quads[at + 7]), quad * CORNERS, (quad + 1) * CORNERS)
+            colors.fill(withoutAlpha(toArgb(quads[at + 7])), quad * CORNERS, (quad + 1) * CORNERS)
         }
-        clearFrom(labels.quadCount)
-        return labels.quadCount
+        clearFrom(count)
+        return count
+    }
+
+    /**
+     * Hands the shapes of [layer] that may be on the screen to [painter], from bottom to top.
+     * [buildShapeTexts] has their texts.
+     *
+     * On a screen wider than the world, shapes can reach over its edge. Clip the drawing to half a
+     * world on each side of the centre.
+     */
+    public fun buildShapes(layer: ShapeLayer, painter: ShapePainter) {
+        layer.update()
+        if (!layer.visible) return
+        val view = scene.view
+        val place = ScreenPlacement(scene, 0)
+        val world = (WorldGrid.RANGE * place.scale).toFloat()
+        val shapes = ShapeBatches(layer, place, painter)
+        layer.forEachInSight(place, view) { from, to ->
+            shapes.draw(from, to, 0f)
+            if (view.projection.wrapsAround && 2 * layer.widest * place.scale + view.width > world) shapes.draw(from, to, -world)
+        }
+    }
+
+    /** One tile of a fill pattern, white where it covers the map. It repeats in both directions. */
+    public fun buildPattern(pattern: FillPattern, pixelScale: Float): PixelImage {
+        val size = maxOf((MapRenderer.PATTERN_REPEAT * pixelScale).roundToInt(), 3)
+        val spacing = size / 3f
+        fun lines(at: Float, spacing: Float) = abs(at.mod(spacing) - spacing / 2)
+        val pixels = IntArray(size * size) {
+            val x = it % size + 0.5f
+            val y = size - it / size - 0.5f
+            val up = lines(y - x, 1.5f * spacing) * 0.7071f
+            val down = lines(x + y, 1.5f * spacing) * 0.7071f
+            val across = lines(x, spacing)
+            val along = lines(y, spacing)
+            val distance = when (pattern) {
+                FillPattern.SOLID -> 0f
+                FillPattern.DIAGONAL -> up
+                FillPattern.BACK_DIAGONAL -> down
+                FillPattern.CROSS -> minOf(up, down)
+                FillPattern.HORIZONTAL -> along
+                FillPattern.VERTICAL -> across
+                FillPattern.GRID -> minOf(across, along)
+                FillPattern.DOTS -> hypot(across, along) - 0.6f * pixelScale
+            }
+            val cover = if (pattern == FillPattern.SOLID) 255 else {
+                ((0.75f * pixelScale + 0.5f - distance).coerceIn(0f, 1f) * 255).roundToInt()
+            }
+            cover * 0x01010101
+        }
+        return PixelImage(size, size, pixels)
+    }
+
+    /**
+     * Where a tile of [buildPattern] starts, as `x, y` in pixels from the top left, so that patterns
+     * stay in place on the map.
+     */
+    public fun patternOffset(pixelScale: Float): FloatArray {
+        val size = maxOf((MapRenderer.PATTERN_REPEAT * pixelScale).roundToInt(), 3).toDouble()
+        val view = scene.view
+        val scale = 1.0 / (view.metresPerPixel * scene.grid.unitsPerMetre)
+        return floatArrayOf(
+            (view.width / 2.0 - scene.grid.toUnitsX(view.centerX) * scale).mod(size).toFloat(),
+            (view.height / 2.0 + scene.grid.toUnitsY(view.centerY) * scale).mod(size).toFloat(),
+        )
+    }
+
+    /** Collects triangles and lines that belong together. */
+    private class ShapeBatches(
+        private val layer: ShapeLayer, private val place: ScreenPlacement, private val painter: ShapePainter,
+    ) {
+        private val records = layer.records
+        private var points = FloatArray(256)
+        private var size = 0
+
+        fun draw(from: Int, to: Int, shift: Float) {
+            val step = ShapeTessellator.RECORD_SIZE
+            var record = from
+            while (record < to) {
+                val at = record * step
+                val kind = records[at + ShapeTessellator.KIND]
+                val argb = toArgb(records[at + ShapeTessellator.COLOR])
+                val style = kind shr ShapeTessellator.STYLE_SHIFT and ShapeTessellator.STYLE_MASK
+                size = 0
+                record++
+                when (kind and ShapeTessellator.TYPE_MASK) {
+                    ShapeTessellator.TRIANGLE -> {
+                        addTriangle(at, shift)
+                        while (record < to && records[record * step + ShapeTessellator.KIND] == kind) addTriangle(record++ * step, shift)
+                        painter.fill(points.copyOf(size), argb, FillPattern.entries[style])
+                    }
+                    ShapeTessellator.LINE -> {
+                        addLine(at, shift)
+                        var last = kind
+                        // A piece without a next one ends the line. So does the last piece of a ring.
+                        while (last and ShapeTessellator.HAS_NEXT != 0 && record < to && continues(record * step)) {
+                            last = records[record * step + ShapeTessellator.KIND]
+                            addLine(record++ * step, shift)
+                        }
+                        if (kind and ShapeTessellator.START_ARROW != 0) shorten(0, 2, at)
+                        if (last and ShapeTessellator.END_ARROW != 0) shorten(size - 2, size - 4, at)
+                        painter.line(points.copyOf(size), argb, width(at), LineDash.entries[style])
+                    }
+                    else -> {
+                        addLine(at, shift)
+                        addArrowhead(arrowLength(at))
+                        painter.fill(points.copyOf(size), argb, FillPattern.SOLID)
+                    }
+                }
+            }
+        }
+
+        private fun continues(at: Int) =
+            records[at + ShapeTessellator.KIND] and ShapeTessellator.TYPE_MASK == ShapeTessellator.LINE &&
+                records[at] == records[at - ShapeTessellator.RECORD_SIZE + 2] &&
+                records[at + 1] == records[at - ShapeTessellator.RECORD_SIZE + 3]
+
+        private fun width(at: Int) = maxOf(Float.fromBits(records[at + ShapeTessellator.WIDTH]) * layer.pixelScale, 1f)
+        private fun arrowLength(at: Int) = maxOf(4 * width(at), 11 * layer.pixelScale)
+
+        /** The leftmost point decides about the copy of the world, as in the shader. */
+        private fun x(from: Int, to: Int, shift: Float) =
+            place.pixelX(from) + shift + (to - from).toFloat() * place.scale
+
+        private fun addTriangle(at: Int, shift: Float) {
+            for (corner in 0 until 3) add(x(records[at], records[at + 2 * corner], shift), place.pixelY(records[at + 2 * corner + 1]))
+        }
+
+        private fun addLine(at: Int, shift: Float) {
+            val left = if (records[at + 2] - records[at] >= 0) records[at] else records[at + 2]
+            if (size == 0) add(x(left, records[at], shift), place.pixelY(records[at + 1]))
+            // Follows the line, even where its pieces are on different copies of the world.
+            add(points[size - 2] + (records[at + 2] - records[at]).toFloat() * place.scale, place.pixelY(records[at + 3]))
+        }
+
+        private fun shorten(end: Int, beside: Int, at: Int) {
+            val x = points[beside] - points[end]
+            val y = points[beside + 1] - points[end + 1]
+            val length = sqrt(x * x + y * y)
+            if (length == 0f) return
+            val part = minOf(1f, arrowLength(at) * 0.8f / length)
+            points[end] += x * part
+            points[end + 1] += y * part
+        }
+
+        private fun addArrowhead(length: Float) {
+            val tipX = points[2]
+            val tipY = points[3]
+            val size = sqrt((tipX - points[0]) * (tipX - points[0]) + (tipY - points[1]) * (tipY - points[1]))
+            val x = if (size > 0f) (tipX - points[0]) / size * length else 0f
+            val y = if (size > 0f) (tipY - points[1]) / size * length else -length
+            this.size = 0
+            for (side in floatArrayOf(0.42f, -0.42f)) {
+                add(tipX, tipY)
+                add(tipX - 0.8f * x, tipY - 0.8f * y)
+                add(tipX - x - y * side, tipY - y + x * side)
+            }
+        }
+
+        private fun add(x: Float, y: Float) {
+            if (size + 2 > points.size) points = points.copyOf(points.size * 2)
+            points[size++] = x
+            points[size++] = y
+        }
+    }
+
+    /** The same as [buildLabels], for the texts of [layer]. Call it after [buildShapes]. */
+    public fun buildShapeTexts(layer: ShapeLayer): Int {
+        layer.buildTexts(scene, ScreenPlacement(scene, 0))
+        return buildQuads(layer.quads, layer.quadCount)
     }
 
     private fun addArrow(index: Int, record: Int, placement: ScreenPlacement, sizePixels: Float) {
@@ -253,10 +439,6 @@ public class MeshBuilder(private val scene: MapScene) {
 
     private fun clearFrom(count: Int) = positions.fill(0f, count * FLOATS)
 
-    /** Skia wants blue first in memory, and records keep red first. */
-    private fun toArgb(color: Int): Int =
-        (color and 0xFF00FF00.toInt()) or (color and 0xFF shl 16) or (color shr 16 and 0xFF)
-
     /** Returns `x, y` of both ends of each segment of [layer] that may touch the screen. */
     public fun buildLines(layer: LineLayer): FloatArray {
         val view = scene.view
@@ -290,5 +472,17 @@ public class MeshBuilder(private val scene: MapScene) {
         /** The two triangles of a four-corner strip. */
         val STRIP_CORNERS = intArrayOf(0, 1, 2, 2, 1, 3)
         const val FLOATS = 12
+
+        /** Skia wants blue first in memory, and records keep red first. */
+        fun toArgb(color: Int): Int =
+            (color and 0xFF00FF00.toInt()) or (color and 0xFF shl 16) or (color shr 16 and 0xFF)
+
+        /** Skia wants colours that are not multiplied by their alpha. */
+        fun withoutAlpha(argb: Int): Int {
+            val alpha = argb ushr 24
+            if (alpha == 0 || alpha == 255) return argb
+            fun channel(shift: Int) = minOf((argb shr shift and 0xFF) * 255 / alpha, 255) shl shift
+            return (alpha shl 24) or channel(16) or channel(8) or channel(0)
+        }
     }
 }

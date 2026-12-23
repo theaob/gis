@@ -6,7 +6,7 @@ import kotlin.math.floor
  * Works out on the processor where items are on the screen, exactly as the item shader does.
  * It is valid until the view, the projection or the time changes.
  */
-internal class ScreenPlacement(private val scene: MapScene, private val nowMillis: Int) {
+internal class ScreenPlacement(scene: MapScene, private val nowMillis: Int) {
     private val records = scene.items.records
     private val clustering = scene.clustering
     private val unitsX = scene.grid.toUnitsX(scene.view.centerX)
@@ -20,6 +20,16 @@ internal class ScreenPlacement(private val scene: MapScene, private val nowMilli
     val scale: Float = (1.0 / (scene.view.metresPerPixel * scene.grid.unitsPerMetre)).toFloat()
     private val halfWidth = scene.view.width / 2f
     private val halfHeight = scene.view.height / 2f
+
+    /** Pixels from the left of the screen to a place on the grid, on the nearest copy of the world. */
+    fun pixelX(units: Int): Float = halfWidth + ((units - centerX).toFloat() - fractionX) * scale
+
+    /** Pixels from the top. The world does not repeat in this direction. */
+    fun pixelY(units: Int): Float {
+        val near = units - centerY
+        val difference = if ((near >= 0) == (units >= centerY)) near.toFloat() else units.toFloat() - centerY.toFloat()
+        return halfHeight - (difference - fractionY) * scale
+    }
 
     /** Position in pixels from the top left, after [locate]. */
     var x = 0f

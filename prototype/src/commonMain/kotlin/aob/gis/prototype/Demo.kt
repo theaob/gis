@@ -86,6 +86,7 @@ class Demo(
             symbols?.let { for (item in before until value) setSymbol(item, it) }
         }
 
+    val drawing = Drawing(scene, labelFont, pixelRatio)
     val background = Background(scene) { if (projection != 0) changeProjection(0) }
     val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
 

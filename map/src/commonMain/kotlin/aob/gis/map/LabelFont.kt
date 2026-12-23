@@ -35,3 +35,15 @@ internal class GlyphCache(private val font: LabelFont, private val icons: IconAt
         Entry(glyph.image?.let(icons::add) ?: 0, glyph.advance)
     }
 }
+
+internal inline fun forEachCodePoint(text: String, action: (Int) -> Unit) {
+    var i = 0
+    while (i < text.length) {
+        val high = text[i++]
+        if (high.isHighSurrogate() && i < text.length && text[i].isLowSurrogate()) {
+            action(0x10000 + ((high.code - 0xD800) shl 10) + (text[i++].code - 0xDC00))
+        } else {
+            action(high.code)
+        }
+    }
+}

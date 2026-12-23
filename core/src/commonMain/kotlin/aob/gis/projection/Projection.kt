@@ -16,6 +16,12 @@ public interface Projection {
     /** The projected area that this projection can show. */
     public val bounds: Bounds
 
+    /**
+     * The longitudes and latitudes that this projection can show, in degrees. All longitudes are a
+     * width of 360. Otherwise the range can reach past 180 or -180.
+     */
+    public val area: Bounds get() = Bounds(-180.0, -90.0, 180.0, 90.0)
+
     /** True if the left edge of [bounds] joins the right edge, as in Web Mercator. */
     public val wrapsAround: Boolean get() = false
 

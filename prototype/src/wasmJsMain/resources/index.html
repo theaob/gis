@@ -111,6 +111,7 @@
       <option value="2">All</option>
     </select>
   </label>
+  <button id="draw" aria-pressed="false" aria-controls="drawing" disabled>Draw</button>
   <button id="group" title="Click a group to zoom in" aria-pressed="false" disabled>Group nearby items</button>
   <button id="listButton" aria-pressed="false" aria-controls="list" disabled>Item list</button>
   <button id="debugButton" aria-pressed="false" aria-controls="debug" disabled>Debug</button>
@@ -159,6 +160,7 @@
 </main>
 <aside id="list" aria-label="Item list" hidden></aside>
 <script type="module">
+  import { setupDrawing } from "./drawing.mjs";
   import { createList } from "./list.mjs";
 
   const element = id => document.getElementById(id);
@@ -421,6 +423,12 @@
     group.disabled = false;
     group.onclick = () => setGrouped(!grouped);
 
+    const drawButton = element("draw");
+    const drawing = setupDrawing(map, canvas, drawButton, element("left"), () => ratio);
+    drawButton.disabled = false;
+    // True while a drag belongs to the drawing.
+    let draws = false;
+
     const pointers = new Map();
     // The place where a press began, until it turns into a drag or a pinch.
     let press = null;
@@ -431,6 +439,12 @@
       press = pointers.size ? null : [event.offsetX, event.offsetY];
       pointers.set(event.pointerId, [event.offsetX, event.offsetY]);
       endDrag();
+      if (drawing.active) {
+        // A second finger zooms the map instead.
+        if (pointers.size > 1) drawing.cancel();
+        draws = pointers.size === 1 && drawing.down(event);
+        return;
+      }
       if (pointers.size > 1 || running) return;
       // A finger is less exact than a mouse.
       const radius = event.pointerType === "mouse" ? 0 : 12;
@@ -443,9 +457,17 @@
     canvas.onpointercancel = event => {
       pointers.delete(event.pointerId);
       endDrag();
+      if (drawing.active) drawing.cancel();
+      draws = false;
     };
     canvas.onpointerup = event => {
       pointers.delete(event.pointerId);
+      if (drawing.active) {
+        drawing.up(event);
+        draws = false;
+        press = null;
+        return;
+      }
       if (press && !running) {
         const [x, y] = [press[0] * ratio, press[1] * ratio];
         // Labels lie above groups, and groups above items.
@@ -462,6 +484,10 @@
       map.pointAt(event.offsetX * ratio, event.offsetY * ratio);
       const last = pointers.get(event.pointerId);
       if (running) return;
+      if (drawing.active && pointers.size < 2) {
+        drawing.move(event);
+        if (!last || draws) return;
+      }
       if (!last) {
         canvas.style.cursor = map.labelAt(event.offsetX * ratio, event.offsetY * ratio) >= 0 ? "move" : "";
         return;
@@ -500,10 +526,11 @@
     run.disabled = false;
     run.onclick = () => {
       running = true;
+      drawing.setActive(false);
       // The benchmark draws every item.
       setGrouped(false);
       list.pause(true);
-      run.disabled = symbols.disabled = group.disabled = labels.disabled = true;
+      run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
       buttons.forEach(button => button.disabled = true);
       background.disabled = terrain.disabled = element("open").disabled = true;
@@ -515,7 +542,7 @@
     function finish(report) {
       running = false;
       list.pause(false);
-      run.disabled = symbols.disabled = group.disabled = labels.disabled = false;
+      run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
       buttons.forEach(button => button.disabled = false);
       background.disabled = terrain.disabled = element("open").disabled = false;
@@ -536,12 +563,13 @@
       if (grouped && ratio !== groupedRatio) setGrouped(true);
       map.frame(time, canvas.width, canvas.height, ratio);
       showBackground();
+      drawing.update();
       showTerrain();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();
         // Shown until the first drag.
-        element("hint").hidden = hasDragged || running || map.labelCount() === 0;
+        element("hint").hidden = hasDragged || running || drawing.active || map.labelCount() === 0;
         const speed = map.readStats();
         const groups = grouped ? `. ${map.groupCount()} groups` : "";
         status.textContent = running

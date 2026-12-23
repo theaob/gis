@@ -1,14 +1,24 @@
 package aob.gis.benchmarks
 
 import aob.gis.formats.GeoJson
+import aob.gis.geometry.Triangulator
 import aob.gis.index.PackedRTree
 import aob.gis.map.Attribute
+import aob.gis.map.EllipseForm
 import aob.gis.map.Glyph
 import aob.gis.map.GraphicsDevice
 import aob.gis.map.IconImage
 import aob.gis.map.ItemClustering
 import aob.gis.map.LabelFont
+import aob.gis.map.LineForm
 import aob.gis.map.MapRenderer
+import aob.gis.map.MapScene
+import aob.gis.map.MapView
+import aob.gis.map.MovingItems
+import aob.gis.map.PolygonForm
+import aob.gis.map.RectangleForm
+import aob.gis.map.Shape
+import aob.gis.map.ShapeLayer
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
@@ -20,7 +30,10 @@ import kotlinx.serialization.json.JsonObject
 import org.maplibre.spatialk.geojson.FeatureCollection
 import org.maplibre.spatialk.geojson.LineString
 import org.maplibre.spatialk.geojson.MultiPolygon
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.round
+import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.time.TimeSource
 
@@ -32,6 +45,7 @@ internal fun runBenchmarks(platform: String, landGeoJson: ByteArray) {
     frameWork(landGeoJson)
     labels(landGeoJson)
     grouping(landGeoJson)
+    shapes()
     itemList(landGeoJson)
     parsing(landGeoJson)
     index()
@@ -162,6 +176,65 @@ private fun grouping(land: ByteArray) {
         }
         println("  Group 100,000 items, $place (${clustering.groupCount} groups): ${millis.rounded()} ms")
     }
+}
+
+/** 10,000 shapes of four kinds, all over the world. */
+private fun shapes() {
+    val random = Random(6)
+    val layer = ShapeLayer()
+    val scene = MapScene(MapView(WebMercator, 1920, 1080), emptyList(), MovingItems(0))
+    scene.addShapes(layer)
+    val renderer = MapRenderer(NullDevice(), scene, 0)
+    fun ring(points: Int, x: Double, y: Double) = DoubleArray(points * 2) {
+        val angle = 2 * PI * (it / 2) / points
+        val radius = random.nextDouble(0.3, 0.6)
+        if (it % 2 == 0) x + radius * cos(angle) else y + radius * sin(angle)
+    }
+    fun shape(kind: Int): Shape {
+        val x = random.nextDouble(-179.0, 179.0)
+        val y = random.nextDouble(5.0, 75.0)
+        return Shape(
+            when (kind % 4) {
+                0 -> PolygonForm(listOf(ring(40, x, y)))
+                1 -> EllipseForm(x, y, 40_000.0)
+                2 -> LineForm(ring(20, x, y))
+                else -> RectangleForm(x, y, 60_000.0, 30_000.0, 20.0)
+            },
+        )
+    }
+    val ids = List(10_000) { layer.add(shape(it)) }
+    for (projection in listOf(WebMercator, TransverseMercator.utm(35, north = true), PolarStereographic.ARCTIC)) {
+        val change = measure(runs = 9) {
+            scene.changeProjection(projection)
+            renderer.draw(0, 5f)
+            0.0
+        }
+        println("  Change projection of 10,000 shapes to ${projection.name}: ${change.rounded(1)} ms")
+    }
+    scene.changeProjection(WebMercator)
+    val moved = layer[ids[5000]]!!
+    val edit = measure(runs = 101) {
+        val form = moved.form.moved(doubleArrayOf(0.0, 0.0), doubleArrayOf(random.nextDouble(), 0.0))
+        layer[ids[5000]] = moved.copy(form = form)
+        renderer.draw(0, 5f)
+        0.0
+    }
+    println("  Move one of them and draw, before the upload: ${edit.rounded(3)} ms")
+    var hits = 0
+    val pick = measure(runs = 101) {
+        if (scene.shapeAt(layer, random.nextFloat() * 1920, random.nextFloat() * 1080, 5f) >= 0) hits++
+        0.0
+    }
+    println("  Find the shape under the pointer: ${pick.rounded(3)} ms")
+    // As uneven as a coastline.
+    val large = DoubleArray(200_000) {
+        val angle = 2 * PI * (it / 2) / 100_000
+        val radius = 5 + sin(7 * angle) + 0.3 * sin(90 * angle) + 0.02 * sin(2500 * angle) + random.nextDouble(0.0001)
+        if (it % 2 == 0) radius * cos(angle) else radius * sin(angle)
+    }
+    val triangulator = Triangulator()
+    val cut = measure(runs = 9) { triangulator.triangulate(large, intArrayOf(large.size / 2)).toDouble() }
+    println("  Cut a polygon with 100,000 points into triangles: ${cut.rounded(1)} ms")
 }
 
 /** The item list, half a second after it was last brought up to date. */
