@@ -216,7 +216,11 @@ class RasterLayerTest {
         override fun createBuffer(pipeline: Int) = buffers++
         override fun resizeBuffer(buffer: Int, size: Int) = Unit
         override fun writeBuffer(buffer: Int, data: IntArray, from: Int, to: Int) = Unit
-        override fun createTexture() = textures++
+        override fun createTexture(mipmaps: Boolean) = textures++
+        override fun resizeTexture(texture: Int, width: Int, height: Int) = Unit
+        override fun writeTexture(
+            texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int,
+        ) = Unit
         override fun writeTexture(texture: Int, image: RasterImage) = check(texture < textures)
         override fun bindTexture(texture: Int) = check(texture in 0 until textures)
         override fun beginFrame(width: Int, height: Int, rgb: Int) = Unit

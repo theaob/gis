@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>AoB GIS prototype</title>
+<script type="importmap">
+{ "imports": { "@armyc2.c5isr.renderer/mil-sym-ts-web": "./vendors/@armyc2.c5isr.renderer/mil-sym-ts-web/C5Ren.mjs" } }
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { color-scheme: dark; }
@@ -49,6 +52,17 @@
     position: absolute; left: 16px; bottom: 16px; max-width: min(720px, calc(100% - 32px));
     padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b;
   }
+  #item {
+    position: absolute; right: 16px; top: 16px; width: min(300px, calc(100% - 32px));
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+    padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b;
+  }
+  #item[hidden] { display: none; }
+  #item h2 { margin: 0; font-size: 16px; }
+  #item label { display: flex; align-items: center; gap: 8px; }
+  #item input[type=text] { flex: 1; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid #37596b; background: #0b1a24; color: inherit; font: inherit; }
+  #item input:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
+  #item div { display: flex; gap: 8px; }
   #report p { margin: 0 0 12px; white-space: pre-line; user-select: text; }
 </style>
 </head>
@@ -59,13 +73,22 @@
   <label>Background <select id="background" disabled></select></label>
   <button id="open" disabled>Open map file</button>
   <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff" hidden>
+  <button id="symbols" aria-pressed="false" disabled>Symbols</button>
+  <button id="labels" aria-pressed="true" disabled>Labels</button>
+  <button id="group" title="Click a group to zoom in" aria-pressed="false" disabled>Group nearby items</button>
   <button id="run" disabled>Run benchmark</button>
   <p id="status" role="status">Loading the map</p>
 </header>
 <main>
-  <canvas id="map" aria-label="Map with 100,000 moving items. Drag to move, scroll or pinch to zoom."></canvas>
+  <canvas id="map" aria-label="Map with 100,000 moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
   <p id="problem" role="alert" hidden></p>
   <p id="credit" hidden></p>
+  <section id="item" aria-label="Selected item" hidden>
+    <h2 id="itemName"></h2>
+    <label><input type="checkbox" id="itemLabel"> Show its label</label>
+    <label>Note <input type="text" id="itemNote" maxlength="40" autocomplete="off"></label>
+    <div><button id="itemReset">Put label back</button><button id="itemClose">Close</button></div>
+  </section>
   <section id="report" hidden>
     <p id="reportText"></p>
     <button id="copy">Copy result</button>
@@ -74,7 +97,7 @@
 </main>
 <script type="module">
   const element = id => document.getElementById(id);
-  const canvas = element("map"), status = element("status"), run = element("run");
+  const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
   const names = ["Web Mercator", "UTM", "Arctic", "Antarctic"];
   // Add ?items=20000 to the address to try another number of items.
   const items = Math.max(1, Math.min(2e6, Number(new URLSearchParams(location.search).get("items")) || 100000));
@@ -161,16 +184,93 @@
       element("problem").hidden = !problem;
     }
 
+    const symbols = element("symbols"), labels = element("labels");
+    const setPressed = (button, on) => button.setAttribute("aria-pressed", on);
+    const isPressed = button => button.getAttribute("aria-pressed") === "true";
+    function loadSymbols() {
+      symbols.disabled = true;
+      symbols.textContent = "Loading symbols";
+      map.showSymbols(problem => {
+        symbols.disabled = running;
+        symbols.textContent = problem ? "Symbols could not load" : "Symbols";
+        setPressed(symbols, !problem);
+        if (problem) console.error(problem);
+      });
+    }
+    symbols.onclick = () => {
+      if (!isPressed(symbols)) return loadSymbols();
+      map.showArrows();
+      setPressed(symbols, false);
+    };
+    labels.onclick = () => {
+      setPressed(labels, !isPressed(labels));
+      map.showLabels(isPressed(labels));
+    };
+    labels.disabled = false;
+    map.showLabels(true);
+
+    // The panel of the item that was clicked last.
+    let selected = -1;
+    function select(item) {
+      selected = item;
+      element("item").hidden = item < 0;
+      if (item < 0) return;
+      element("itemName").textContent = map.itemName(item);
+      element("itemLabel").checked = map.isLabelEnabled(item);
+      element("itemNote").value = map.labelField(item, "Note");
+    }
+    element("itemLabel").onchange = event => map.setLabelEnabled(selected, event.target.checked);
+    element("itemNote").oninput = event => map.setLabelField(selected, "Note", event.target.value);
+    element("itemReset").onclick = () => map.resetLabel(selected);
+    element("itemClose").onclick = () => select(-1);
+
+    let grouped = false, groupedRatio = 0;
+    function setGrouped(on) {
+      grouped = on;
+      groupedRatio = ratio;
+      map.groupItems(on, ratio);
+      setPressed(group, on);
+    }
+    group.disabled = false;
+    group.onclick = () => setGrouped(!grouped);
+
     const pointers = new Map();
+    // The place where a press began, until it turns into a drag or a pinch.
+    let press = null;
+    // The item whose label is being dragged, or -1.
+    let dragged = -1;
     canvas.onpointerdown = event => {
       canvas.setPointerCapture(event.pointerId);
+      press = pointers.size ? null : [event.offsetX, event.offsetY];
       pointers.set(event.pointerId, [event.offsetX, event.offsetY]);
+      dragged = pointers.size === 1 && !running ? map.labelAt(event.offsetX * ratio, event.offsetY * ratio) : -1;
     };
-    canvas.onpointerup = canvas.onpointercancel = event => pointers.delete(event.pointerId);
+    canvas.onpointercancel = event => pointers.delete(event.pointerId);
+    canvas.onpointerup = event => {
+      pointers.delete(event.pointerId);
+      if (press && !running) {
+        const [x, y] = [press[0] * ratio, press[1] * ratio];
+        // Labels lie above groups, and groups above items.
+        if (map.labelAt(x, y) >= 0 || !map.openGroup(x, y)) select(map.itemAt(x, y));
+      }
+      press = null;
+    };
     canvas.onpointermove = event => {
       const last = pointers.get(event.pointerId);
-      if (!last || running) return;
+      if (running) return;
+      if (!last) {
+        canvas.style.cursor = map.labelAt(event.offsetX * ratio, event.offsetY * ratio) >= 0 ? "move" : "";
+        return;
+      }
       const now = [event.offsetX, event.offsetY];
+      // A hand is never quite still, so a few pixels are still a click.
+      if (press && Math.hypot(now[0] - press[0], now[1] - press[1]) < 5) return;
+      press = null;
+      if (dragged >= 0) {
+        map.moveLabel(dragged, (now[0] - last[0]) * ratio, (now[1] - last[1]) * ratio);
+        pointers.set(event.pointerId, now);
+        return;
+      }
       const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
       // With two fingers down, each finger's move counts for half.
       const share = other ? 0.5 : 1;
@@ -190,10 +290,13 @@
     }, { passive: false });
 
     let running = false;
+    loadSymbols();
     run.disabled = false;
     run.onclick = () => {
       running = true;
-      run.disabled = true;
+      // The benchmark draws every item.
+      setGrouped(false);
+      run.disabled = symbols.disabled = group.disabled = true;
       buttons.forEach(button => button.disabled = true);
       background.disabled = element("open").disabled = true;
       element("report").hidden = true;
@@ -203,7 +306,7 @@
     };
     function finish(report) {
       running = false;
-      run.disabled = false;
+      run.disabled = symbols.disabled = group.disabled = false;
       buttons.forEach(button => button.disabled = false);
       background.disabled = element("open").disabled = false;
       mark(0);
@@ -220,14 +323,16 @@
     let lastStatus = 0;
     function draw(time) {
       resize();
+      if (grouped && ratio !== groupedRatio) setGrouped(true);
       map.frame(time, canvas.width, canvas.height, ratio);
       showBackground();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         const speed = map.readStats();
+        const groups = grouped ? `. ${map.groupCount()} groups` : "";
         status.textContent = running
           ? "Benchmark running, about 30 seconds. Keep this page visible."
-          : `${items.toLocaleString("en")} moving items, ${map.projectionName()}. ${speed}`;
+          : `${items.toLocaleString("en")} moving items, ${map.projectionName()}. ${speed}${groups}`;
       }
       if (running) {
         const report = map.benchmarkReport();

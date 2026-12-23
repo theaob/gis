@@ -8,4 +8,7 @@ rm -rf build/site
 mkdir -p build/site/demo
 cp site/index.html build/site/
 cp "$web"/index.html "$web"/*.mjs "$web"/*.wasm "$web"/land.geojson build/site/demo/
-rm -f build/site/demo/importmap-loader.*
+# The military symbols, which the demo loads by itself after the map.
+symbols=vendors/@armyc2.c5isr.renderer/mil-sym-ts-web
+mkdir -p "build/site/demo/$symbols"
+cp "$web/$symbols/C5Ren.mjs" "$web/$symbols/LICENSE" "build/site/demo/$symbols/"

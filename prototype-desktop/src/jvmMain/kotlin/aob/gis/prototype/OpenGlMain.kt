@@ -26,14 +26,14 @@ fun main(args: Array<String>) {
     GL.createCapabilities()
 
     val (width, height) = framebufferSize(window)
-    val demo = Demo(loadLand(), width = width, height = height)
+    val demo = createDemo(width, height, pixelRatio(window))
     val renderer = MapRenderer(OpenGlDevice(), demo.scene, Demo.BACKGROUND)
-    listenToInput(window, demo)
+    val clock = Clock()
+    listenToInput(window, demo, clock)
     demo.openFile(args)
 
     val surface = "Desktop OpenGL (${glGetString(GL_RENDERER)})"
     val benchmark = if ("--benchmark" in args) Benchmark(demo, surface) else null
-    val clock = Clock()
     var lastFrame = clock.millis()
     var lastTitle = 0.0
     while (!glfwWindowShouldClose(window) && benchmark?.report == null) {
@@ -45,7 +45,7 @@ fun main(args: Array<String>) {
         demo.background.update()
         if (benchmark != null) benchmark.frameStarted(started, interval) else demo.stats.intervals.add(interval)
         demo.feed.advance(started)
-        renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)))
+        renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)), demo.iconScale())
         val work = clock.millis() - started
         if (benchmark != null) benchmark.frameFinished(work) else demo.stats.work.add(work)
         glfwSwapBuffers(window)
@@ -62,18 +62,24 @@ fun main(args: Array<String>) {
     glfwTerminate()
 }
 
-private fun listenToInput(window: Long, demo: Demo) {
+private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
     val view = demo.scene.view
-    var dragging = false
+    val pointer = PointerInput(demo)
     var lastX = 0.0
     var lastY = 0.0
     // GLFW reports the pointer in window units, which differ from pixels on some screens.
     glfwSetMouseButtonCallback(window) { _, button, action, _ ->
-        if (button == GLFW_MOUSE_BUTTON_LEFT) dragging = action == GLFW_PRESS
+        val scale = pixelsPerUnit(window)
+        val x = lastX * scale
+        val y = lastY * scale
+        when {
+            button == GLFW_MOUSE_BUTTON_LEFT -> if (action == GLFW_PRESS) pointer.press(x, y) else pointer.release()
+            action == GLFW_PRESS -> pointer.rightClick(x, y, clock.millis().toInt())
+        }
     }
     glfwSetCursorPosCallback(window) { _, x, y ->
         val scale = pixelsPerUnit(window)
-        if (dragging) view.pan((x - lastX) * scale, (y - lastY) * scale)
+        pointer.move((x - lastX) * scale, (y - lastY) * scale)
         lastX = x
         lastY = y
     }
@@ -85,6 +91,9 @@ private fun listenToInput(window: Long, demo: Demo) {
         if (action == GLFW_PRESS) {
             if (key == GLFW_KEY_0) view.showAll()
             if (key == GLFW_KEY_B) demo.nextBackground(pixelRatio(window))
+            if (key == GLFW_KEY_S) demo.switchSymbols()
+            if (key == GLFW_KEY_L) demo.switchLabels()
+            if (key == GLFW_KEY_G) demo.groupItems(demo.scene.clustering == null, pixelRatio(window))
             val projection = key - GLFW_KEY_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)
         }

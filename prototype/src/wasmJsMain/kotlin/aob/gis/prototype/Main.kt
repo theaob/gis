@@ -2,9 +2,11 @@
 
 package aob.gis.prototype
 
+import aob.gis.map.CanvasLabelFont
 import aob.gis.map.MapRenderer
 import aob.gis.map.WebGlDevice
 import aob.gis.raster.BlobSource
+import aob.gis.symbols.loadSymbolSource
 import kotlin.math.roundToInt
 
 /*
@@ -18,12 +20,17 @@ private var benchmark: Benchmark? = null
 private var lastReport = ""
 private var lastFrame = Double.NaN
 
+private var lastDraw = 0
+
 private fun now(): Double = js("performance.now()")
+private fun devicePixelRatio(): Double = js("window.devicePixelRatio || 1")
 
 /** @param gl a `WebGL2RenderingContext`. */
 @JsExport
 fun start(gl: JsAny, landGeoJson: String, itemCount: Int, width: Int, height: Int) {
-    demo = Demo(landGeoJson.encodeToByteArray(), itemCount, width, height)
+    val ratio = devicePixelRatio().toFloat()
+    demo = Demo(landGeoJson.encodeToByteArray(), itemCount, width, height, CanvasLabelFont(sizePixels = 12 * ratio), ratio)
+    demo.labels?.visible = false
     renderer = MapRenderer(WebGlDevice(gl), demo.scene, Demo.BACKGROUND)
 }
 
@@ -38,7 +45,8 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.background.update()
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     demo.feed.advance(started)
-    renderer.draw(started.toInt(), demo.itemSize(pixelRatio.toFloat()))
+    lastDraw = started.toInt()
+    renderer.draw(lastDraw, demo.itemSize(pixelRatio.toFloat()), demo.iconScale())
     val work = now() - started
     if (running != null) running.frameFinished(work) else demo.stats.work.add(work)
     running?.report?.let {
@@ -73,6 +81,63 @@ fun backgroundProblem(): String = demo.background.problem
 @JsExport
 fun projectionIndex(): Int = demo.projection
 
+/** Loads the symbols and draws the items with them. [onDone] gets an empty text, or what went wrong. */
+@JsExport
+fun showSymbols(onDone: (String) -> Unit): Unit = loadSymbolSource(
+    onReady = {
+        demo.showSymbols(it)
+        onDone("")
+    },
+    onError = onDone,
+)
+
+@JsExport
+fun showArrows(): Unit = demo.showArrows()
+
+/** Labels are hidden at first. */
+@JsExport
+fun showLabels(visible: Boolean) {
+    demo.labels?.visible = visible
+}
+
+/** The item whose label is at a pixel, or -1. */
+@JsExport
+fun labelAt(x: Double, y: Double): Int = demo.labels?.itemAt(x.toFloat(), y.toFloat()) ?: -1
+
+/** The item whose label or symbol is at a pixel, or -1. */
+@JsExport
+fun itemAt(x: Double, y: Double): Int = demo.itemAt(x.toFloat(), y.toFloat(), lastDraw)
+
+@JsExport
+fun itemName(item: Int): String = demo.name(item)
+
+@JsExport
+fun moveLabel(item: Int, deltaX: Double, deltaY: Double) {
+    demo.labels?.move(item, deltaX.toFloat(), deltaY.toFloat())
+}
+
+@JsExport
+fun resetLabel(item: Int) {
+    demo.labels?.resetPosition(item)
+}
+
+@JsExport
+fun isLabelEnabled(item: Int): Boolean = demo.labels?.isEnabled(item) ?: false
+
+@JsExport
+fun setLabelEnabled(item: Int, enabled: Boolean) {
+    demo.labels?.setEnabled(item, enabled)
+}
+
+@JsExport
+fun labelField(item: Int, name: String): String = demo.labels?.get(item, name) ?: ""
+
+/** Changes a field of a label, or removes it if [value] is empty. */
+@JsExport
+fun setLabelField(item: Int, name: String, value: String) {
+    if (value.isEmpty()) demo.labels?.remove(item, name) else demo.labels?.set(item, name, value)
+}
+
 @JsExport
 fun projectionName(): String = demo.scene.view.projection.name
 
@@ -81,6 +146,18 @@ fun pan(deltaX: Double, deltaY: Double): Unit = demo.scene.view.pan(deltaX, delt
 
 @JsExport
 fun zoom(factor: Double, x: Double, y: Double): Unit = demo.scene.view.zoom(factor, x, y)
+
+/** Turns the grouping of nearby items on or off. */
+@JsExport
+fun groupItems(on: Boolean, pixelRatio: Double): Unit = demo.groupItems(on, pixelRatio.toFloat())
+
+/** Zooms in on the group at a pixel, if there is one. */
+@JsExport
+fun openGroup(x: Double, y: Double): Boolean = demo.openGroup(x, y, now().toInt())
+
+/** Number of groups on or near the screen, or -1 if items are not grouped. */
+@JsExport
+fun groupCount(): Int = demo.scene.clustering?.groupCount ?: -1
 
 @JsExport
 fun startBenchmark(name: String) {

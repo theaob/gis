@@ -1,0 +1,431 @@
+package aob.gis.map
+
+import kotlin.math.hypot
+import kotlin.math.round
+
+/** Colours and sizes of labels. Colours are `0xRRGGBB`, sizes are pixels. */
+public class LabelStyle(
+    public val textRgb: Int = 0xFFFFFF,
+    public val backgroundRgb: Int = 0x12283F,
+    public val borderRgb: Int = 0x7FA3B5,
+    public val padding: Float = 5f,
+    public val lineWidth: Float = 1f,
+    /** Where a label starts: its top left corner, seen from the symbol, right and down. */
+    public val offsetX: Float = 28f,
+    public val offsetY: Float = -48f,
+)
+
+/** The text of one label, filled in by a [LabelFormatter]. */
+public class LabelText internal constructor(style: LabelStyle) {
+    internal val lines = ArrayList<String>()
+    internal val colors = ArrayList<Int>()
+
+    /** Colours of this label only. They start with the values of the [LabelStyle]. */
+    public var textRgb: Int = style.textRgb
+    public var backgroundRgb: Int = style.backgroundRgb
+    public var borderRgb: Int = style.borderRgb
+
+    /** Adds a line of text. */
+    public fun line(text: String, rgb: Int = textRgb) {
+        lines += text
+        colors += rgb
+    }
+}
+
+/**
+ * Decides what a label shows. Replace it to change the layout, or to show values that are not
+ * fields, such as [MovingItems.speed].
+ *
+ * It is called for a label on the screen when one of its fields changes and when its item moves
+ * to a new position. A label without lines is not drawn.
+ */
+public fun interface LabelFormatter {
+    public fun format(item: Int, fields: Map<String, String>, label: LabelText)
+}
+
+/**
+ * A label for every item, joined to it by a line. A label follows its item, and [move] lets a user
+ * drag it to another place next to the item.
+ *
+ * What a label says comes from fields, any number of names with values, which can change at any
+ * time through [set]. A [formatter] turns them into text.
+ *
+ * Labels that would cover another label are left out, unless [avoidOverlap] is off. The ones a
+ * user has moved are always drawn. All calls must come from the thread that draws the map.
+ */
+public class ItemLabels(
+    private val items: MovingItems,
+    private val icons: IconAtlas,
+    private val font: LabelFont,
+    public val style: LabelStyle = LabelStyle(),
+) {
+    private val glyphs = GlyphCache(font, icons)
+    private val fields = arrayOfNulls<LinkedHashMap<String, String>>(items.capacity)
+    private val layouts = arrayOfNulls<Layout>(items.capacity)
+    private val offsets = FloatArray(items.capacity * 2) { if (it % 2 == 0) style.offsetX else style.offsetY }
+    private val flags = ByteArray(items.capacity)
+
+    /** Shows or hides all labels, without changing [isEnabled]. */
+    public var visible: Boolean = true
+
+    /** Leaves out labels that would cover another one. */
+    public var avoidOverlap: Boolean = true
+
+    /** Zoomed out further than this, only labels that were moved by hand are drawn. */
+    public var maxMetresPerPixel: Double = Double.POSITIVE_INFINITY
+
+    /** Shows each field on its own line, unless it is replaced. */
+    public var formatter: LabelFormatter = FIELD_LINES
+        set(value) {
+            field = value
+            layouts.fill(null)
+        }
+
+    /** What to draw, laid out as the graphics card reads it. */
+    internal var quads = IntArray(0)
+        private set
+    internal var quadCount = 0
+        private set
+
+    // The labels of the last frame, from bottom to top: item, left, top, right, bottom.
+    private var drawnItems = IntArray(64)
+    private var drawnBoxes = FloatArray(64 * 4)
+
+    /** Number of labels in the last frame. */
+    public var drawnCount: Int = 0
+        private set
+
+    private var candidates = IntArray(256)
+    private var candidatePositions = FloatArray(512)
+    private var covered = BooleanArray(0)
+
+    /** Sets a field, or adds it after the existing ones. */
+    public fun set(item: Int, name: String, value: String) {
+        val values = fields[item] ?: LinkedHashMap<String, String>(4).also { fields[item] = it }
+        if (values.put(name, value) != value) layouts[item] = null
+    }
+
+    public fun get(item: Int, name: String): String? = fields[item]?.get(name)
+
+    public fun remove(item: Int, name: String) {
+        if (fields[item]?.remove(name) != null) layouts[item] = null
+    }
+
+    /** Removes all fields. */
+    public fun clear(item: Int) {
+        fields[item] = null
+        layouts[item] = null
+    }
+
+    /** Calls the [formatter] again, when it uses something that the map doesn't know about. */
+    public fun refresh(item: Int) {
+        layouts[item] = null
+    }
+
+    /** Switches the label of one item on or off. All are on at first. */
+    public fun setEnabled(item: Int, enabled: Boolean): Unit = setFlag(item, DISABLED, !enabled)
+    public fun isEnabled(item: Int): Boolean = !hasFlag(item, DISABLED)
+
+    /** Moves a label by this many pixels, right and down. From then on it is always drawn. */
+    public fun move(item: Int, deltaX: Float, deltaY: Float) {
+        offsets[2 * item] += deltaX
+        offsets[2 * item + 1] += deltaY
+        setFlag(item, MOVED, true)
+    }
+
+    /** Puts a moved label back in its first place. */
+    public fun resetPosition(item: Int) {
+        offsets[2 * item] = style.offsetX
+        offsets[2 * item + 1] = style.offsetY
+        setFlag(item, MOVED, false)
+    }
+
+    public fun isMoved(item: Int): Boolean = hasFlag(item, MOVED)
+
+    /** Returns the item whose label is at this pixel in the last frame, or -1. */
+    public fun itemAt(pixelX: Float, pixelY: Float): Int {
+        for (i in drawnCount - 1 downTo 0) {
+            val inside = pixelX >= drawnBoxes[4 * i] && pixelY >= drawnBoxes[4 * i + 1] &&
+                pixelX < drawnBoxes[4 * i + 2] && pixelY < drawnBoxes[4 * i + 3]
+            if (inside) return drawnItems[i]
+        }
+        return -1
+    }
+
+    /** Lays out the labels of one frame. */
+    internal fun build(scene: MapScene, nowMillis: Int, itemSizePixels: Float, iconScale: Float) {
+        quadCount = 0
+        drawnCount = 0
+        if (!visible) return
+        val view = scene.view
+        val count = findCandidates(scene, nowMillis)
+        val columns = view.width / CELL + 1
+        val rows = view.height / CELL + 1
+        if (covered.size != columns * rows) covered = BooleanArray(columns * rows) else covered.fill(false)
+
+        // Moved labels come first. Then the ones that were drawn before, so that labels don't
+        // take turns while their items move.
+        for (group in 0 until 3) {
+            for (i in 0 until count) {
+                val item = candidates[i]
+                if (item < 0) continue
+                val moved = hasFlag(item, MOVED)
+                val inGroup = when (group) {
+                    0 -> moved
+                    1 -> hasFlag(item, DRAWN)
+                    else -> true
+                }
+                if (!inGroup) continue
+                val x = candidatePositions[2 * i]
+                val y = candidatePositions[2 * i + 1]
+                candidates[i] = -1
+                setFlag(item, DRAWN, place(item, x, y, moved, columns, rows, itemSizePixels, iconScale))
+            }
+        }
+        // Drawn from bottom to top, so that the most important labels end up above the others.
+        for (i in 0 until drawnCount / 2) swapDrawn(i, drawnCount - 1 - i)
+        for (i in 0 until drawnCount) addQuads(i, view, itemSizePixels, iconScale)
+    }
+
+    private fun findCandidates(scene: MapScene, nowMillis: Int): Int {
+        val placement = ScreenPlacement(scene, nowMillis)
+        val onlyMoved = scene.view.metresPerPixel > maxMetresPerPixel
+        var count = 0
+        for (item in 0 until items.capacity) {
+            val flag = flags[item].toInt()
+            if (flag and DISABLED != 0 || (onlyMoved && flag and MOVED == 0)) continue
+            if (fields[item] == null && formatter === FIELD_LINES) continue
+            if (!placement.locate(item, 0f)) {
+                // Text of items that are gone would only take memory.
+                layouts[item] = null
+                if (flag and DRAWN != 0) setFlag(item, DRAWN, false)
+                continue
+            }
+            if (count == candidates.size) {
+                candidates = candidates.copyOf(count * 2)
+                candidatePositions = candidatePositions.copyOf(count * 4)
+            }
+            candidates[count] = item
+            candidatePositions[2 * count] = placement.x
+            candidatePositions[2 * count + 1] = placement.y
+            count++
+        }
+        return count
+    }
+
+    /** Finds room for a label. Returns false if it is empty or would cover another one. */
+    private fun place(
+        item: Int, x: Float, y: Float, moved: Boolean, columns: Int, rows: Int, itemSize: Float, iconScale: Float,
+    ): Boolean {
+        val left = round(x + offsets[2 * item])
+        val top = round(y + offsets[2 * item + 1])
+        val checks = avoidOverlap && !moved
+        // Most labels of a crowded map stop here, before any text is made: even one line is this large.
+        val leastRight = left + 2 * style.padding
+        val leastBottom = top + font.lineHeight + 2 * style.padding
+        if (checks && isCovered(left, top, leastRight, leastBottom, columns, rows)) return false
+        val layout = layout(item)
+        if (layout.lineCount == 0) return false
+        val right = left + layout.width
+        val bottom = top + layout.height
+        if (checks && isCovered(left, top, right, bottom, columns, rows)) return false
+        if (right <= 0 || bottom <= 0 || left >= columns * CELL || top >= rows * CELL) return false
+        cover(left, top, right, bottom, columns, rows)
+        if (drawnCount == drawnItems.size) {
+            drawnItems = drawnItems.copyOf(drawnCount * 2)
+            drawnBoxes = drawnBoxes.copyOf(drawnCount * 8)
+        }
+        drawnItems[drawnCount] = item
+        drawnBoxes[4 * drawnCount] = left
+        drawnBoxes[4 * drawnCount + 1] = top
+        drawnBoxes[4 * drawnCount + 2] = right
+        drawnBoxes[4 * drawnCount + 3] = bottom
+        drawnCount++
+        return true
+    }
+
+    private fun layout(item: Int): Layout {
+        val time = items.records[item * MovingItems.RECORD_SIZE + MovingItems.TIME]
+        layouts[item]?.let { if (it.time == time) return it }
+        val text = LabelText(style)
+        formatter.format(item, fields[item] ?: emptyMap(), text)
+        return Layout(text, time).also { layouts[item] = it }
+    }
+
+    /** The size of a label and its characters, ready to draw at any place. */
+    private inner class Layout(text: LabelText, val time: Int) {
+        val lineCount = text.lines.size
+        val backgroundColor = toColor(text.backgroundRgb)
+        val borderColor = toColor(text.borderRgb)
+        val width: Float
+        val height: Float = lineCount * font.lineHeight + 2 * style.padding
+
+        // Of each character: icon, left and baseline from the top left corner, colour.
+        var characterCount = 0
+        var characterIcons = IntArray(32)
+        var characterColors = IntArray(32)
+        var characterPositions = FloatArray(64)
+
+        init {
+            var widest = 0f
+            for (i in 0 until lineCount) {
+                val baseline = round(style.padding + i * font.lineHeight + font.ascent)
+                val color = toColor(text.colors[i])
+                var pen = 0f
+                forEachCodePoint(text.lines[i]) { codePoint ->
+                    val glyph = glyphs.get(codePoint)
+                    if (glyph.icon != 0) add(glyph.icon, round(style.padding + pen), baseline, color)
+                    pen += glyph.advance
+                }
+                widest = maxOf(widest, pen)
+            }
+            width = round(widest + 2 * style.padding)
+        }
+
+        private fun add(icon: Int, x: Float, baseline: Float, color: Int) {
+            if (characterCount == characterIcons.size) {
+                characterIcons = characterIcons.copyOf(characterCount * 2)
+                characterColors = characterColors.copyOf(characterCount * 2)
+                characterPositions = characterPositions.copyOf(characterCount * 4)
+            }
+            characterIcons[characterCount] = icon
+            characterColors[characterCount] = color
+            characterPositions[2 * characterCount] = x
+            characterPositions[2 * characterCount + 1] = baseline
+            characterCount++
+        }
+    }
+
+    private fun addQuads(index: Int, view: MapView, itemSize: Float, iconScale: Float) {
+        val item = drawnItems[index]
+        val layout = layouts[item] ?: return
+        val left = drawnBoxes[4 * index]
+        val top = drawnBoxes[4 * index + 1]
+        val right = drawnBoxes[4 * index + 2]
+        val bottom = drawnBoxes[4 * index + 3]
+        val halfWidth = view.width / 2f
+        val halfHeight = view.height / 2f
+
+        fun rectangle(left: Float, top: Float, right: Float, bottom: Float, icon: Int, color: Int) = addQuad(
+            left - halfWidth, halfHeight - bottom, right - left, 0f, 0f, bottom - top, icon, color,
+        )
+
+        // The line runs from the edge of the symbol to the nearest point of the label.
+        val x = drawnAnchors(index, 0)
+        val y = drawnAnchors(index, 1)
+        val nearX = x.coerceIn(left, right)
+        val nearY = y.coerceIn(top, bottom)
+        val length = hypot(nearX - x, nearY - y)
+        val icon = items.records[item * MovingItems.RECORD_SIZE + MovingItems.ICON]
+        val gap = if (icon != 0 && icons.isReady(icon)) {
+            maxOf(icons.width(icon), icons.height(icon)) / 2f * iconScale
+        } else {
+            itemSize / 2
+        }
+        if (length > gap) {
+            val directionX = (nearX - x) / length
+            val directionY = (nearY - y) / length
+            val startX = x + directionX * gap
+            val startY = y + directionY * gap
+            val sideX = -directionY * style.lineWidth
+            val sideY = directionX * style.lineWidth
+            addQuad(
+                startX - sideX / 2 - halfWidth, halfHeight - (startY - sideY / 2),
+                nearX - startX, startY - nearY, sideX, -sideY, 0, layout.borderColor,
+            )
+        }
+        rectangle(left, top, right, bottom, 0, layout.borderColor)
+        val inset = style.lineWidth
+        rectangle(left + inset, top + inset, right - inset, bottom - inset, 0, layout.backgroundColor)
+        for (i in 0 until layout.characterCount) {
+            val glyph = layout.characterIcons[i]
+            val glyphLeft = left + layout.characterPositions[2 * i] - icons.centerX(glyph)
+            val glyphTop = top + layout.characterPositions[2 * i + 1] - icons.centerY(glyph)
+            rectangle(
+                glyphLeft, glyphTop, glyphLeft + icons.width(glyph), glyphTop + icons.height(glyph),
+                glyph, layout.characterColors[i],
+            )
+        }
+    }
+
+    /** Position of the item that belongs to a drawn label. The label is always at its offset. */
+    private fun drawnAnchors(index: Int, axis: Int): Float =
+        drawnBoxes[4 * index + axis] - offsets[2 * drawnItems[index] + axis]
+
+    private fun addQuad(
+        x: Float, y: Float, alongX: Float, alongY: Float, upX: Float, upY: Float, icon: Int, color: Int,
+    ) {
+        if ((quadCount + 1) * QUAD_SIZE > quads.size) quads = quads.copyOf(maxOf(quads.size * 2, 256 * QUAD_SIZE))
+        val at = quadCount++ * QUAD_SIZE
+        quads[at] = x.toRawBits()
+        quads[at + 1] = y.toRawBits()
+        quads[at + 2] = alongX.toRawBits()
+        quads[at + 3] = alongY.toRawBits()
+        quads[at + 4] = upX.toRawBits()
+        quads[at + 5] = upY.toRawBits()
+        quads[at + 6] = icon
+        quads[at + 7] = color
+    }
+
+    private fun swapDrawn(a: Int, b: Int) {
+        drawnItems[a] = drawnItems[b].also { drawnItems[b] = drawnItems[a] }
+        for (i in 0 until 4) {
+            drawnBoxes[4 * a + i] = drawnBoxes[4 * b + i].also { drawnBoxes[4 * b + i] = drawnBoxes[4 * a + i] }
+        }
+    }
+
+    private fun isCovered(left: Float, top: Float, right: Float, bottom: Float, columns: Int, rows: Int): Boolean {
+        for (row in cell(top, rows)..cell(bottom, rows)) {
+            for (column in cell(left, columns)..cell(right, columns)) {
+                if (covered[row * columns + column]) return true
+            }
+        }
+        return false
+    }
+
+    private fun cover(left: Float, top: Float, right: Float, bottom: Float, columns: Int, rows: Int) {
+        for (row in cell(top, rows)..cell(bottom, rows)) {
+            covered.fill(true, row * columns + cell(left, columns), row * columns + cell(right, columns) + 1)
+        }
+    }
+
+    private fun cell(pixel: Float, count: Int) = (pixel / CELL).toInt().coerceIn(0, count - 1)
+
+    private fun hasFlag(item: Int, flag: Int) = flags[item].toInt() and flag != 0
+
+    private fun setFlag(item: Int, flag: Int, on: Boolean) {
+        val old = flags[item].toInt()
+        flags[item] = (if (on) old or flag else old and flag.inv()).toByte()
+    }
+
+    internal companion object {
+        /** Origin, two edges (all `x, y` in pixels from the centre, up is positive), icon, colour. */
+        const val QUAD_SIZE = 8
+
+        /** Overlaps are found on a grid of squares of this many pixels. */
+        private const val CELL = 8
+        private const val DISABLED = 1
+        private const val MOVED = 2
+        private const val DRAWN = 4
+
+        private val FIELD_LINES = LabelFormatter { _, fields, label ->
+            for ((name, value) in fields) label.line("$name $value")
+        }
+
+        /** Red first in memory, and opaque. */
+        private fun toColor(rgb: Int): Int =
+            (0xFF shl 24) or ((rgb and 0xFF) shl 16) or (rgb and 0xFF00) or ((rgb shr 16) and 0xFF)
+
+        private inline fun forEachCodePoint(text: String, action: (Int) -> Unit) {
+            var i = 0
+            while (i < text.length) {
+                val high = text[i++]
+                if (high.isHighSurrogate() && i < text.length && text[i].isLowSurrogate()) {
+                    action(0x10000 + ((high.code - 0xD800) shl 10) + (text[i++].code - 0xDC00))
+                } else {
+                    action(high.code)
+                }
+            }
+        }
+    }
+}

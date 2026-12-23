@@ -34,6 +34,8 @@ class Benchmark(private val demo: Demo, private val surface: String) {
         private set
 
     init {
+        // Every item is drawn, so that results can be compared.
+        demo.scene.clustering = null
         if (demo.projection != 0) demo.changeProjection(0)
         demo.scene.view.showAll()
     }
@@ -82,7 +84,8 @@ class Benchmark(private val demo: Demo, private val surface: String) {
                 val view = demo.scene.view
                 report = (
                     listOf(
-                        "$surface, ${demo.scene.items.capacity} moving items, ${demo.staticPoints} static points, " +
+                        "$surface, ${demo.scene.items.capacity} moving items" +
+                            "${if (demo.showsSymbols) " as symbols" else ""}, ${demo.staticPoints} static points, " +
                             "${view.width} x ${view.height} pixels, background ${demo.background.name}",
                     ) + lines
                     ).joinToString("\n")

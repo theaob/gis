@@ -1,0 +1,35 @@
+package aob.gis.symbols
+
+import aob.gis.map.IconImage
+import armyc2.c5isr.renderer.MilStdIconRenderer
+import armyc2.c5isr.renderer.utilities.MSLookup
+import armyc2.c5isr.renderer.utilities.MilStdAttributes
+
+/** Draws symbols with mil-sym-java, the renderer of the US Army's Mission Command software. */
+public class JavaSymbolSource : SymbolSource {
+    private val renderer = MilStdIconRenderer.getInstance()
+
+    override fun canDraw(code: SymbolCode): Boolean {
+        if (!renderer.CanRender(code.digits, HashMap())) return false
+        // The renderer also has a small picture for lines and areas, but on a map it would mislead.
+        return MSLookup.getInstance().getMSLInfo(code.digits).minPointCount <= 1
+    }
+
+    override fun draw(
+        code: SymbolCode,
+        amplifiers: Map<Amplifier, String>,
+        sizePixels: Int,
+        onReady: (IconImage) -> Unit,
+    ) {
+        val modifiers = amplifiers.entries.associate { it.key.key to it.value }
+        val result = renderer.RenderIcon(code.digits, modifiers, mapOf(MilStdAttributes.PixelSize to "$sizePixels")) ?: return
+        val image = result.image
+        val pixels = image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+        onReady(
+            IconImage(
+                image.width, image.height, pixels,
+                result.symbolCenterX.toFloat(), result.symbolCenterY.toFloat(),
+            ),
+        )
+    }
+}
