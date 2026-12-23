@@ -23,6 +23,8 @@ internal class WorldGrid(projection: Projection) {
 
     fun toUnitsX(x: Double): Double = (x - originX) * unitsPerMetre
     fun toUnitsY(y: Double): Double = (y - originY) * unitsPerMetre
+    fun toMetresX(units: Double): Double = units / unitsPerMetre + originX
+    fun toMetresY(units: Double): Double = units / unitsPerMetre + originY
 
     companion object {
         /** Number of grid units around the world, in a projection that wraps around. */

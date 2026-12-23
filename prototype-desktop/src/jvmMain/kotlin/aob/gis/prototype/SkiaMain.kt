@@ -26,6 +26,8 @@ import org.jetbrains.skia.TextLine
 import org.jetbrains.skia.VertexMode
 import org.jetbrains.skiko.SkiaLayer
 import org.jetbrains.skiko.SkikoRenderDelegate
+import java.awt.BorderLayout
+import java.awt.Dimension
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
@@ -35,7 +37,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.WeakHashMap
 import javax.swing.JFrame
+import javax.swing.JPanel
+import javax.swing.JPopupMenu
+import javax.swing.JSplitPane
 import javax.swing.SwingUtilities
+import javax.swing.ToolTipManager
 import javax.swing.WindowConstants
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -53,8 +59,24 @@ fun main(args: Array<String>) = SwingUtilities.invokeLater {
     demo.openFile(args)
     val clock = Clock()
     layer.renderDelegate = SkiaPainter(demo, layer, frame, clock, "--benchmark" in args)
-    layer.attachTo(frame.contentPane)
-    listenToInput(layer, demo, clock)
+    val map = JPanel(BorderLayout())
+    map.minimumSize = Dimension(0, 0)
+    layer.attachTo(map)
+    if ("--benchmark" in args) {
+        // The benchmark measures the map alone, at the full size of the window.
+        frame.contentPane = map
+        listenToInput(layer, demo, clock, null)
+    } else {
+        // The map would cover popups that Swing draws itself.
+        JPopupMenu.setDefaultLightWeightPopupEnabled(false)
+        ToolTipManager.sharedInstance().isLightWeightPopupEnabled = false
+        val list = ItemListPanel(demo) { clock.millis().toInt() }
+        frame.contentPane = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, map, list).apply {
+            resizeWeight = 1.0
+            border = null
+        }
+        listenToInput(layer, demo, clock, list)
+    }
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
     frame.setSize(WINDOW_WIDTH, WINDOW_HEIGHT)
     frame.isVisible = true
@@ -109,6 +131,7 @@ private class SkiaPainter(
         drawMesh(canvas)
         demo.scene.clustering?.let { drawGroups(canvas, it, now) }
         if (mesh.buildLabels(now, demo.itemSize(density), demo.iconScale()) > 0) drawMesh(canvas)
+        if (mesh.buildHighlights(now, demo.iconScale()) > 0) drawMesh(canvas)
 
         val work = clock.millis() - started
         if (running != null) {
@@ -204,7 +227,7 @@ private class SkiaPainter(
     }
 }
 
-private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
+private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: ItemListPanel?) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
     val mouse = object : MouseAdapter() {
@@ -212,6 +235,8 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
         private var lastY = 0
 
         override fun mousePressed(event: MouseEvent) {
+            // Takes the keyboard back from the list.
+            layer.requestFocusInWindow()
             lastX = event.x
             lastY = event.y
             val scale = layer.contentScale.toDouble()
@@ -220,6 +245,13 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
             } else {
                 pointer.rightClick(event.x * scale, event.y * scale, clock.millis().toInt())
             }
+        }
+
+        override fun mouseClicked(event: MouseEvent) {
+            if (list == null || !SwingUtilities.isLeftMouseButton(event)) return
+            val scale = layer.contentScale
+            val item = demo.itemAt(event.x * scale, event.y * scale, clock.millis().toInt())
+            if (item >= 0) list.pick(item, event)
         }
 
         override fun mouseReleased(event: MouseEvent) = pointer.release()

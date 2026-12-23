@@ -14,13 +14,15 @@ import kotlin.math.roundToInt
  * and everything on the map is drawn from here.
  */
 
-private lateinit var demo: Demo
+internal lateinit var demo: Demo
+    private set
 private lateinit var renderer: MapRenderer
 private var benchmark: Benchmark? = null
 private var lastReport = ""
 private var lastFrame = Double.NaN
 
-private var lastDraw = 0
+internal var lastDraw = 0
+    private set
 
 private fun now(): Double = js("performance.now()")
 private fun devicePixelRatio(): Double = js("window.devicePixelRatio || 1")
@@ -155,6 +157,7 @@ fun labelField(item: Int, name: String): String = demo.labels?.get(item, name) ?
 @JsExport
 fun setLabelField(item: Int, name: String, value: String) {
     if (value.isEmpty()) demo.labels?.remove(item, name) else demo.labels?.set(item, name, value)
+    if (name == ItemList.NOTE) demo.list.table.invalidate()
 }
 
 @JsExport

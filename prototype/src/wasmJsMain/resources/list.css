@@ -1,0 +1,80 @@
+/* The item list next to the map. The page itself is styled in index.html. */
+body { grid-template-columns: minmax(0, 1fr) auto; }
+header { grid-column: 1 / -1; }
+#list {
+  position: relative; width: var(--list-width, 580px); max-width: 70vw; min-width: 0; min-height: 0;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: #0f212d; border-left: 1px solid #37596b;
+}
+#list[hidden] { display: none; }
+#list input, #list button { font-size: 14px; }
+#list input:not([type=checkbox]) {
+  width: 100%; min-width: 0; padding: 0 8px; border: 1px solid #37596b; background: #0b1a24; color: inherit;
+  font-family: inherit;
+}
+#list input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: #80e0ff; }
+#list input::placeholder { color: #8ba7b5; opacity: 1; }
+#list input[aria-invalid=true] { border-color: #ff8080; }
+#list :focus-visible { outline: 3px solid #ffd166; outline-offset: -2px; }
+
+.list-tools { display: flex; gap: 8px; padding: 10px 12px; }
+.list-tools input { flex: 1; min-height: 40px; }
+.list-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid #37596b; }
+.list-foot p { flex: 1 0 100%; margin: 0; color: #b4cbd6; font-variant-numeric: tabular-nums; }
+.list-foot button, .list-tools button { min-height: 36px; padding: 0 12px; }
+
+.list-scroll { position: relative; overflow: auto; overscroll-behavior: contain; }
+.list-table { position: relative; }
+.list-line { display: grid; grid-template-columns: 36px var(--list-columns); }
+.list-head { position: sticky; top: 0; z-index: 2; background: #17303f; border-bottom: 1px solid #37596b; }
+.list-title { position: relative; min-width: 0; }
+.list-title button {
+  width: 100%; min-height: 36px; padding: 0 8px; border: 0; display: flex; align-items: center; gap: 6px;
+  font-weight: 600; text-align: left; white-space: nowrap; touch-action: none; user-select: none;
+}
+.list-title.number button { justify-content: flex-end; }
+.list-title.dragged { opacity: .4; }
+.list-title.before::before, .list-title.after::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: #ffd166;
+}
+.list-title.before::before { left: -1px; }
+.list-title.after::after { right: -1px; }
+.list-filter { min-width: 0; padding: 0 3px 6px; }
+.list-filter input, .list-filter button { min-height: 32px; width: 100%; padding: 0 8px; }
+.list-filter button { background: #0b1a24; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-filter .on { border-color: #80e0ff; background: #1b3a4b; }
+
+.list-rows { position: relative; }
+.list-row {
+  position: absolute; left: 0; right: 0; top: 0; height: var(--list-row); line-height: var(--list-row);
+  font-size: 14px; font-variant-numeric: tabular-nums; border-bottom: 1px solid #1d3645; cursor: pointer; user-select: none;
+}
+.list-row:hover { background: #17303f; }
+.list-row[aria-selected=true] { background: #4a3d17; box-shadow: inset 3px 0 #ffd166; }
+.list-rows:focus-visible .list-row.current { outline: 2px solid #ffd166; outline-offset: -2px; }
+.list-row > span { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row > .number { text-align: right; }
+#list .list-center { min-height: 0; padding: 0; border: 0; display: grid; place-items: center; color: #b4cbd6; }
+.list-center:hover { color: #fff; }
+.list-empty { position: absolute; left: 0; margin: 0; padding: 16px 12px; color: #b4cbd6; }
+
+.list-popup {
+  position: fixed; inset: auto; margin: 0; padding: 12px; min-width: 200px; max-height: 70vh; overflow: auto;
+  background: #12283f; color: inherit; border: 1px solid #37596b;
+}
+.list-popup label { min-height: 36px; flex: 1; }
+.list-popup div { display: flex; align-items: center; gap: 4px; }
+.list-popup div button { min-height: 32px; min-width: 36px; padding: 0; }
+.list-popup > button { width: 100%; margin-top: 8px; }
+
+.list-edge { position: absolute; z-index: 3; left: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; }
+
+@media (max-width: 800px) {
+  body:has(#list:not([hidden])) { grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); }
+  body { grid-template-columns: minmax(0, 1fr); }
+  #list { width: auto; max-width: none; border-left: 0; border-top: 1px solid #37596b; }
+  .list-edge { display: none; }
+  /* Leaves room for both the map and the list: what was in several lines can be scrolled sideways. */
+  body:has(#list:not([hidden])) header, .list-foot { flex-wrap: nowrap; overflow-x: auto; }
+  body:has(#list:not([hidden])) header > *, .list-foot > * { flex: none; }
+  .list-foot p { flex: none; }
+}

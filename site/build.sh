@@ -7,7 +7,7 @@ web=prototype/build/dist/wasmJs/productionExecutable
 rm -rf build/site
 mkdir -p build/site/demo
 cp site/index.html build/site/
-cp "$web"/index.html "$web"/*.mjs "$web"/*.wasm "$web"/land.geojson build/site/demo/
+cp "$web"/index.html "$web"/*.mjs "$web"/*.css "$web"/*.wasm "$web"/land.geojson build/site/demo/
 # The military symbols, which the demo loads by itself after the map.
 symbols=vendors/@armyc2.c5isr.renderer/mil-sym-ts-web
 mkdir -p "build/site/demo/$symbols"
