@@ -85,7 +85,8 @@ class Benchmark(private val demo: Demo, private val surface: String) {
                 report = (
                     listOf(
                         "$surface, ${demo.scene.items.capacity} moving items" +
-                            "${if (demo.showsSymbols) " as symbols" else ""}, ${demo.staticPoints} static points, " +
+                            "${if (demo.showsSymbols) " as symbols" else ""}, " +
+                            "${demo.feed.updatesPerSecond} updates per second each, labels ${labelText()}, ${demo.staticPoints} static points, " +
                             "${view.width} x ${view.height} pixels, background ${demo.background.name}",
                     ) + lines
                     ).joinToString("\n")
@@ -95,6 +96,12 @@ class Benchmark(private val demo: Demo, private val surface: String) {
             Phase.DONE -> return
         }
         startPhase(Phase.entries[phase.ordinal + 1], nowMillis)
+    }
+
+    private fun labelText() = when {
+        demo.labels == null || demo.labelMode == LabelMode.NONE -> "off"
+        demo.labelMode == LabelMode.ALL -> "of all items"
+        else -> "where they fit"
     }
 
     private fun report(name: String) {

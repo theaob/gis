@@ -46,6 +46,8 @@ public class MapRenderer(
     private val iconTexture = device.createTexture(mipmaps = true)
     private var iconTextureHeight = 0
 
+    private var itemBufferSize = scene.items.records.size
+
     // Used only with clustering. The items that are not in a group have a small buffer of their own.
     private val singleBuffer = device.createBuffer(itemPipeline)
     private val clusterBuffer = device.createBuffer(clusterPipeline)
@@ -57,7 +59,7 @@ public class MapRenderer(
     private val floats = FloatArray(UNIFORM_FLOATS)
 
     init {
-        device.resizeBuffer(itemBuffer, scene.items.records.size)
+        device.resizeBuffer(itemBuffer, itemBufferSize)
         // Textures and buffers of an earlier renderer are gone.
         scene.rasters.forEach(RasterLayer::reload)
         scene.tileSlots.freeTextures.clear()
@@ -182,6 +184,11 @@ public class MapRenderer(
     /** While clustering is on this is not called, and the changes wait until it is off again. */
     private fun uploadItems() {
         val items = scene.items
+        if (itemBufferSize != items.records.size) {
+            // After a resize, all items count as changed.
+            itemBufferSize = items.records.size
+            device.resizeBuffer(itemBuffer, itemBufferSize)
+        }
         if (items.changedFrom < items.changedTo) {
             device.writeBuffer(
                 itemBuffer,

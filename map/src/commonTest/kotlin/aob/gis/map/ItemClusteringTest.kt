@@ -233,6 +233,27 @@ class ItemClusteringTest {
     }
 
     @Test
+    fun theNumberOfItemsCanChangeWhileTheMapIsRunning() {
+        val items = randomItems(100)
+        val clustering = ItemClustering()
+        val scene = scene(items, clustering)
+        val device = RecordingDevice()
+        val renderer = MapRenderer(device, scene, 0)
+        val longitude = items.longitude(7)
+        for (count in listOf(500, 20)) {
+            items.resize(count)
+            assertEquals(longitude, items.longitude(7))
+            scene.clustering = clustering
+            renderer.draw(1, 5f)
+            assertTrue((0 until clustering.singleCount).all { clustering.singles[it] < count })
+            scene.clustering = null
+            renderer.draw(2, 5f)
+            assertEquals(listOf(count), device.drawn)
+            assertTrue(device.buffers.any { it.contentEquals(items.records) })
+        }
+    }
+
+    @Test
     fun numbersStayShort() {
         for ((count, label) in listOf(9999 to "9999", 12_999 to "12k")) {
             val items = MovingItems(count)

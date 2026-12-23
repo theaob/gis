@@ -7,23 +7,32 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * A fixed number of items that move all the time, such as aircraft, ships and vehicles.
+ * Items that move all the time, such as aircraft, ships and vehicles.
  *
  * An item is a slot from 0 to `capacity - 1`, not an object. A feed calls [update] when a new
  * position arrives. Between updates the item keeps moving at its last speed and course, and the
- * graphics card does that work, so an item without news costs nothing.
+ * graphics card does that work, so an item without news costs nothing. [resize] changes the
+ * number of items.
  *
  * Positions are kept as longitude and latitude. The projected copy is made again when the
  * projection changes. All calls must come from the thread that draws the map.
  */
-public class MovingItems(public val capacity: Int) {
-    private val positions = DoubleArray(capacity * 2)
-    private val courses = FloatArray(capacity)
-    private val speeds = FloatArray(capacity)
-    private val colors = IntArray(capacity)
+public class MovingItems(capacity: Int) {
+    /** Number of slots. */
+    public var capacity: Int = capacity
+        private set
+
+    private var positions = DoubleArray(capacity * 2)
+    private var courses = FloatArray(capacity)
+    private var speeds = FloatArray(capacity)
+    private var colors = IntArray(capacity)
 
     /** The projected copy, laid out exactly as the graphics card reads it. */
-    internal val records = IntArray(capacity * RECORD_SIZE)
+    internal var records = IntArray(capacity * RECORD_SIZE)
+        private set
+
+    /** Called with the new capacity after [resize]. */
+    internal val onResize = ArrayList<(Int) -> Unit>()
 
     /** Items changed since the last [clearChanges]. The range is empty if `from >= to`. */
     internal var changedFrom = capacity
@@ -34,6 +43,27 @@ public class MovingItems(public val capacity: Int) {
     private var projection: Projection? = null
     private var grid: WorldGrid? = null
     private val scratch = DoubleArray(BATCH_SIZE * POINTS_PER_ITEM * 2)
+
+    /**
+     * Changes the number of items while the map is running. Items below the new [capacity] stay as
+     * they are. New ones are hidden until their first [setColor] or [setIcon].
+     *
+     * This copies everything, so don't call it for every new item. Double the capacity instead,
+     * and [hide] what is not used.
+     */
+    public fun resize(capacity: Int) {
+        require(capacity >= 0) { "The capacity can't be negative" }
+        if (capacity == this.capacity) return
+        positions = positions.copyOf(capacity * 2)
+        courses = courses.copyOf(capacity)
+        speeds = speeds.copyOf(capacity)
+        colors = colors.copyOf(capacity)
+        records = records.copyOf(capacity * RECORD_SIZE)
+        this.capacity = capacity
+        changedFrom = 0
+        changedTo = capacity
+        for (listener in onResize) listener(capacity)
+    }
 
     public fun longitude(item: Int): Double = positions[2 * item]
     public fun latitude(item: Int): Double = positions[2 * item + 1]

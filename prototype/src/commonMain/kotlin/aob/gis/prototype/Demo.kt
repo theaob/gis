@@ -23,6 +23,9 @@ import aob.gis.symbols.SymbolSource
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
+/** Which items show their labels. */
+enum class LabelMode { NONE, WHERE_THEY_FIT, ALL }
+
 /** The map that every prototype window shows: coastlines, a grid and simulated moving items. */
 class Demo(
     landGeoJson: ByteArray,
@@ -55,10 +58,30 @@ class Demo(
     var projection = 0
         private set
 
+    var labelMode = LabelMode.WHERE_THEY_FIT
+        set(value) {
+            field = value
+            val labels = labels ?: return
+            val all = value == LabelMode.ALL
+            labels.visible = value != LabelMode.NONE
+            labels.avoidOverlap = !all
+            labels.maxMetresPerPixel =
+                if (all) Double.POSITIVE_INFINITY else LABELS_FROM_METRES_PER_PIXEL / pixelRatio
+        }
+
+    /** Number of moving items. */
+    var itemCount: Int
+        get() = items.capacity
+        set(value) {
+            val before = items.capacity
+            feed.resize(value)
+            symbols?.let { for (item in before until value) setSymbol(item, it) }
+        }
+
     val background = Background(scene) { if (projection != 0) changeProjection(0) }
 
     init {
-        labels?.maxMetresPerPixel = LABELS_FROM_METRES_PER_PIXEL / pixelRatio
+        labelMode = LabelMode.WHERE_THEY_FIT
         labels?.formatter = LabelFormatter { item, fields, label ->
             label.borderRgb = SimulatedFeed.SIDE_COLORS[feed.sides[item].toInt()]
             label.line(name(item))
@@ -78,8 +101,11 @@ class Demo(
     fun showSymbols(source: SymbolSource) {
         val symbols = SymbolIcons(source, icons, (SYMBOL_SIZE * pixelRatio).roundToInt())
         this.symbols = symbols
-        for (item in 0 until items.capacity) items.setIcon(item, symbols.icon(DemoSymbols.code(feed, item)))
+        for (item in 0 until items.capacity) setSymbol(item, symbols)
     }
+
+    private fun setSymbol(item: Int, symbols: SymbolIcons) =
+        items.setIcon(item, symbols.icon(DemoSymbols.code(feed, item)))
 
     /** Draws the items as arrows. */
     fun showArrows() {
@@ -136,6 +162,8 @@ class Demo(
 
     companion object {
         const val ITEM_COUNT = 100_000
+        const val MAX_ITEM_COUNT = 1_000_000
+        const val MAX_UPDATES_PER_SECOND = 60.0
         const val BACKGROUND = 0x0B1A24
 
         private const val WORLD_METRES_PER_PIXEL = 40_000.0

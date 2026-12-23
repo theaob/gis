@@ -30,7 +30,7 @@ private fun devicePixelRatio(): Double = js("window.devicePixelRatio || 1")
 fun start(gl: JsAny, landGeoJson: String, itemCount: Int, width: Int, height: Int) {
     val ratio = devicePixelRatio().toFloat()
     demo = Demo(landGeoJson.encodeToByteArray(), itemCount, width, height, CanvasLabelFont(sizePixels = 12 * ratio), ratio)
-    demo.labels?.visible = false
+    demo.labelMode = LabelMode.NONE
     renderer = MapRenderer(WebGlDevice(gl), demo.scene, Demo.BACKGROUND)
 }
 
@@ -94,11 +94,30 @@ fun showSymbols(onDone: (String) -> Unit): Unit = loadSymbolSource(
 @JsExport
 fun showArrows(): Unit = demo.showArrows()
 
-/** Labels are hidden at first. */
+/** Labels are hidden at first. @param mode 0 hides them, 1 shows those that fit, 2 shows all. */
 @JsExport
-fun showLabels(visible: Boolean) {
-    demo.labels?.visible = visible
+fun showLabels(mode: Int) {
+    demo.labelMode = LabelMode.entries[mode]
 }
+
+@JsExport
+fun setItemCount(count: Int) {
+    demo.itemCount = count
+}
+
+/** How often each item gets a new position. 0 stops the updates. */
+@JsExport
+fun setUpdateRate(perSecond: Double) {
+    demo.feed.updatesPerSecond = perSecond
+}
+
+/** Updates of all items since the start. */
+@JsExport
+fun updateCount(): Double = demo.feed.updates.toDouble()
+
+/** Labels in the last frame, without those that others cover. */
+@JsExport
+fun labelCount(): Int = demo.labels?.drawnCount ?: 0
 
 /** The item whose label is at a pixel, or -1. */
 @JsExport

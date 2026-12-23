@@ -87,6 +87,7 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
         val scale = pixelsPerUnit(window)
         view.zoom(1.2.pow(scroll), lastX * scale, lastY * scale)
     }
+    glfwSetCharCallback(window) { _, character -> demo.debugKey(character.toChar()) }
     glfwSetKeyCallback(window) { _, key, _, action, _ ->
         if (action == GLFW_PRESS) {
             if (key == GLFW_KEY_0) view.showAll()
