@@ -85,6 +85,10 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
   in the world, so items don't shake when zoomed in.
 - **One renderer, thin platforms.** The shaders and the renderer are shared. A platform only
   implements `GraphicsDevice`, about 100 lines.
+- On a crowded map, with more than 50,000 items near the screen, only the ones that can be seen are
+  drawn: the top item of each square a quarter of a symbol wide. The others stay in the data, the item
+  list and `itemAt`. The choice is made again ten times per second, so a change can take a tenth of a
+  second to appear, or a little longer with a million items.
 
 ## Raster maps
 
@@ -290,6 +294,9 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | The same, whole world on the screen, about 160 labels fit | 6.0 ms | 14 ms |
 | The same with the labels of all items, zoomed in to a region, about 1,900 labels in sight | 3.2 ms | 7.8 ms |
 | The same with the labels of all items, whole world on the screen, about 2,100 labels in sight | 11 ms | 24 ms |
+| A million items, each with one update per second, whole world on the screen, no labels | 11 ms | 22 ms |
+| The same with labels where they fit | 22 ms | 42 ms |
+| The same with the labels of all items | 22 ms | 49 ms |
 | Item list, 100,000 items sorted by a live value, twice per second | 8.3 ms | 29 ms |
 | The same, also filtered down to 25,000 | 4.5 ms | 15 ms |
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
