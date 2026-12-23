@@ -32,6 +32,15 @@ public class MapScene(
      */
     public var clustering: ItemClustering? = null
 
+    /** Marks some items with a frame. Null, the default, marks none. */
+    public var highlights: ItemHighlights? = null
+        set(value) {
+            require(value == null || (value.items === items && value.icons === icons)) {
+                "The highlights belong to another map"
+            }
+            field = value
+        }
+
     init {
         projectAll()
     }
@@ -79,6 +88,66 @@ public class MapScene(
             }
         }
         return nearest
+    }
+
+    /**
+     * Moves the view so that these items are around the middle of the screen, and all on it.
+     *
+     * The scale only changes if it has to: the view zooms out if the items don't fit, and zooms in
+     * if it is further out than [maxMetresPerPixel].
+     *
+     * @param nowMillis the time that the last frame was drawn with.
+     * @param marginPixels room to leave at each side of the screen.
+     * @return false, without moving, if the projection can't show any of the items.
+     */
+    public fun centerOn(
+        items: IntArray,
+        nowMillis: Int,
+        maxMetresPerPixel: Double = Double.POSITIVE_INFINITY,
+        marginPixels: Int = 60,
+    ): Boolean {
+        val records = this.items.records
+        var originX = 0
+        var originY = 0
+        var found = false
+        var minX = 0.0
+        var maxX = 0.0
+        var minY = 0.0
+        var maxY = 0.0
+        for (item in items) {
+            val record = item * MovingItems.RECORD_SIZE
+            if (records[record + MovingItems.COLOR] == 0) continue
+            if (!found) {
+                found = true
+                originX = records[record + MovingItems.X]
+                originY = records[record + MovingItems.Y]
+                minX = Double.POSITIVE_INFINITY
+                maxX = Double.NEGATIVE_INFINITY
+                minY = Double.POSITIVE_INFINITY
+                maxY = Double.NEGATIVE_INFINITY
+            }
+            val seconds = MovingItems.predictedSeconds(records[record + MovingItems.TIME], nowMillis)
+            // Across, the difference may overflow, which picks the nearest copy of the world.
+            val x = (records[record + MovingItems.X] - originX) +
+                Float.fromBits(records[record + MovingItems.VELOCITY_X]).toDouble() * seconds
+            val y = records[record + MovingItems.Y].toDouble() - originY +
+                Float.fromBits(records[record + MovingItems.VELOCITY_Y]).toDouble() * seconds
+            minX = minOf(minX, x)
+            maxX = maxOf(maxX, x)
+            minY = minOf(minY, y)
+            maxY = maxOf(maxY, y)
+        }
+        if (!found) return false
+        val needed = maxOf(
+            (maxX - minX) / maxOf(view.width - 2 * marginPixels, 1),
+            (maxY - minY) / maxOf(view.height - 2 * marginPixels, 1),
+        ) / grid.unitsPerMetre
+        view.show(
+            grid.toMetresX(originX + (minX + maxX) / 2),
+            grid.toMetresY(originY + (minY + maxY) / 2),
+            maxOf(needed, minOf(view.metresPerPixel, maxMetresPerPixel)),
+        )
+        return true
     }
 
     /** Brings [clustering] up to date for a frame, and returns it if there is one. */

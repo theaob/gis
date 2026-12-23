@@ -84,6 +84,12 @@ public class MapView(projection: Projection, width: Int, height: Int) {
         return true
     }
 
+    /** Centres the view on projected metres, at this scale or the nearest one that is allowed. */
+    internal fun show(x: Double, y: Double, metresPerPixel: Double) {
+        this.metresPerPixel = limitScale(metresPerPixel)
+        moveTo(x, y)
+    }
+
     /** Moves the map with a pointer that travelled this many pixels, right and down. */
     public fun pan(deltaX: Double, deltaY: Double): Unit =
         moveTo(centerX - deltaX * metresPerPixel, centerY + deltaY * metresPerPixel)

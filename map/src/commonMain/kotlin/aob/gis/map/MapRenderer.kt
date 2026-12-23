@@ -50,6 +50,7 @@ public class MapRenderer(
 
     // Used only with clustering. The items that are not in a group have a small buffer of their own.
     private val singleBuffer = device.createBuffer(itemPipeline)
+    private val highlightBuffer = device.createBuffer(itemPipeline)
     private val clusterBuffer = device.createBuffer(clusterPipeline)
     private val markers = ClusterMarkers()
     private var uploadedClustering: ItemClustering? = null
@@ -81,6 +82,11 @@ public class MapRenderer(
         scene.labels?.build(scene, nowMillis, itemSizePixels, iconScale)
         uploadLines()
         if (clustering == null) uploadItems() else uploadClustering(clustering)
+        val highlights = scene.highlights
+        if (highlights != null) {
+            highlights.build(clustering)
+            replaceBuffer(highlightBuffer, highlights.records, highlights.drawnCount * MovingItems.RECORD_SIZE)
+        }
         uploadIcons()
         uploadLabels()
 
@@ -121,6 +127,10 @@ public class MapRenderer(
         }
         val quads = scene.labels?.quadCount ?: 0
         if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
+        if (highlights != null && highlights.drawnCount > 0) {
+            floats[7] = highlights.scale(iconScale)
+            device.draw(itemPipeline, highlightBuffer, highlights.drawnCount, ints, floats)
+        }
     }
 
     private fun drawRaster(layer: RasterLayer, nowMillis: Int) {

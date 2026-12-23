@@ -59,6 +59,27 @@ public class MeshBuilder(private val scene: MapScene) {
     }
 
     /**
+     * Fills [positions] with six corners per frame of [MapScene.highlights], and returns their number.
+     * Call it after [buildItems] and [buildLabels], and draw the frames on top.
+     */
+    public fun buildHighlights(nowMillis: Int, iconScale: Float = 1f): Int {
+        val highlights = scene.highlights ?: return 0
+        if (highlights.count == 0) return 0
+        val scale = highlights.scale(iconScale)
+        val icon = highlights.icon
+        reserve(highlights.count)
+        val placement = ScreenPlacement(scene, nowMillis)
+        var count = 0
+        for (i in 0 until highlights.count) {
+            if (placement.locate(highlights.item(i), scene.icons.width(icon) * scale)) {
+                addIcon(count++, icon, placement, scale)
+            }
+        }
+        clearFrom(count)
+        return count
+    }
+
+    /**
      * Calls [draw] for each tile of [layer] on the screen, with its picture, the corners of its
      * triangles as `x, y` in pixels, and the same corners as `x, y` in pixels of the picture.
      *

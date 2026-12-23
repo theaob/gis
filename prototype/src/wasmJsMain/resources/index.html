@@ -7,6 +7,7 @@
 { "imports": { "@armyc2.c5isr.renderer/mil-sym-ts-web": "./vendors/@armyc2.c5isr.renderer/mil-sym-ts-web/C5Ren.mjs" } }
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="list.css">
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -111,6 +112,7 @@
     </select>
   </label>
   <button id="group" title="Click a group to zoom in" aria-pressed="false" disabled>Group nearby items</button>
+  <button id="listButton" aria-pressed="false" aria-controls="list" disabled>Item list</button>
   <button id="debugButton" aria-pressed="false" aria-controls="debug" disabled>Debug</button>
   <button id="run" disabled>Run benchmark</button>
   <p id="status" role="status">Loading the map</p>
@@ -155,7 +157,10 @@
     <button id="close">Close</button>
   </section>
 </main>
+<aside id="list" aria-label="Item list" hidden></aside>
 <script type="module">
+  import { createList } from "./list.mjs";
+
   const element = id => document.getElementById(id);
   const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
   const names = ["Web Mercator", "UTM", "Arctic", "Antarctic"];
@@ -404,6 +409,8 @@
       startCounting();
     };
 
+    const list = createList(map, element("list"), element("listButton"));
+
     let grouped = false, groupedRatio = 0;
     function setGrouped(on) {
       grouped = on;
@@ -442,8 +449,11 @@
       if (press && !running) {
         const [x, y] = [press[0] * ratio, press[1] * ratio];
         // Labels lie above groups, and groups above items.
-        if (dragged >= 0) select(dragged);
-        else if (!map.openGroup(x, y)) select(map.itemAt(x, y));
+        if (dragged >= 0 || !map.openGroup(x, y)) {
+          const item = dragged >= 0 ? dragged : map.itemAt(x, y);
+          select(item);
+          if (item >= 0) list.pick(item, event);
+        }
       }
       press = null;
       endDrag();
@@ -492,6 +502,7 @@
       running = true;
       // The benchmark draws every item.
       setGrouped(false);
+      list.pause(true);
       run.disabled = symbols.disabled = group.disabled = labels.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
       buttons.forEach(button => button.disabled = true);
@@ -503,6 +514,7 @@
     };
     function finish(report) {
       running = false;
+      list.pause(false);
       run.disabled = symbols.disabled = group.disabled = labels.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
       buttons.forEach(button => button.disabled = false);

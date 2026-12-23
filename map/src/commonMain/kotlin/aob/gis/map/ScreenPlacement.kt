@@ -35,8 +35,7 @@ internal class ScreenPlacement(private val scene: MapScene, private val nowMilli
         val record = item * MovingItems.RECORD_SIZE
         if (records[record + MovingItems.COLOR] == 0) return false
         if (clustering != null && clustering.groupOf(item) >= 0) return false
-        val seconds = ((nowMillis - records[record + MovingItems.TIME]) * 0.001f)
-            .coerceIn(0f, MovingItems.MAX_PREDICTION_SECONDS)
+        val seconds = MovingItems.predictedSeconds(records[record + MovingItems.TIME], nowMillis)
         val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
         val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])
         val fromCenterX = ((records[record + MovingItems.X] - centerX).toFloat() - fractionX + velocityX * seconds) * scale

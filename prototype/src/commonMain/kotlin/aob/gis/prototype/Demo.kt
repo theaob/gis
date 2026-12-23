@@ -7,6 +7,7 @@ import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
 import aob.gis.map.IconAtlas
 import aob.gis.map.ItemClustering
+import aob.gis.map.ItemHighlights
 import aob.gis.map.ItemLabels
 import aob.gis.map.LabelFont
 import aob.gis.map.LabelFormatter
@@ -20,6 +21,7 @@ import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
 import aob.gis.symbols.SymbolIcons
 import aob.gis.symbols.SymbolSource
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -51,6 +53,11 @@ class Demo(
     )
     val feed = SimulatedFeed(scene.items)
     val stats = FrameStats()
+
+    /** Frames around the items that are picked in [list]. */
+    private val highlights = ItemHighlights(items, icons, SYMBOL_SIZE * 1.6f * pixelRatio, 3 * pixelRatio)
+    val list = ItemList(this, highlights)
+
     private var symbols: SymbolIcons? = null
     val staticPoints: Int get() = land.pointCount + grid.pointCount
 
@@ -75,6 +82,7 @@ class Demo(
         set(value) {
             val before = items.capacity
             feed.resize(value)
+            list.itemCountChanged()
             symbols?.let { for (item in before until value) setSymbol(item, it) }
         }
 
@@ -82,19 +90,26 @@ class Demo(
     val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
 
     init {
+        scene.highlights = highlights
         labelMode = LabelMode.WHERE_THEY_FIT
         labels?.formatter = LabelFormatter { item, fields, label ->
             label.borderRgb = SimulatedFeed.SIDE_COLORS[feed.sides[item].toInt()]
             label.line(name(item))
-            val knots = items.speed(item) / SimulatedFeed.TIME_FACTOR * KNOTS_PER_METRE_PER_SECOND
-            val course = ((items.course(item) % 360 + 360) % 360).toInt()
-            label.line("${knots.roundToInt()} kn  $course°", 0xB4CBD6)
+            label.line("${knots(item).roundToInt()} kn  ${course(item).toInt()}°", 0xB4CBD6)
             for ((name, value) in fields) label.line("$name: $value", 0xFFD166)
         }
     }
 
     /** A made-up name, such as `HOS 00042`. */
     fun name(item: Int): String = "${SIDE_NAMES[feed.sides[item].toInt()]} ${item.toString().padStart(5, '0')}"
+
+    fun knots(item: Int): Float = items.speed(item) / SimulatedFeed.TIME_FACTOR * KNOTS_PER_METRE_PER_SECOND
+
+    /** Direction from 0 to 360 degrees. The % operator is slow on the JVM, and lists read this a lot. */
+    fun course(item: Int): Float {
+        val course = items.course(item)
+        return course - floor(course / 360) * 360
+    }
 
     val showsSymbols: Boolean get() = symbols != null
 
@@ -140,8 +155,8 @@ class Demo(
     fun groupItems(on: Boolean, pixelRatio: Float) {
         scene.clustering = if (on) ItemClustering(
             spacingPixels = 56f * pixelRatio,
-            // Someone who moved a label wants to keep an eye on that item.
-            keepSingle = labels?.let { labels -> labels::isMoved },
+            // Someone who moved a label or picked an item wants to keep an eye on it.
+            keepSingle = { item -> item in highlights || labels?.isMoved(item) == true },
         ) else null
     }
 
