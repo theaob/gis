@@ -254,6 +254,53 @@ class ItemClusteringTest {
     }
 
     @Test
+    fun headingLinesAreDrawnForSingleItemsOnly() {
+        val items = randomItems(100)
+        val scene = scene(items, null)
+        val device = RecordingDevice()
+        val renderer = MapRenderer(device, scene, 0)
+        renderer.draw(0, 5f)
+        assertEquals(listOf(100), device.drawn, "they are off at first")
+        scene.headings = HeadingLines()
+        renderer.draw(0, 5f)
+        assertEquals(listOf(100, 100), device.drawn)
+        val clustering = ItemClustering()
+        scene.clustering = clustering
+        renderer.draw(0, 5f)
+        assertEquals(listOf(clustering.singleCount, clustering.singleCount), device.drawn.take(2))
+    }
+
+    @Test
+    fun aHeadingLinePointsWhereTheItemGoes() {
+        val view = MapView(WebMercator, 1000, 800).also { it.lookAt(0.0, 0.0, 100.0) }
+        val items = MovingItems(3)
+        val scene = MapScene(view, emptyList(), items)
+        // To the east, and a second one that stands still. The third is off the screen.
+        for ((item, speed) in listOf(10f, 0f, 10f).withIndex()) {
+            items.setColor(item, 0x80E0FF)
+            items.setIcon(item, scene.icons.add(IconImage(40, 20, IntArray(800) { -1 })))
+            items.update(item, if (item == 2) 90.0 else 0.0, 0.0, 90f, speed, 0)
+        }
+        val mesh = MeshBuilder(scene)
+        assertEquals(0, mesh.buildHeadings(0, 10f))
+        scene.headings = HeadingLines(lengthPixels = 30f, widthPixels = 2f, headPixels = 10f)
+        assertEquals(1, mesh.buildHeadings(0, 10f, iconScale = 0.5f))
+        // Half the icon is 10 pixels wide, and the arrow reaches 15 further.
+        val x = (0 until 12).map { mesh.positions[2 * it] }
+        val y = (0 until 12).map { mesh.positions[2 * it + 1] }
+        assertEquals(500f, x.min(), 0.01f)
+        assertEquals(525f, x.max(), 0.01f)
+        assertEquals(400f, y[x.indexOf(x.max())], 0.01f)
+        assertEquals(397.75f, y.min(), 0.01f)
+        assertEquals(402.25f, y.max(), 0.01f)
+        assertEquals(0xFF80E0FF.toInt(), mesh.colors[0])
+        // To the north, half the icon is 5 pixels high.
+        items.update(0, 0.0, 0.0, 0f, 10f, 0)
+        mesh.buildHeadings(0, 10f, iconScale = 0.5f)
+        assertEquals(380f, (0 until 12).minOf { mesh.positions[2 * it + 1] }, 0.01f)
+    }
+
+    @Test
     fun numbersStayShort() {
         for ((count, label) in listOf(9999 to "9999", 12_999 to "12k")) {
             val items = MovingItems(count)

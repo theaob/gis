@@ -85,7 +85,7 @@ class Benchmark(private val demo: Demo, private val surface: String) {
                 report = (
                     listOf(
                         "$surface, ${demo.scene.items.capacity} moving items" +
-                            "${if (demo.showsSymbols) " as symbols" else ""}, " +
+                            "${if (demo.showsSymbols) " as symbols" else ""}${if (demo.showsHeadings) " with heading lines" else ""}, " +
                             "${demo.feed.updatesPerSecond} updates per second each, labels ${labelText()}, ${demo.staticPoints} static points, " +
                             "${view.width} x ${view.height} pixels, background ${demo.background.name}",
                     ) + lines

@@ -19,7 +19,7 @@ Drag to move, scroll to zoom. In the browser, buttons change the projection. On 
 
 The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
 browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
-click switches a label on or off, S switches between symbols and arrows, and L goes from the labels
+click switches a label on or off, S switches between symbols and arrows, H switches the heading lines, and L goes from the labels
 that fit to all labels and to none. **Labels** does the same in the browser.
 
 **Debug** in the browser changes the number of symbols and how often each one is updated, while the
@@ -184,6 +184,13 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
   MIL-STD-2525D change 1, codes that start with 11.
 - In the browser, a bundler or an import map has to provide `@armyc2.c5isr.renderer/mil-sym-ts-web`.
   `prototype/src/wasmJsMain/resources/index.html` shows how.
+
+### Heading lines
+
+`scene.headings = HeadingLines()` draws an arrow from every moving item in its direction of travel, the
+direction of movement of the standard. The graphics card does the work, from the course and speed that
+the item already has. `null`, the default, switches them off. The arrow starts at the edge of the
+symbol for land units too, where the standard bends it down from the bottom of the frame.
 
 ## Labels
 

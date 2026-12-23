@@ -104,6 +104,7 @@
   <button id="open" title="MBTiles, GeoTIFF or DTED. Several DTED files can be opened together." disabled>Open map file</button>
   <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
   <button id="symbols" aria-pressed="false" disabled>Symbols</button>
+  <button id="headings" aria-pressed="true" disabled>Heading lines</button>
   <label>Labels
     <select id="labels" disabled>
       <option value="0">Hidden</option>
@@ -331,6 +332,13 @@
       map.showArrows();
       setPressed(symbols, false);
     };
+    const headings = element("headings");
+    headings.onclick = () => {
+      setPressed(headings, !isPressed(headings));
+      map.showHeadings(isPressed(headings));
+    };
+    headings.disabled = false;
+    map.showHeadings(true);
     labels.onchange = () => map.showLabels(Number(labels.value));
     labels.disabled = false;
     // Some browsers keep the choice when the page is loaded again.
@@ -540,7 +548,7 @@
       // The benchmark draws every item.
       setGrouped(false);
       list.pause(true);
-      run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
+      run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
       buttons.forEach(button => button.disabled = true);
       background.disabled = terrain.disabled = element("open").disabled = true;
@@ -552,7 +560,7 @@
     function finish(report) {
       running = false;
       list.pause(false);
-      run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
+      run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
       buttons.forEach(button => button.disabled = false);
       background.disabled = terrain.disabled = element("open").disabled = false;

@@ -148,6 +148,12 @@ fun showSymbols(onDone: (String) -> Unit): Unit = loadSymbolSource(
 @JsExport
 fun showArrows(): Unit = demo.showArrows()
 
+/** Heading lines are hidden at first. */
+@JsExport
+fun showHeadings(on: Boolean) {
+    demo.showsHeadings = on
+}
+
 /** Labels are hidden at first. @param mode 0 hides them, 1 shows those that fit, 2 shows all. */
 @JsExport
 fun showLabels(mode: Int) {

@@ -26,7 +26,7 @@ public class MeshBuilder(private val scene: MapScene) {
     public var positions: FloatArray = FloatArray(0)
         private set
 
-    /** One `0xAARRGGBB` colour per corner, after [buildItems] or [buildLabels]. */
+    /** One `0xAARRGGBB` colour per corner, after a call that uses the icons. */
     public var colors: IntArray = IntArray(0)
         private set
 
@@ -70,6 +70,69 @@ public class MeshBuilder(private val scene: MapScene) {
         }
         clearFrom(count)
         return count
+    }
+
+    /**
+     * Fills [positions] with twelve corners per arrow of [MapScene.headings], and returns their number.
+     * Draw them before the items, which cover their ends.
+     */
+    public fun buildHeadings(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
+        val headings = scene.headings ?: return 0
+        val records = scene.items.records
+        val icons = scene.icons
+        scene.refreshClustering(nowMillis)
+        reserve(scene.items.capacity * 2)
+        val placement = ScreenPlacement(scene, nowMillis)
+        val length = headings.lengthPixels * iconScale
+        val head = headings.headPixels * iconScale
+        var count = 0
+        for (item in 0 until scene.items.capacity) {
+            val record = item * MovingItems.RECORD_SIZE
+            val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
+            val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])
+            val speed = hypot(velocityX, velocityY)
+            if (speed == 0f) continue
+            val icon = records[record + MovingItems.ICON]
+            val hasPicture = icon != 0 && icons.isReady(icon)
+            val margin = length + if (hasPicture) (icons.width(icon) + icons.height(icon)) * iconScale else sizePixels
+            if (!placement.locate(item, margin)) continue
+            // Down is positive here, unlike on the map.
+            val x = velocityX / speed
+            val y = -velocityY / speed
+            var end = length + sizePixels / 2
+            if (hasPicture) {
+                val roomX = if (x > 0) icons.width(icon) - icons.centerX(icon) else icons.centerX(icon)
+                val roomY = if (y > 0) icons.height(icon) - icons.centerY(icon) else icons.centerY(icon)
+                end = length + iconScale * maxOf(minOf(roomX / maxOf(abs(x), 0.0001f), roomY / maxOf(abs(y), 0.0001f)), 0f)
+            }
+            val color = toArgb(records[record + MovingItems.COLOR])
+            val half = headings.widthPixels / 2
+            addStrip(count++, placement.x, placement.y, x, y, end - head / 2, half, half, color)
+            val headX = placement.x + x * (end - head)
+            val headY = placement.y + y * (end - head)
+            addStrip(count++, headX, headY, x, y, head, head * HeadingLines.HEAD_SLOPE, 0f, color)
+        }
+        clearFrom(count)
+        return count / 2
+    }
+
+    /** A strip from a point in a direction, with half its width at the start and at the end. */
+    private fun addStrip(
+        index: Int, x: Float, y: Float, directionX: Float, directionY: Float,
+        length: Float, startHalf: Float, endHalf: Float, color: Int,
+    ) {
+        val at = index * FLOATS
+        for (i in 0 until CORNERS) {
+            val corner = STRIP_CORNERS[i]
+            val along = length * (corner and 1)
+            val side = (if (corner and 1 == 0) startHalf else endHalf) * ((corner shr 1) * 2 - 1)
+            positions[at + 2 * i] = x + directionX * along - directionY * side
+            positions[at + 2 * i + 1] = y + directionY * along + directionX * side
+            // Icon 0 is white all over.
+            iconPlaces[at + 2 * i] = scene.icons.left(0) + 4f
+            iconPlaces[at + 2 * i + 1] = scene.icons.top(0) + 4f
+        }
+        colors.fill(color, index * CORNERS, (index + 1) * CORNERS)
     }
 
     /**
