@@ -73,7 +73,7 @@ class IconAtlasTest {
         assertEquals(395f, mesh.positions[3], 0.01f, "the tip of an arrow")
         scene.icons.set(icon, IconImage(20, 30, IntArray(600) { -1 }, centerX = 5f, centerY = 30f))
         mesh.buildItems(0, 10f)
-        assertEquals(listOf(495f, 370f, 515f, 370f, 495f, 400f, 495f, 400f, 515f, 370f, 515f, 400f), mesh.positions.toList())
+        assertEquals(listOf(495f, 370f, 515f, 370f, 495f, 400f, 495f, 400f, 515f, 370f, 515f, 400f), mesh.positions.take(12))
         val left = scene.icons.left(icon).toFloat()
         val top = scene.icons.top(icon).toFloat()
         assertEquals(listOf(left, top, left + 20, top, left, top + 30), mesh.iconPlaces.toList().take(6))

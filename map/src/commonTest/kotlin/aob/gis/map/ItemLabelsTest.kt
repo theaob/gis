@@ -31,7 +31,10 @@ class ItemLabelsTest {
         for (item in 0 until 3) items.update(item, item * 0.2695, 0.0, 0f, 0f, 0)
     }
 
-    private fun build(now: Int = 0) = labels.build(scene, now, 10f, 1f)
+    private fun build(now: Int = 0) {
+        scene.refreshItems(now, 10f, 1f)
+        labels.build(scene, now, 10f, 1f)
+    }
 
     @Test
     fun aLabelShowsItsFieldsAndFollowsChanges() {
@@ -260,6 +263,7 @@ class ItemLabelsTest {
             items.update(item, random.nextDouble(-0.5, 0.5), random.nextDouble(-0.4, 0.4), 0f, 0f, 0)
             labels.set(item, "A", "1".repeat(1 + item % 5))
         }
+        scene.refreshItems(0, 10f, 1f)
         labels.build(scene, 0, 10f, 1f)
         assertTrue(labels.drawnCount in 100..2000, "${labels.drawnCount} of 3000 can be seen")
         // The topmost label at a pixel is the first item whose label is there.
