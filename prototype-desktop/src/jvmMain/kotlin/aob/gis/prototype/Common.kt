@@ -46,23 +46,28 @@ internal fun Demo.debugKey(key: Char) {
 /** Drags the map, or the label that the drag starts on. A right click switches one label on or off. */
 internal class PointerInput(private val demo: Demo) {
     private var dragging = false
-    private var label = -1
-        // The number of items can go down during a drag.
-        get() = if (field < demo.itemCount) field else -1
+    private var x = 0.0
+    private var y = 0.0
 
     fun press(x: Double, y: Double) {
         dragging = true
-        label = demo.labels?.itemAt(x.toFloat(), y.toFloat()) ?: -1
+        this.x = x
+        this.y = y
+        demo.labels?.startDrag(x.toFloat(), y.toFloat())
     }
 
     fun release() {
         dragging = false
+        demo.labels?.endDrag()
     }
 
     fun move(deltaX: Double, deltaY: Double) {
         if (!dragging) return
-        if (label >= 0) {
-            demo.labels?.move(label, deltaX.toFloat(), deltaY.toFloat())
+        x += deltaX
+        y += deltaY
+        val labels = demo.labels
+        if (labels != null && labels.draggedItem >= 0) {
+            labels.dragTo(x.toFloat(), y.toFloat())
         } else {
             demo.scene.view.pan(deltaX, deltaY)
         }
