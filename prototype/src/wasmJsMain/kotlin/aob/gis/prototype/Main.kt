@@ -57,6 +57,18 @@ fun pan(deltaX: Double, deltaY: Double): Unit = demo.scene.view.pan(deltaX, delt
 @JsExport
 fun zoom(factor: Double, x: Double, y: Double): Unit = demo.scene.view.zoom(factor, x, y)
 
+/** Turns the grouping of nearby items on or off. */
+@JsExport
+fun groupItems(on: Boolean, pixelRatio: Double): Unit = demo.groupItems(on, pixelRatio.toFloat())
+
+/** Zooms in on the group at a pixel, if there is one. */
+@JsExport
+fun openGroup(x: Double, y: Double): Boolean = demo.openGroup(x, y, now().toInt())
+
+/** Number of groups on or near the screen, or -1 if items are not grouped. */
+@JsExport
+fun groupCount(): Int = demo.scene.clustering?.groupCount ?: -1
+
 @JsExport
 fun startBenchmark(name: String) {
     lastReport = ""

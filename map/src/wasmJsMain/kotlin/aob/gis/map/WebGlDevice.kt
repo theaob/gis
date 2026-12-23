@@ -16,15 +16,26 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
  * @param gl a `WebGL2RenderingContext`.
  */
 public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
-    private class Pipeline(val program: JsAny, val attributes: List<Attribute>, val ints: JsAny?, val floats: JsAny?)
+    private class Pipeline(
+        val program: JsAny,
+        val attributes: List<Attribute>,
+        val blends: Boolean,
+        val ints: JsAny?,
+        val floats: JsAny?,
+    )
     private class Buffer(val buffer: JsAny, val vertexArray: JsAny)
 
     private val pipelines = ArrayList<Pipeline>()
     private val buffers = ArrayList<Buffer>()
 
-    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>): Int {
+    override fun createPipeline(
+        vertexShader: String,
+        fragmentShader: String,
+        attributes: List<Attribute>,
+        blends: Boolean,
+    ): Int {
         val program = linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader)
-        pipelines += Pipeline(program, attributes, uniform(gl, program, "ints"), uniform(gl, program, "floats"))
+        pipelines += Pipeline(program, attributes, blends, uniform(gl, program, "ints"), uniform(gl, program, "floats"))
         return pipelines.size - 1
     }
 
@@ -79,6 +90,7 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
         val target = pipelines[pipeline]
         useProgram(gl, target.program)
+        setBlending(gl, target.blends)
         setInts(gl, target.ints, ints[0], ints[1], ints[2], ints[3])
         setFloats(
             gl, target.floats,
@@ -117,6 +129,7 @@ private fun createVertexArray(gl: JsAny): JsAny = js("gl.createVertexArray()")
 private fun bindBuffer(gl: JsAny, buffer: JsAny): Unit = js("gl.bindBuffer(gl.ARRAY_BUFFER, buffer)")
 private fun bindVertexArray(gl: JsAny, array: JsAny): Unit = js("gl.bindVertexArray(array)")
 private fun useProgram(gl: JsAny, program: JsAny): Unit = js("gl.useProgram(program)")
+private fun setBlending(gl: JsAny, on: Boolean): Unit = js("on ? gl.enable(gl.BLEND) : gl.disable(gl.BLEND)")
 private fun allocateBuffer(gl: JsAny, bytes: Int): Unit = js("gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW)")
 private fun drawInstances(gl: JsAny, count: Int): Unit = js("gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)")
 
@@ -152,6 +165,7 @@ private fun clear(gl: JsAny, width: Int, height: Int, red: Float, green: Float, 
     gl.viewport(0, 0, width, height);
     gl.clearColor(red, green, blue, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 }""",
 )
 
