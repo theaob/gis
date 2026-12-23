@@ -30,9 +30,9 @@ export function createList(map, panel, button) {
   const search = make("input", { type: "search", placeholder: "Search names, sides and types", autocomplete: "off" });
   search.setAttribute("aria-label", "Search the list");
   const chooser = make("button", { textContent: "Columns" });
-  const titles = make("div", { className: "list-line" }), filters = make("div", { className: "list-line" });
+  const titles = make("div", { className: "list-line" });
   titles.setAttribute("role", "row");
-  const head = make("div", { className: "list-head" }, titles, filters);
+  const head = make("div", { className: "list-head" }, titles);
   const rows = make("div", { className: "list-rows", tabIndex: 0 });
   rows.setAttribute("role", "rowgroup");
   rows.setAttribute("aria-label", "Items. Arrow keys highlight an item, Enter centres the map on it.");
@@ -42,19 +42,27 @@ export function createList(map, panel, button) {
   table.setAttribute("role", "grid");
   table.setAttribute("aria-multiselectable", "true");
   const scroll = make("div", { className: "list-scroll" }, table);
-  const status = make("p");
+  const status = make("p", { className: "list-status" });
   status.setAttribute("role", "status");
   const center = make("button", { textContent: "Centre on map" });
   const all = make("button", { textContent: "Highlight all" });
   const none = make("button", { textContent: "Clear highlights" });
   const unfilter = make("button", { textContent: "Clear filters" });
+  const filterButton = make("button", { textContent: "Filters" });
+  const closeDrawer = make("button", { textContent: "Close" });
+  const filters = make("div");
+  const drawer = make("section", { className: "list-drawer", id: "list-drawer", hidden: true },
+    make("div", { className: "list-drawer-head" }, make("h2", { textContent: "Filters" }), closeDrawer), filters);
+  drawer.setAttribute("aria-label", "Column filters");
+  filterButton.setAttribute("aria-controls", drawer.id);
   const edge = make("div", { className: "list-edge", tabIndex: 0 });
   edge.setAttribute("role", "separator");
   edge.setAttribute("aria-orientation", "vertical");
   edge.setAttribute("aria-label", "Width of the list");
   panel.append(
-    make("div", { className: "list-tools" }, search, chooser), scroll,
-    make("div", { className: "list-foot" }, status, center, all, none, unfilter), edge,
+    make("div", { className: "list-tools" }, search, filterButton, chooser),
+    make("div", { className: "list-tools" }, center, all, none, unfilter),
+    make("div", { className: "list-main" }, scroll, drawer), status, edge,
   );
 
   let paused = false, stale = true, lastRefresh = 0, lastPointer = -Infinity, message = "", messageUntil = 0;
@@ -92,15 +100,14 @@ export function createList(map, panel, button) {
   function addTextFilter(column) {
     const field = make("input", { placeholder: column.kind === "number" ? "> 10" : "Contains", autocomplete: "off" });
     if (column.kind === "number") field.title = "Such as > 500, <= 20, 100-250 or 12";
-    field.setAttribute("aria-label", `Filter ${column.title}`);
     field.oninput = () => {
       const understood = map.filterList(column.id, field.value);
       field.setAttribute("aria-invalid", !understood);
       column.filtered = understood && field.value.trim() !== "";
       field.classList.toggle("on", column.filtered);
+      messageUntil = 0;
       changed();
       if (!understood) say(`${column.title}: type > 500, <= 20, 100-250 or 12`);
-      else messageUntil = 0;
     };
     column.clear = () => {
       field.value = "";
@@ -108,36 +115,27 @@ export function createList(map, panel, button) {
       field.classList.remove("on");
       column.filtered = false;
     };
-    column.filterCell = make("div", { className: "list-filter" }, field);
+    column.filterField = make("label", { className: "list-filter" }, column.title, field);
   }
 
   function addChoiceFilter(column) {
-    const open = make("button", { textContent: "All" });
-    const popup = make("div", { className: "list-popup", popover: "auto" });
+    const group = make("fieldset", { className: "list-filter" }, make("legend", { textContent: column.title }));
     const boxes = column.choices.map(choice => {
       const box = make("input", { type: "checkbox" });
-      popup.append(make("label", {}, box, choice));
+      group.append(make("label", {}, box, choice));
       return box;
     });
-    const show = () => {
-      const chosen = column.choices.filter((_, i) => boxes[i].checked);
+    group.onchange = () => {
+      const chosen = boxes.flatMap((box, i) => box.checked ? [i] : []);
+      map.filterListChoices(column.id, chosen.join());
       column.filtered = chosen.length > 0 && chosen.length < boxes.length;
-      open.textContent = !column.filtered ? "All" : chosen.length === 1 ? chosen[0] : `${chosen.length} of ${boxes.length}`;
-      open.classList.toggle("on", column.filtered);
-      open.setAttribute("aria-label", `Filter ${column.title}: ${column.filtered ? chosen.join(", ") : "All"}`);
-    };
-    popup.onchange = () => {
-      map.filterListChoices(column.id, boxes.flatMap((box, i) => box.checked ? [i] : []).join());
-      show();
       changed();
     };
     column.clear = () => {
       boxes.forEach(box => box.checked = false);
-      show();
+      column.filtered = false;
     };
-    show();
-    attachPopup(open, popup);
-    column.filterCell = make("div", { className: "list-filter" }, open);
+    column.filterField = group;
   }
 
   function attachPopup(opener, popup, prepare = () => {}) {
@@ -158,7 +156,7 @@ export function createList(map, panel, button) {
     panel.style.setProperty("--list-columns", layout.map(column => `minmax(${WIDTHS[column.kind]}px, 1fr)`).join(" "));
     table.style.minWidth = `${layout.reduce((sum, column) => sum + WIDTHS[column.kind], 36)}px`;
     titles.replaceChildren(make("div"), ...layout.map(column => column.titleCell));
-    filters.replaceChildren(make("div"), ...layout.map(column => column.filterCell));
+    filters.replaceChildren(...layout.map(column => column.filterField));
     table.setAttribute("aria-colcount", layout.length);
     // The cells of the rows no longer fit.
     for (const row of pool) row.node.remove();
@@ -311,7 +309,11 @@ export function createList(map, panel, button) {
     table.setAttribute("aria-rowcount", count);
     empty.hidden = count > 0;
 
-    const filtered = search.value.trim() !== "" || [...columns.values()].some(column => column.filtered);
+    // The filters can be out of sight, so the button and the titles tell which ones are on.
+    const filterCount = layout.filter(column => column.filtered).length;
+    const filtered = search.value.trim() !== "" || filterCount > 0;
+    const caption = filterCount ? `Filters (${filterCount})` : "Filters";
+    if (filterButton.textContent !== caption) filterButton.textContent = caption;
     const picked = map.pickedCount();
     const total = `${number(count)} ${filtered ? "matching " : ""}${count === 1 ? "item" : "items"}`;
     const next = performance.now() < messageUntil ? message : picked ? `${total}, ${number(picked)} highlighted` : total;
@@ -323,6 +325,7 @@ export function createList(map, panel, button) {
     for (const column of layout) {
       const direction = sorted === column.id ? "ascending" : sorted === `-${column.id}` ? "descending" : "none";
       column.titleCell.setAttribute("aria-sort", direction);
+      column.titleCell.classList.toggle("filtered", column.filtered);
       const arrow = { ascending: "▲", descending: "▼", none: "" }[direction];
       if (column.arrow.textContent !== arrow) column.arrow.textContent = arrow;
     }
@@ -426,6 +429,16 @@ export function createList(map, panel, button) {
     const by = { ArrowLeft: 40, ArrowRight: -40 }[event.key];
     if (by) setWidth(panel.offsetWidth + by);
   };
+
+  function setDrawer(open) {
+    drawer.hidden = !open;
+    filterButton.setAttribute("aria-expanded", open);
+    if (open) drawer.querySelector("input")?.focus(); else filterButton.focus();
+  }
+  filterButton.setAttribute("aria-expanded", false);
+  filterButton.onclick = () => setDrawer(drawer.hidden);
+  closeDrawer.onclick = () => setDrawer(false);
+  drawer.onkeydown = event => { if (event.key === "Escape") setDrawer(false); };
 
   function setOpen(open) {
     panel.hidden = !open;

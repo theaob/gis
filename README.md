@@ -26,9 +26,9 @@ that fit to all labels and to none. **Labels** does the same in the browser.
 map is running. On the desktop, `+` and `-` change the number, and `.` and `,` the update rate.
 
 **Item list** in the browser, and the right side of the Skia window, list all items. Click a column title
-to sort and drag it to move the column. Type below it to filter, for example `hos` or `> 400`. **Columns**
-chooses which ones are shown. Click a row to highlight its item on the map, or double-click it to centre
-the map there. Clicking a symbol on the map finds it in the list.
+to sort and drag it to move the column. **Filters** opens a drawer with a filter for each column, for
+example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
+on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
 
 To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
