@@ -4,6 +4,7 @@ package aob.gis.prototype
 
 import aob.gis.map.MapRenderer
 import aob.gis.map.WebGlDevice
+import aob.gis.raster.BlobSource
 import kotlin.math.roundToInt
 
 /*
@@ -34,6 +35,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     val started = now()
     val running = benchmark
     demo.scene.view.resize(width, height)
+    demo.background.update()
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     demo.feed.advance(started)
     renderer.draw(started.toInt(), demo.itemSize(pixelRatio.toFloat()))
@@ -47,6 +49,29 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
 
 @JsExport
 fun changeProjection(index: Int): Unit = demo.changeProjection(index)
+
+/** Names of the backgrounds, one per line. */
+@JsExport
+fun backgroundNames(): String = Background.NAMES.joinToString("\n")
+
+@JsExport
+fun chooseBackground(index: Int, pixelRatio: Double): Unit = demo.background.choose(index, pixelRatio.toFloat())
+
+/** Shows a map file. @param file a `File` from the page. */
+@JsExport
+fun openFile(name: String, file: JsAny): Unit = demo.background.open(name, BlobSource(file))
+
+@JsExport
+fun backgroundName(): String = demo.background.name
+
+@JsExport
+fun backgroundCredit(): String = demo.background.attribution
+
+@JsExport
+fun backgroundProblem(): String = demo.background.problem
+
+@JsExport
+fun projectionIndex(): Int = demo.projection
 
 @JsExport
 fun projectionName(): String = demo.scene.view.projection.name

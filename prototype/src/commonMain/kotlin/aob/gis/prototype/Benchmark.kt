@@ -83,7 +83,7 @@ class Benchmark(private val demo: Demo, private val surface: String) {
                 report = (
                     listOf(
                         "$surface, ${demo.scene.items.capacity} moving items, ${demo.staticPoints} static points, " +
-                            "${view.width} x ${view.height} pixels",
+                            "${view.width} x ${view.height} pixels, background ${demo.background.name}",
                     ) + lines
                     ).joinToString("\n")
                 demo.changeProjection(0)

@@ -25,7 +25,8 @@ internal class WorldGrid(projection: Projection) {
     fun toUnitsY(y: Double): Double = (y - originY) * unitsPerMetre
 
     companion object {
-        private const val RANGE = 4294967296.0
+        /** Number of grid units around the world, in a projection that wraps around. */
+        const val RANGE = 4294967296.0
 
         /** Rounds to a whole number and lets it overflow, which is how the world wraps around. */
         fun wrap(units: Double): Int = kotlin.math.round(units).toLong().toInt()

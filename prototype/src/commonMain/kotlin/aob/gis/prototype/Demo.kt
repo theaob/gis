@@ -32,6 +32,8 @@ class Demo(landGeoJson: ByteArray, itemCount: Int = ITEM_COUNT, width: Int, heig
     var projection = 0
         private set
 
+    val background = Background(scene) { if (projection != 0) changeProjection(0) }
+
     fun changeProjection(index: Int) {
         val view = scene.view
         val wasZoomedOut = view.isZoomedOut

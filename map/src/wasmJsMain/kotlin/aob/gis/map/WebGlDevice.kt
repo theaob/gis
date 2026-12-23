@@ -16,15 +16,21 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
  * @param gl a `WebGL2RenderingContext`.
  */
 public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
-    private class Pipeline(val program: JsAny, val attributes: List<Attribute>, val ints: JsAny?, val floats: JsAny?)
+    private class Pipeline(val program: JsAny, val attributes: List<Attribute>, val ints: JsAny?, val floats: JsAny?, val blends: Boolean)
     private class Buffer(val buffer: JsAny, val vertexArray: JsAny)
 
     private val pipelines = ArrayList<Pipeline>()
     private val buffers = ArrayList<Buffer>()
+    private val textures = ArrayList<JsAny>()
 
-    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>): Int {
+    override fun createPipeline(
+        vertexShader: String,
+        fragmentShader: String,
+        attributes: List<Attribute>,
+        blends: Boolean,
+    ): Int {
         val program = linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader)
-        pipelines += Pipeline(program, attributes, uniform(gl, program, "ints"), uniform(gl, program, "floats"))
+        pipelines += Pipeline(program, attributes, uniform(gl, program, "ints"), uniform(gl, program, "floats"), blends)
         return pipelines.size - 1
     }
 
@@ -72,12 +78,29 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         }
     }
 
+    override fun createTexture(): Int {
+        textures += createTexture(gl)
+        return textures.size - 1
+    }
+
+    override fun writeTexture(texture: Int, image: RasterImage) {
+        bindTexture(gl, textures[texture])
+        when (image) {
+            is WebImage -> writeTextureFromImage(gl, image.bitmap)
+            is PixelImage -> writeTextureFromPixels(gl, image.width, image.height, image.pixels.toJsPixels())
+            else -> throw IllegalArgumentException("WebGL draws WebImage and PixelImage only")
+        }
+    }
+
+    override fun bindTexture(texture: Int): Unit = bindTexture(gl, textures[texture])
+
     override fun beginFrame(width: Int, height: Int, rgb: Int) {
         clear(gl, width, height, (rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f)
     }
 
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
         val target = pipelines[pipeline]
+        setBlending(gl, target.blends)
         useProgram(gl, target.program)
         setInts(gl, target.ints, ints[0], ints[1], ints[2], ints[3])
         setFloats(
@@ -114,6 +137,36 @@ private fun linkProgram(gl: JsAny, vertexShader: String, fragmentShader: String)
 private fun uniform(gl: JsAny, program: JsAny, name: String): JsAny? = js("gl.getUniformLocation(program, name)")
 private fun createBuffer(gl: JsAny): JsAny = js("gl.createBuffer()")
 private fun createVertexArray(gl: JsAny): JsAny = js("gl.createVertexArray()")
+private fun createTexture(gl: JsAny): JsAny = js(
+    """{
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return texture;
+}""",
+)
+
+private fun bindTexture(gl: JsAny, texture: JsAny): Unit = js("gl.bindTexture(gl.TEXTURE_2D, texture)")
+
+private fun writeTextureFromImage(gl: JsAny, image: JsAny): Unit =
+    js("gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)")
+
+private fun writeTextureFromPixels(gl: JsAny, width: Int, height: Int, pixels: JsAny): Unit =
+    js("gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels)")
+
+private fun setBlending(gl: JsAny, on: Boolean): Unit = js(
+    """{
+    if (on) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    } else {
+        gl.disable(gl.BLEND);
+    }
+}""",
+)
+
 private fun bindBuffer(gl: JsAny, buffer: JsAny): Unit = js("gl.bindBuffer(gl.ARRAY_BUFFER, buffer)")
 private fun bindVertexArray(gl: JsAny, array: JsAny): Unit = js("gl.bindVertexArray(array)")
 private fun useProgram(gl: JsAny, program: JsAny): Unit = js("gl.useProgram(program)")

@@ -29,6 +29,7 @@ fun main(args: Array<String>) {
     val demo = Demo(loadLand(), width = width, height = height)
     val renderer = MapRenderer(OpenGlDevice(), demo.scene, Demo.BACKGROUND)
     listenToInput(window, demo)
+    demo.openFile(args)
 
     val surface = "Desktop OpenGL (${glGetString(GL_RENDERER)})"
     val benchmark = if ("--benchmark" in args) Benchmark(demo, surface) else null
@@ -41,6 +42,7 @@ fun main(args: Array<String>) {
         lastFrame = started
         val (pixelWidth, pixelHeight) = framebufferSize(window)
         demo.scene.view.resize(pixelWidth, pixelHeight)
+        demo.background.update()
         if (benchmark != null) benchmark.frameStarted(started, interval) else demo.stats.intervals.add(interval)
         demo.feed.advance(started)
         renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)))
@@ -51,7 +53,7 @@ fun main(args: Array<String>) {
         if (benchmark == null && started - lastTitle > 1000) {
             lastTitle = started
             val rate = (1000 / demo.stats.intervals.percentile(0.5)).roundToInt()
-            glfwSetWindowTitle(window, "AoB GIS, OpenGL, ${demo.scene.view.projection.name}, $rate fps: $HELP")
+            glfwSetWindowTitle(window, "AoB GIS, OpenGL, ${demo.describe()}, $rate fps: $HELP")
             demo.stats.clear()
         }
     }
@@ -82,6 +84,7 @@ private fun listenToInput(window: Long, demo: Demo) {
     glfwSetKeyCallback(window) { _, key, _, action, _ ->
         if (action == GLFW_PRESS) {
             if (key == GLFW_KEY_0) view.showAll()
+            if (key == GLFW_KEY_B) demo.nextBackground(pixelRatio(window))
             val projection = key - GLFW_KEY_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)
         }

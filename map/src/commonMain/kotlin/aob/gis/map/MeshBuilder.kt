@@ -1,5 +1,6 @@
 package aob.gis.map
 
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -76,6 +77,73 @@ public class MeshBuilder(private val scene: MapScene) {
         return count
     }
 
+    /**
+     * Calls [draw] for each tile of [layer] on the screen, with its picture, the corners of its
+     * triangles as `x, y` in pixels, and the same corners as `x, y` in pixels of the picture.
+     *
+     * On a screen wider than the world, tiles at the seam reach over the edge of the world. Clip the
+     * drawing to half a world on each side of the centre.
+     *
+     * The layer keeps its pictures, so the caller can keep what it makes of them by picture.
+     */
+    public fun buildRaster(
+        layer: RasterLayer,
+        nowMillis: Int,
+        draw: (image: RasterImage, positions: FloatArray, imagePositions: FloatArray) -> Unit,
+    ) {
+        val view = scene.view
+        layer.update(view, nowMillis)
+        for (i in layer.shapes.indices) {
+            val shape = layer.shapes[i]
+            shape.buildCells(layer.source.grid, view.projection, scene.grid)
+            val picture = layer.pictures[i]
+            val image = checkNotNull(picture.image) { "The layer is also drawn by a MapRenderer" }
+            val repeats = view.projection.wrapsAround &&
+                view.width * view.metresPerPixel * scene.grid.unitsPerMetre + shape.cellWidth > WorldGrid.RANGE
+            val corners = FloatArray(shape.cellCount * FLOATS_PER_ITEM)
+            val imageCorners = FloatArray(shape.cellCount * FLOATS_PER_ITEM)
+            for (shift in if (repeats) doubleArrayOf(0.0, -WorldGrid.RANGE) else doubleArrayOf(0.0)) {
+                buildTile(shape, picture, image, shift, corners, imageCorners)
+                draw(image, corners, imageCorners)
+            }
+        }
+    }
+
+    private fun buildTile(
+        shape: RasterTile, picture: RasterTile, image: RasterImage, shift: Double,
+        corners: FloatArray, imageCorners: FloatArray,
+    ) {
+        val view = scene.view
+        val scale = 1.0 / (view.metresPerPixel * scene.grid.unitsPerMetre)
+        val center = Center()
+        val levels = shape.zoom - picture.zoom
+        val part = 1f / (1 shl levels)
+        val partX = (shape.column - (picture.column shl levels)) * part
+        val partY = (shape.row - (picture.row shl levels)) * part
+        val cells = shape.cells
+        var to = 0
+        for (cell in 0 until shape.cellCount) {
+            val at = cell * RasterTile.CELL_SIZE
+            // The world repeats to the left and right, but not above the top and below the bottom.
+            val hidden = abs(cells[at + 1].toDouble() - center.y) > WorldGrid.RANGE / 2
+            val x = (cells[at] - center.x) - center.fractionX + shift
+            val y = (cells[at + 1] - center.y) - center.fractionY.toDouble()
+            for (corner in TRIANGLES) {
+                val way = at + 2 * corner
+                val alongX = if (corner == 0) 0 else cells[way]
+                val alongY = if (corner == 0) 0 else cells[way + 1]
+                val u = Float.fromBits(cells[at + RasterTile.PICTURE]) +
+                    (corner and 1) * Float.fromBits(cells[at + RasterTile.PICTURE_SIZE])
+                val v = Float.fromBits(cells[at + RasterTile.PICTURE + 1]) +
+                    (corner shr 1) * Float.fromBits(cells[at + RasterTile.PICTURE_SIZE + 1])
+                corners[to] = if (hidden) 0f else (view.width / 2.0 + (x + alongX) * scale).toFloat()
+                imageCorners[to++] = (partX + u * part) * image.width
+                corners[to] = if (hidden) 0f else (view.height / 2.0 - (y + alongY) * scale).toFloat()
+                imageCorners[to++] = (partY + v * part) * image.height
+            }
+        }
+    }
+
     /** Returns `x, y` of both ends of each segment of [layer] that may touch the screen. */
     public fun buildLines(layer: LineLayer): FloatArray {
         val view = scene.view
@@ -113,6 +181,8 @@ public class MeshBuilder(private val scene: MapScene) {
     }
 
     private companion object {
+        /** Two triangles out of corners numbered as in a strip. */
+        val TRIANGLES = intArrayOf(0, 1, 2, 1, 2, 3)
         const val CORNERS_PER_ITEM = 6
         const val FLOATS_PER_ITEM = 12
     }
