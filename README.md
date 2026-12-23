@@ -25,6 +25,9 @@ To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenc
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
 card, and keep the window visible.
 
+**Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
+file from your computer. On the desktop, B changes the background, and `-Pfile=map.mbtiles` opens a file.
+
 ## Web page
 
 `site/index.html` is the project page, <https://theaob.github.io/gis/>. Each push to `main` publishes
@@ -40,15 +43,16 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, UTM, polar stereographic | 34 KB |
+| `core` | Geometry in flat arrays, Web Mercator, equirectangular, UTM, polar stereographic | 36 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, icons, labels, clustering, line layers, renderer for OpenGL and WebGL | 90 KB |
+| `map` | View, moving items, icons, labels, clustering, line and raster layers, renderer for OpenGL and WebGL | 131 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF. Optional | 138 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 136 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 168 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 ## How it works
@@ -61,6 +65,28 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
   in the world, so items don't shake when zoomed in.
 - **One renderer, thin platforms.** The shaders and the renderer are shared. A platform only
   implements `GraphicsDevice`, about 100 lines.
+
+## Raster maps
+
+```kotlin
+scene.addRaster(RasterLayer(XyzSource("https://example.com/{z}/{x}/{y}.png", attribution = "© Example")))
+scene.addRaster(RasterLayer(WmsSource("https://example.com/wms", listOf("depth")), opacity = 0.6f))
+
+// Opening a file suspends. On the desktop it answers on another thread, so go back to the one that draws.
+val file = MbTilesSource.open(FileSource(File("map.mbtiles")))   // in the browser: BlobSource
+val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
+```
+
+- **Pictures follow the projection.** Each tile is drawn as a mesh that is bent to the projection of
+  the map. A projection change moves the tiles that are there and loads none of them again.
+- **Tiles load as needed**, from the middle of the screen outwards. Until one arrives, a coarser or
+  finer one fills its place. The layer keeps 256 pictures (64 MB) and forgets the oldest.
+- **No extra libraries.** MBTiles and GeoTIFF are read in pure Kotlin, piece by piece, so files can be
+  larger than the memory.
+- GeoTIFF works with up to 8 bits per colour, uncompressed or with Deflate, LZW, PackBits or JPEG, in
+  EPSG:4326, 3857, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
+- Your own source is a class with one function, `TileSource.load`.
+- Show `attribution` on the map. In a browser, a server must allow other websites to use it (CORS).
 
 ## Military symbols
 
@@ -155,6 +181,8 @@ Frame rates on real graphics cards are not measured yet.
 
 - The API will change. Nothing is published to Maven Central.
 - Polygons are drawn as outlines, without a fill.
+- Raster maps: no GeoTIFF with 16-bit or decimal values, no WebP on the desktop, no reading of WMS
+  capabilities, and no WMTS beyond servers that a tile address can describe.
 - `MovingItems` must be updated on the thread that draws.
 - If the browser resets the graphics card, the page has to be reloaded.
 

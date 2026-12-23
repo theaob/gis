@@ -4,8 +4,8 @@ import aob.gis.projection.Projection
 import kotlin.math.hypot
 
 /**
- * Everything on one map: the view, the line layers from bottom to top, the moving items, and their
- * labels if there are any.
+ * Everything on one map: the view, the raster layers, the line layers above them, the moving
+ * items, and their labels if there are any.
  *
  * @param icons the pictures for [MovingItems.setIcon]. [labels] must use the same atlas.
  */
@@ -19,6 +19,13 @@ public class MapScene(
     internal var grid = WorldGrid(view.projection)
         private set
 
+    private val rasterLayers = ArrayList<RasterLayer>()
+
+    /** The raster layers from bottom to top. */
+    public val rasters: List<RasterLayer> get() = rasterLayers
+
+    internal val tileSlots = TileSlots()
+
     /**
      * Shows items that are close together as one marker with their number. Null, the default, shows
      * every item. It can be set and removed at any time, from the thread that draws.
@@ -27,6 +34,18 @@ public class MapScene(
 
     init {
         projectAll()
+    }
+
+    /** Adds a layer above the raster layers that are there, or at another place among them. */
+    public fun addRaster(layer: RasterLayer, index: Int = rasters.size) {
+        layer.attach(tileSlots)
+        layer.changeProjection(view.projection, grid)
+        rasterLayers.add(index, layer)
+    }
+
+    /** Takes a layer off the map and frees its pictures. */
+    public fun removeRaster(layer: RasterLayer) {
+        if (rasterLayers.remove(layer)) layer.detach()
     }
 
     /**
@@ -67,6 +86,7 @@ public class MapScene(
         clustering?.also { it.refresh(items, view, grid, nowMillis) }
 
     private fun projectAll() {
+        for (layer in rasterLayers) layer.changeProjection(view.projection, grid)
         for (layer in lines) layer.changeProjection(view.projection, grid)
         items.changeProjection(view.projection, grid)
     }

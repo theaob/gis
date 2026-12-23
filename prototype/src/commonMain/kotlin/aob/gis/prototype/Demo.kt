@@ -55,6 +55,8 @@ class Demo(
     var projection = 0
         private set
 
+    val background = Background(scene) { if (projection != 0) changeProjection(0) }
+
     init {
         labels?.maxMetresPerPixel = LABELS_FROM_METRES_PER_PIXEL / pixelRatio
         labels?.formatter = LabelFormatter { item, fields, label ->

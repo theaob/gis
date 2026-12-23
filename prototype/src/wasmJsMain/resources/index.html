@@ -26,6 +26,20 @@
     color: inherit; font: inherit; cursor: pointer;
   }
   #projections button { margin-left: -1px; }
+  label { display: flex; align-items: center; gap: 8px; }
+  select {
+    min-height: 40px; padding: 0 10px; border: 1px solid #37596b; background: #122835;
+    color: inherit; font: inherit;
+  }
+  select:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
+  #credit {
+    position: absolute; right: 0; bottom: 0; margin: 0; padding: 2px 8px;
+    background: #0b1a24cc; font-size: 13px;
+  }
+  #problem {
+    position: absolute; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px)); margin: 0;
+    padding: 10px 14px; background: #3d1f1af2; border: 1px solid #a5583f; overflow-wrap: anywhere;
+  }
   button:hover { background: #1b3a4b; }
   button[aria-pressed=true] { background: #cfe9f5; color: #0b1a24; }
   button:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
@@ -56,6 +70,9 @@
 <header>
   <h1>AoB GIS prototype</h1>
   <div id="projections" role="group" aria-label="Map projection"></div>
+  <label>Background <select id="background" disabled></select></label>
+  <button id="open" disabled>Open map file</button>
+  <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff" hidden>
   <button id="symbols" aria-pressed="false" disabled>Symbols</button>
   <button id="labels" aria-pressed="true" disabled>Labels</button>
   <button id="group" title="Click a group to zoom in" aria-pressed="false" disabled>Group nearby items</button>
@@ -64,6 +81,8 @@
 </header>
 <main>
   <canvas id="map" aria-label="Map with 100,000 moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
+  <p id="problem" role="alert" hidden></p>
+  <p id="credit" hidden></p>
   <section id="item" aria-label="Selected item" hidden>
     <h2 id="itemName"></h2>
     <label><input type="checkbox" id="itemLabel"> Show its label</label>
@@ -128,6 +147,42 @@
       buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
     }
     mark(0);
+
+    const background = element("background"), file = element("file");
+    const backgrounds = map.backgroundNames().split("\n");
+    background.append(...backgrounds.map((name, index) => new Option(name, index)));
+    background.onchange = () => map.chooseBackground(Number(background.value), ratio);
+    element("open").onclick = () => file.click();
+    file.onchange = () => {
+      if (file.files[0]) map.openFile(file.files[0].name, file.files[0]);
+      // Allows the same file to be chosen again.
+      file.value = "";
+    };
+    background.disabled = element("open").disabled = false;
+
+    let shownName = backgrounds[0];
+    function showBackground() {
+      const name = map.backgroundName();
+      if (name !== shownName) {
+        shownName = name;
+        const index = backgrounds.indexOf(name);
+        // An opened file gets a place in the list for as long as it is shown.
+        while (background.options.length > backgrounds.length) background.remove(backgrounds.length);
+        if (index < 0) {
+          const option = new Option(name, -1);
+          option.disabled = true;
+          background.add(option);
+        }
+        background.value = index;
+        mark(map.projectionIndex());
+      }
+      const credit = map.backgroundCredit(), problem = map.backgroundProblem();
+      // Map files can contain markup in their credit, so only its text is shown.
+      element("credit").textContent = new DOMParser().parseFromString(credit, "text/html").body.textContent;
+      element("credit").hidden = !credit;
+      if (element("problem").textContent !== problem) element("problem").textContent = problem;
+      element("problem").hidden = !problem;
+    }
 
     const symbols = element("symbols"), labels = element("labels");
     const setPressed = (button, on) => button.setAttribute("aria-pressed", on);
@@ -243,6 +298,7 @@
       setGrouped(false);
       run.disabled = symbols.disabled = group.disabled = true;
       buttons.forEach(button => button.disabled = true);
+      background.disabled = element("open").disabled = true;
       element("report").hidden = true;
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
       const card = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
@@ -252,6 +308,7 @@
       running = false;
       run.disabled = symbols.disabled = group.disabled = false;
       buttons.forEach(button => button.disabled = false);
+      background.disabled = element("open").disabled = false;
       mark(0);
       element("reportText").textContent = report;
       element("report").hidden = false;
@@ -268,6 +325,7 @@
       resize();
       if (grouped && ratio !== groupedRatio) setGrouped(true);
       map.frame(time, canvas.width, canvas.height, ratio);
+      showBackground();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         const speed = map.readStats();

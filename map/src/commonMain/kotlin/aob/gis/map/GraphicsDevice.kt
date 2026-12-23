@@ -65,6 +65,16 @@ public interface GraphicsDevice {
      */
     public fun writeTexture(texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int = 0)
 
+    /**
+     * Replaces the texture with a picture, whose size may differ from the last one. A device that
+     * has its own kind of [RasterImage] overrides this.
+     */
+    public fun writeTexture(texture: Int, image: RasterImage) {
+        require(image is PixelImage) { "This device draws PixelImage only" }
+        resizeTexture(texture, image.width, image.height)
+        writeTexture(texture, 0, 0, image.width, image.height, image.pixels)
+    }
+
     /** Uses the texture for the following [draw] calls. */
     public fun bindTexture(texture: Int)
 

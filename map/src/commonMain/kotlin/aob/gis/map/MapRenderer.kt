@@ -8,6 +8,14 @@ public class MapRenderer(
     private val scene: MapScene,
     private val backgroundRgb: Int,
 ) {
+    private val rasterPipeline = device.createPipeline(
+        RASTER_VERTEX,
+        RASTER_FRAGMENT,
+        listOf(
+            Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.FLOAT2, Attribute.FLOAT2,
+        ),
+        blends = true,
+    )
     private val linePipeline = device.createPipeline(LINE_VERTEX, LINE_FRAGMENT, listOf(Attribute.INT2, Attribute.INT2))
     private val clusterPipeline = device.createPipeline(
         CLUSTER_VERTEX,
@@ -50,6 +58,10 @@ public class MapRenderer(
 
     init {
         device.resizeBuffer(itemBuffer, scene.items.records.size)
+        // Textures and buffers of an earlier renderer are gone.
+        scene.rasters.forEach(RasterLayer::reload)
+        scene.tileSlots.freeTextures.clear()
+        scene.tileSlots.freeBuffers.clear()
         // A new buffer needs every item, whatever an earlier renderer has already seen.
         device.writeBuffer(itemBuffer, scene.items.records, 0, scene.items.records.size)
     }
@@ -85,6 +97,7 @@ public class MapRenderer(
         floats[5] = 2f / view.height
 
         device.beginFrame(view.width, view.height, backgroundRgb)
+        for (layer in scene.rasters) drawRaster(layer, nowMillis)
         for (i in scene.lines.indices) {
             val layer = scene.lines[i]
             floats[3] = layer.widthPixels
@@ -106,6 +119,54 @@ public class MapRenderer(
         }
         val quads = scene.labels?.quadCount ?: 0
         if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
+    }
+
+    private fun drawRaster(layer: RasterLayer, nowMillis: Int) {
+        layer.update(scene.view, nowMillis)
+        val screenWidth = scene.view.width * scene.view.metresPerPixel * scene.grid.unitsPerMetre
+        for (i in layer.shapes.indices) {
+            val shape = layer.shapes[i]
+            val picture = layer.pictures[i]
+            upload(layer, shape)
+            upload(picture)
+            floats[3] = 0f
+            floats[6] = layer.opacity
+            // A coarser picture covers more than this shape, so only a part of it is used.
+            val levels = shape.zoom - picture.zoom
+            val part = 1f / (1 shl levels)
+            floats[8] = (shape.column - (picture.column shl levels)) * part
+            floats[9] = (shape.row - (picture.row shl levels)) * part
+            floats[10] = part
+            device.bindTexture(picture.texture)
+            device.draw(rasterPipeline, shape.buffer, shape.cellCount, ints, floats)
+            // On a screen as wide as the world, a cell at one edge also shows at the other edge.
+            if (scene.view.projection.wrapsAround && screenWidth + shape.cellWidth > WorldGrid.RANGE) {
+                floats[3] = -WorldGrid.RANGE.toFloat()
+                device.draw(rasterPipeline, shape.buffer, shape.cellCount, ints, floats)
+            }
+        }
+    }
+
+    private fun upload(layer: RasterLayer, shape: RasterTile) {
+        if (shape.buffer >= 0 && shape.bufferVersion == shape.geometryVersion) return
+        shape.buildCells(layer.source.grid, scene.view.projection, scene.grid)
+        if (shape.buffer < 0) {
+            shape.buffer = scene.tileSlots.freeBuffers.removeLastOrNull() ?: device.createBuffer(rasterPipeline)
+        }
+        val size = shape.cellCount * RasterTile.CELL_SIZE
+        device.resizeBuffer(shape.buffer, size)
+        device.writeBuffer(shape.buffer, shape.cells, 0, size)
+        shape.bufferVersion = shape.geometryVersion
+    }
+
+    private fun upload(picture: RasterTile) {
+        val image = picture.image ?: return
+        if (picture.texture < 0) {
+            picture.texture = scene.tileSlots.freeTextures.removeLastOrNull() ?: device.createTexture()
+        }
+        device.writeTexture(picture.texture, image)
+        image.close()
+        picture.image = null
     }
 
     private fun uploadLines() {
@@ -179,12 +240,54 @@ public class MapRenderer(
          * `floats[0]` = fraction of the centre, pixels per grid unit, size in pixels.
          * `floats[1]` = pixels to screen coordinates, longest prediction in seconds, icon scale.
          * `floats[2]` = colour.
+         *
+         * For raster tiles, the size in pixels is a shift in grid units, the longest prediction is
+         * the opacity, and the colour is the place and size of the tile in its picture.
          */
         const val UNIFORM_FLOATS = 12
 
         const val UNIFORMS = """
 uniform ivec4 ints;
 uniform vec4 floats[3];
+"""
+
+        const val RASTER_VERTEX = """
+layout(location = 0) in ivec2 bottomLeft;
+layout(location = 1) in ivec2 bottomRight;
+layout(location = 2) in ivec2 topLeft;
+layout(location = 3) in ivec2 topRight;
+layout(location = 4) in vec2 picture;
+layout(location = 5) in vec2 pictureSize;
+$UNIFORMS
+out vec2 place;
+out float fromCentre;
+void main() {
+    // The world repeats to the left and right, but not above the top and below the bottom.
+    if (abs(float(bottomLeft.y) - float(ints.y)) > 2147483648.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    ivec2 corner = gl_VertexID == 0 ? ivec2(0) : gl_VertexID == 1 ? bottomRight : gl_VertexID == 2 ? topLeft : topRight;
+    vec2 units = vec2(bottomLeft - ints.xy) + vec2(corner) - floats[0].xy;
+    units.x += floats[0].w;
+    fromCentre = units.x;
+    vec2 inTile = picture + pictureSize * vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    place = floats[2].xy + inTile * floats[2].z;
+    gl_Position = vec4(units * floats[0].z * floats[1].xy, 0.0, 1.0);
+}
+"""
+
+        const val RASTER_FRAGMENT = """
+$UNIFORMS
+uniform sampler2D image;
+in vec2 place;
+in float fromCentre;
+out vec4 color;
+void main() {
+    // Half a world from the centre the other edge begins, which is drawn from its own copy.
+    if (abs(fromCentre) > 2147483648.0) discard;
+    color = texture(image, place) * floats[1].z;
+}
 """
 
         const val LINE_VERTEX = """

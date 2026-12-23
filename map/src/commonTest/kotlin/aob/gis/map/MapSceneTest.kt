@@ -1,5 +1,6 @@
 package aob.gis.map
 
+import aob.gis.geometry.Bounds
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
@@ -132,6 +133,19 @@ class MapSceneTest {
         view.zoom(3.0, 900.0, 100.0)
         val after = view.toGeographic(900.0, 100.0)
         assertTrue(abs(before[0] - after[0]) < 1e-9 && abs(before[1] - after[1]) < 1e-9)
+    }
+
+    @Test
+    fun anAreaOfAnotherProjectionFillsTheScreen() {
+        val view = MapView(WebMercator, 1000, 800)
+        val utm = TransverseMercator.utm(35, north = true)
+        assertTrue(view.showArea(Bounds(400_000.0, 4_500_000.0, 600_000.0, 4_600_000.0), utm))
+        val center = view.toGeographic(500.0, 400.0)
+        assertTrue(abs(center[0] - 27.0) < 0.01 && abs(center[1] - 41.1) < 0.1, center.joinToString())
+        // 200 km on the ground are about 265 km in Web Mercator at this latitude.
+        assertTrue(view.metresPerPixel in 260.0..270.0, "${view.metresPerPixel}")
+        view.changeProjection(PolarStereographic.ANTARCTIC)
+        assertTrue(!view.showArea(Bounds(400_000.0, 4_500_000.0, 600_000.0, 4_600_000.0), utm))
     }
 
     @Test

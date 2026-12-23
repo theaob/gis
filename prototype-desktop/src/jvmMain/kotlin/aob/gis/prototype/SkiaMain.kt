@@ -2,6 +2,9 @@ package aob.gis.prototype
 
 import aob.gis.map.ItemClustering
 import aob.gis.map.MeshBuilder
+import aob.gis.map.PixelImage
+import aob.gis.map.RasterImage
+import aob.gis.map.RasterLayer
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ColorAlphaType
@@ -16,6 +19,9 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.Shader
 import org.jetbrains.skia.TextLine
 import org.jetbrains.skia.VertexMode
 import org.jetbrains.skiko.SkiaLayer
@@ -27,6 +33,7 @@ import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.WeakHashMap
 import javax.swing.JFrame
 import javax.swing.SwingUtilities
 import javax.swing.WindowConstants
@@ -43,6 +50,7 @@ fun main(args: Array<String>) = SwingUtilities.invokeLater {
     val layer = SkiaLayer()
     val ratio = frame.graphicsConfiguration.defaultTransform.scaleX.toFloat()
     val demo = createDemo(WINDOW_WIDTH, WINDOW_HEIGHT, ratio)
+    demo.openFile(args)
     val clock = Clock()
     layer.renderDelegate = SkiaPainter(demo, layer, frame, clock, "--benchmark" in args)
     layer.attachTo(frame.contentPane)
@@ -62,6 +70,10 @@ private class SkiaPainter(
 ) : SkikoRenderDelegate {
     private val mesh = MeshBuilder(demo.scene)
     private val itemPaint = Paint()
+    private val rasterPaint = Paint()
+
+    /** Forgets a picture as soon as the layer does. */
+    private val shaders = WeakHashMap<RasterImage, Shader>()
     private val linePaint = Paint().apply { isAntiAlias = true }
     private val groupPaint = Paint().apply { isAntiAlias = true }
     private val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
@@ -75,6 +87,7 @@ private class SkiaPainter(
         lastFrame = started
         val density = layer.contentScale
         demo.scene.view.resize(width, height)
+        demo.background.update()
         if (runBenchmark && benchmark == null) benchmark = Benchmark(demo, "Desktop Skia (${layer.renderApi})")
         val running = benchmark
         if (running != null) {
@@ -85,6 +98,7 @@ private class SkiaPainter(
         demo.feed.advance(started)
 
         canvas.clear(OPAQUE or Demo.BACKGROUND)
+        for (raster in demo.scene.rasters) drawRaster(canvas, raster, started.toInt())
         for (lines in demo.scene.lines) {
             linePaint.color = OPAQUE or lines.rgb
             linePaint.strokeWidth = lines.widthPixels
@@ -108,6 +122,31 @@ private class SkiaPainter(
             showFrameRate(started)
         }
         layer.needRender()
+    }
+
+    private fun drawRaster(canvas: Canvas, raster: RasterLayer, now: Int) {
+        rasterPaint.alpha = (raster.opacity * 255).roundToInt()
+        val view = demo.scene.view
+        canvas.save()
+        if (view.projection.wrapsAround) {
+            val world = (view.projection.bounds.width / view.metresPerPixel).toFloat()
+            canvas.clipRect(Rect.makeXYWH((view.width - world) / 2, 0f, world, view.height.toFloat()))
+        }
+        mesh.buildRaster(raster, now) { image, positions, imagePositions ->
+            rasterPaint.shader = shaders.getOrPut(image) { toShader(image as PixelImage) }
+            canvas.drawVertices(
+                VertexMode.TRIANGLES, positions, null, imagePositions, null, BlendMode.SRC_OVER, rasterPaint,
+            )
+        }
+        canvas.restore()
+    }
+
+    private fun toShader(image: PixelImage): Shader {
+        val bytes = ByteBuffer.allocate(image.pixels.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.asIntBuffer().put(image.pixels)
+        val info = ImageInfo(image.width, image.height, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
+        return Image.makeRaster(info, bytes.array(), image.width * 4)
+            .makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR, null)
     }
 
     /** Multiplies the colours of the corners with the icons. */
@@ -156,7 +195,7 @@ private class SkiaPainter(
         if (now - lastTitle < 1000 || demo.stats.intervals.size == 0) return
         lastTitle = now
         val rate = (1000 / demo.stats.intervals.percentile(0.5)).roundToInt()
-        window.title = "AoB GIS, Skia, ${demo.scene.view.projection.name}, $rate fps: $HELP"
+        window.title = "AoB GIS, Skia, ${demo.describe()}, $rate fps: $HELP"
         demo.stats.clear()
     }
 
@@ -203,6 +242,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
     layer.addKeyListener(object : KeyAdapter() {
         override fun keyPressed(event: KeyEvent) {
             if (event.keyCode == KeyEvent.VK_0) view.showAll()
+            if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, layer.contentScale)

@@ -86,7 +86,7 @@ class Benchmark(private val demo: Demo, private val surface: String) {
                     listOf(
                         "$surface, ${demo.scene.items.capacity} moving items" +
                             "${if (demo.showsSymbols) " as symbols" else ""}, ${demo.staticPoints} static points, " +
-                            "${view.width} x ${view.height} pixels",
+                            "${view.width} x ${view.height} pixels, background ${demo.background.name}",
                     ) + lines
                     ).joinToString("\n")
                 demo.changeProjection(0)

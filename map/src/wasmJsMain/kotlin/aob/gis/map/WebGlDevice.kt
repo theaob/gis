@@ -114,6 +114,13 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         if (textures[texture].mipmaps) generateMipmaps(gl)
     }
 
+    override fun writeTexture(texture: Int, image: RasterImage) {
+        if (image !is WebImage) return super.writeTexture(texture, image)
+        bindTexture(texture)
+        writeTextureFromImage(gl, image.bitmap)
+        if (textures[texture].mipmaps) generateMipmaps(gl)
+    }
+
     override fun bindTexture(texture: Int) {
         bindTexture(gl, textures[texture].texture)
     }
@@ -161,6 +168,9 @@ private fun linkProgram(gl: JsAny, vertexShader: String, fragmentShader: String)
 private fun uniform(gl: JsAny, program: JsAny, name: String): JsAny? = js("gl.getUniformLocation(program, name)")
 private fun createBuffer(gl: JsAny): JsAny = js("gl.createBuffer()")
 private fun createVertexArray(gl: JsAny): JsAny = js("gl.createVertexArray()")
+private fun writeTextureFromImage(gl: JsAny, image: JsAny): Unit =
+    js("gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)")
+
 private fun bindBuffer(gl: JsAny, buffer: JsAny): Unit = js("gl.bindBuffer(gl.ARRAY_BUFFER, buffer)")
 private fun bindVertexArray(gl: JsAny, array: JsAny): Unit = js("gl.bindVertexArray(array)")
 private fun useProgram(gl: JsAny, program: JsAny): Unit = js("gl.useProgram(program)")
