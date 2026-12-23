@@ -16,15 +16,28 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
  * @param gl a `WebGL2RenderingContext`.
  */
 public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
-    private class Pipeline(val program: JsAny, val attributes: List<Attribute>, val ints: JsAny?, val floats: JsAny?)
+    private class Pipeline(
+        val program: JsAny,
+        val attributes: List<Attribute>,
+        val blends: Boolean,
+        val ints: JsAny?,
+        val floats: JsAny?,
+    )
+    private class Texture(val texture: JsAny, val mipmaps: Boolean)
     private class Buffer(val buffer: JsAny, val vertexArray: JsAny)
 
     private val pipelines = ArrayList<Pipeline>()
     private val buffers = ArrayList<Buffer>()
+    private val textures = ArrayList<Texture>()
 
-    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>): Int {
+    override fun createPipeline(
+        vertexShader: String,
+        fragmentShader: String,
+        attributes: List<Attribute>,
+        blends: Boolean,
+    ): Int {
         val program = linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader)
-        pipelines += Pipeline(program, attributes, uniform(gl, program, "ints"), uniform(gl, program, "floats"))
+        pipelines += Pipeline(program, attributes, blends, uniform(gl, program, "ints"), uniform(gl, program, "floats"))
         return pipelines.size - 1
     }
 
@@ -72,6 +85,39 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         }
     }
 
+    override fun createTexture(mipmaps: Boolean): Int {
+        textures += Texture(createTexture(gl, mipmaps), mipmaps)
+        return textures.size - 1
+    }
+
+    override fun resizeTexture(texture: Int, width: Int, height: Int) {
+        bindTexture(texture)
+        allocateTexture(gl, width, height)
+    }
+
+    override fun writeTexture(texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int) {
+        if (width <= 0 || height <= 0) return
+        bindTexture(texture)
+        withScopedMemoryAllocator { allocator ->
+            val rowsAtOnce = (STAGING_INTS / width).coerceIn(1, height)
+            val staging = allocator.allocate(rowsAtOnce * width * Int.SIZE_BYTES)
+            var row = 0
+            while (row < height) {
+                val rows = minOf(rowsAtOnce, height - row)
+                for (i in 0 until rows * width) {
+                    Pointer(staging.address + (i * Int.SIZE_BYTES).toUInt()).storeInt(pixels[from + row * width + i])
+                }
+                writeTextureFromMemory(gl, x, y + row, width, rows, wasmMemory, staging.address.toInt())
+                row += rows
+            }
+        }
+        if (textures[texture].mipmaps) generateMipmaps(gl)
+    }
+
+    override fun bindTexture(texture: Int) {
+        bindTexture(gl, textures[texture].texture)
+    }
+
     override fun beginFrame(width: Int, height: Int, rgb: Int) {
         clear(gl, width, height, (rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f)
     }
@@ -79,6 +125,7 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
         val target = pipelines[pipeline]
         useProgram(gl, target.program)
+        setBlending(gl, target.blends)
         setInts(gl, target.ints, ints[0], ints[1], ints[2], ints[3])
         setFloats(
             gl, target.floats,
@@ -117,6 +164,41 @@ private fun createVertexArray(gl: JsAny): JsAny = js("gl.createVertexArray()")
 private fun bindBuffer(gl: JsAny, buffer: JsAny): Unit = js("gl.bindBuffer(gl.ARRAY_BUFFER, buffer)")
 private fun bindVertexArray(gl: JsAny, array: JsAny): Unit = js("gl.bindVertexArray(array)")
 private fun useProgram(gl: JsAny, program: JsAny): Unit = js("gl.useProgram(program)")
+private fun bindTexture(gl: JsAny, texture: JsAny): Unit = js("gl.bindTexture(gl.TEXTURE_2D, texture)")
+private fun generateMipmaps(gl: JsAny): Unit = js("gl.generateMipmap(gl.TEXTURE_2D)")
+
+private fun createTexture(gl: JsAny, mipmaps: Boolean): JsAny = js(
+    """{
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmaps ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    return texture;
+}""",
+)
+
+private fun allocateTexture(gl: JsAny, width: Int, height: Int): Unit =
+    js("gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)")
+
+private fun writeTextureFromMemory(
+    gl: JsAny, x: Int, y: Int, width: Int, height: Int, memory: JsAny, address: Int,
+): Unit = js(
+    """{
+    const pixels = new Uint8Array(memory.buffer, address, width * height * 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+}""",
+)
+
+private fun setBlending(gl: JsAny, on: Boolean): Unit = js(
+    """{
+    if (!on) return gl.disable(gl.BLEND);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+}""",
+)
+
 private fun allocateBuffer(gl: JsAny, bytes: Int): Unit = js("gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW)")
 private fun drawInstances(gl: JsAny, count: Int): Unit = js("gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)")
 

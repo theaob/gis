@@ -2,8 +2,10 @@
 
 package aob.gis.prototype
 
+import aob.gis.map.CanvasLabelFont
 import aob.gis.map.MapRenderer
 import aob.gis.map.WebGlDevice
+import aob.gis.symbols.loadSymbolSource
 import kotlin.math.roundToInt
 
 /*
@@ -17,12 +19,17 @@ private var benchmark: Benchmark? = null
 private var lastReport = ""
 private var lastFrame = Double.NaN
 
+private var lastDraw = 0
+
 private fun now(): Double = js("performance.now()")
+private fun devicePixelRatio(): Double = js("window.devicePixelRatio || 1")
 
 /** @param gl a `WebGL2RenderingContext`. */
 @JsExport
 fun start(gl: JsAny, landGeoJson: String, itemCount: Int, width: Int, height: Int) {
-    demo = Demo(landGeoJson.encodeToByteArray(), itemCount, width, height)
+    val ratio = devicePixelRatio().toFloat()
+    demo = Demo(landGeoJson.encodeToByteArray(), itemCount, width, height, CanvasLabelFont(sizePixels = 12 * ratio), ratio)
+    demo.labels?.visible = false
     renderer = MapRenderer(WebGlDevice(gl), demo.scene, Demo.BACKGROUND)
 }
 
@@ -36,7 +43,8 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.scene.view.resize(width, height)
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     demo.feed.advance(started)
-    renderer.draw(started.toInt(), demo.itemSize(pixelRatio.toFloat()))
+    lastDraw = started.toInt()
+    renderer.draw(lastDraw, demo.itemSize(pixelRatio.toFloat()), demo.iconScale())
     val work = now() - started
     if (running != null) running.frameFinished(work) else demo.stats.work.add(work)
     running?.report?.let {
@@ -47,6 +55,63 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
 
 @JsExport
 fun changeProjection(index: Int): Unit = demo.changeProjection(index)
+
+/** Loads the symbols and draws the items with them. [onDone] gets an empty text, or what went wrong. */
+@JsExport
+fun showSymbols(onDone: (String) -> Unit): Unit = loadSymbolSource(
+    onReady = {
+        demo.showSymbols(it)
+        onDone("")
+    },
+    onError = onDone,
+)
+
+@JsExport
+fun showArrows(): Unit = demo.showArrows()
+
+/** Labels are hidden at first. */
+@JsExport
+fun showLabels(visible: Boolean) {
+    demo.labels?.visible = visible
+}
+
+/** The item whose label is at a pixel, or -1. */
+@JsExport
+fun labelAt(x: Double, y: Double): Int = demo.labels?.itemAt(x.toFloat(), y.toFloat()) ?: -1
+
+/** The item whose label or symbol is at a pixel, or -1. */
+@JsExport
+fun itemAt(x: Double, y: Double): Int = demo.itemAt(x.toFloat(), y.toFloat(), lastDraw)
+
+@JsExport
+fun itemName(item: Int): String = demo.name(item)
+
+@JsExport
+fun moveLabel(item: Int, deltaX: Double, deltaY: Double) {
+    demo.labels?.move(item, deltaX.toFloat(), deltaY.toFloat())
+}
+
+@JsExport
+fun resetLabel(item: Int) {
+    demo.labels?.resetPosition(item)
+}
+
+@JsExport
+fun isLabelEnabled(item: Int): Boolean = demo.labels?.isEnabled(item) ?: false
+
+@JsExport
+fun setLabelEnabled(item: Int, enabled: Boolean) {
+    demo.labels?.setEnabled(item, enabled)
+}
+
+@JsExport
+fun labelField(item: Int, name: String): String = demo.labels?.get(item, name) ?: ""
+
+/** Changes a field of a label, or removes it if [value] is empty. */
+@JsExport
+fun setLabelField(item: Int, name: String, value: String) {
+    if (value.isEmpty()) demo.labels?.remove(item, name) else demo.labels?.set(item, name, value)
+}
 
 @JsExport
 fun projectionName(): String = demo.scene.view.projection.name

@@ -7,13 +7,26 @@ import org.lwjgl.system.MemoryUtil
 
 /** Draws with OpenGL 3.3 through LWJGL. Every call needs a current OpenGL context. */
 class OpenGlDevice : GraphicsDevice {
-    private class Pipeline(val program: Int, val attributes: List<Attribute>, val ints: Int, val floats: Int)
+    private class Pipeline(
+        val program: Int,
+        val attributes: List<Attribute>,
+        val blends: Boolean,
+        val ints: Int,
+        val floats: Int,
+    )
+    private class Texture(val texture: Int, val mipmaps: Boolean)
     private class Buffer(val buffer: Int, val vertexArray: Int)
 
     private val pipelines = ArrayList<Pipeline>()
     private val buffers = ArrayList<Buffer>()
+    private val textures = ArrayList<Texture>()
 
-    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>): Int {
+    override fun createPipeline(
+        vertexShader: String,
+        fragmentShader: String,
+        attributes: List<Attribute>,
+        blends: Boolean,
+    ): Int {
         val program = glCreateProgram()
         for ((type, source) in listOf(GL_VERTEX_SHADER to vertexShader, GL_FRAGMENT_SHADER to fragmentShader)) {
             val shader = glCreateShader(type)
@@ -25,7 +38,7 @@ class OpenGlDevice : GraphicsDevice {
         glLinkProgram(program)
         check(glGetProgrami(program, GL_LINK_STATUS) == GL_TRUE) { glGetProgramInfoLog(program) }
         val ints = glGetUniformLocation(program, "ints")
-        pipelines += Pipeline(program, attributes, ints, glGetUniformLocation(program, "floats"))
+        pipelines += Pipeline(program, attributes, blends, ints, glGetUniformLocation(program, "floats"))
         return pipelines.size - 1
     }
 
@@ -68,6 +81,37 @@ class OpenGlDevice : GraphicsDevice {
         }
     }
 
+    override fun createTexture(mipmaps: Boolean): Int {
+        val texture = glGenTextures()
+        glBindTexture(GL_TEXTURE_2D, texture)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, if (mipmaps) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
+        textures += Texture(texture, mipmaps)
+        return textures.size - 1
+    }
+
+    override fun resizeTexture(texture: Int, width: Int, height: Int) {
+        bindTexture(texture)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L)
+    }
+
+    override fun writeTexture(texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int) {
+        if (width <= 0 || height <= 0) return
+        bindTexture(texture)
+        val staging = MemoryUtil.memAllocInt(width * height)
+        try {
+            staging.put(pixels, from, width * height).flip()
+            glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, staging)
+        } finally {
+            MemoryUtil.memFree(staging)
+        }
+        if (textures[texture].mipmaps) glGenerateMipmap(GL_TEXTURE_2D)
+    }
+
+    override fun bindTexture(texture: Int) = glBindTexture(GL_TEXTURE_2D, textures[texture].texture)
+
     override fun beginFrame(width: Int, height: Int, rgb: Int) {
         glViewport(0, 0, width, height)
         glClearColor((rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f, 1f)
@@ -77,6 +121,8 @@ class OpenGlDevice : GraphicsDevice {
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
         val target = pipelines[pipeline]
         glUseProgram(target.program)
+        if (target.blends) glEnable(GL_BLEND) else glDisable(GL_BLEND)
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         glUniform4iv(target.ints, ints)
         glUniform4fv(target.floats, floats)
         glBindVertexArray(buffers[buffer].vertexArray)

@@ -3,6 +3,14 @@ package aob.gis.prototype
 import aob.gis.map.MeshBuilder
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
+import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.VertexMode
 import org.jetbrains.skiko.SkiaLayer
@@ -12,6 +20,8 @@ import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import javax.swing.JFrame
 import javax.swing.SwingUtilities
 import javax.swing.WindowConstants
@@ -24,12 +34,14 @@ import kotlin.system.exitProcess
  * itself is left out, so a Compose app would add its own cost to these numbers.
  */
 fun main(args: Array<String>) = SwingUtilities.invokeLater {
-    val demo = Demo(loadLand(), width = WINDOW_WIDTH, height = WINDOW_HEIGHT)
     val frame = JFrame("AoB GIS, Skia: $HELP")
     val layer = SkiaLayer()
-    layer.renderDelegate = SkiaPainter(demo, layer, frame, "--benchmark" in args)
+    val ratio = frame.graphicsConfiguration.defaultTransform.scaleX.toFloat()
+    val demo = createDemo(WINDOW_WIDTH, WINDOW_HEIGHT, ratio)
+    val clock = Clock()
+    layer.renderDelegate = SkiaPainter(demo, layer, frame, clock, "--benchmark" in args)
     layer.attachTo(frame.contentPane)
-    listenToInput(layer, demo)
+    listenToInput(layer, demo, clock)
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
     frame.setSize(WINDOW_WIDTH, WINDOW_HEIGHT)
     frame.isVisible = true
@@ -40,10 +52,10 @@ private class SkiaPainter(
     private val demo: Demo,
     private val layer: SkiaLayer,
     private val window: JFrame,
+    private val clock: Clock,
     private val runBenchmark: Boolean,
 ) : SkikoRenderDelegate {
     private val mesh = MeshBuilder(demo.scene)
-    private val clock = Clock()
     private val itemPaint = Paint()
     private val linePaint = Paint().apply { isAntiAlias = true }
     private var benchmark: Benchmark? = null
@@ -71,8 +83,10 @@ private class SkiaPainter(
             linePaint.strokeWidth = lines.widthPixels
             canvas.drawLines(mesh.buildLines(lines), linePaint)
         }
-        mesh.buildItems(started.toInt(), demo.itemSize(density))
-        canvas.drawVertices(VertexMode.TRIANGLES, mesh.positions, mesh.colors, null, null, BlendMode.DST, itemPaint)
+        val now = started.toInt()
+        mesh.buildItems(now, demo.itemSize(density), demo.iconScale())
+        drawMesh(canvas)
+        if (mesh.buildLabels(now, demo.itemSize(density), demo.iconScale()) > 0) drawMesh(canvas)
 
         val work = clock.millis() - started
         if (running != null) {
@@ -88,6 +102,22 @@ private class SkiaPainter(
         layer.needRender()
     }
 
+    /** Multiplies the colours of the corners with the icons. */
+    private fun drawMesh(canvas: Canvas) {
+        if (mesh.takeIconChange() || itemPaint.shader == null) {
+            val pixels = mesh.iconPixels
+            val bytes = ByteBuffer.allocate(pixels.size * Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+            bytes.asIntBuffer().put(pixels)
+            val info = ImageInfo(mesh.iconWidth, pixels.size / mesh.iconWidth, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
+            itemPaint.shader = Image.makeRaster(info, bytes.array(), info.minRowBytes).makeShader(
+                FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR), null,
+            )
+        }
+        canvas.drawVertices(
+            VertexMode.TRIANGLES, mesh.positions, mesh.colors, mesh.iconPlaces, null, BlendMode.MODULATE, itemPaint,
+        )
+    }
+
     private fun showFrameRate(now: Double) {
         if (now - lastTitle < 1000 || demo.stats.intervals.size == 0) return
         lastTitle = now
@@ -101,8 +131,9 @@ private class SkiaPainter(
     }
 }
 
-private fun listenToInput(layer: SkiaLayer, demo: Demo) {
+private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
     val view = demo.scene.view
+    val pointer = PointerInput(demo)
     val mouse = object : MouseAdapter() {
         private var lastX = 0
         private var lastY = 0
@@ -110,12 +141,21 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo) {
         override fun mousePressed(event: MouseEvent) {
             lastX = event.x
             lastY = event.y
+            val scale = layer.contentScale.toDouble()
+            if (SwingUtilities.isLeftMouseButton(event)) {
+                pointer.press(event.x * scale, event.y * scale)
+            } else {
+                pointer.rightClick(event.x * scale, event.y * scale, clock.millis().toInt())
+            }
         }
+
+        override fun mouseReleased(event: MouseEvent) = pointer.release()
 
         override fun mouseDragged(event: MouseEvent) {
             val scale = layer.contentScale.toDouble()
-            view.pan((event.x - lastX) * scale, (event.y - lastY) * scale)
-            mousePressed(event)
+            pointer.move((event.x - lastX) * scale, (event.y - lastY) * scale)
+            lastX = event.x
+            lastY = event.y
         }
 
         override fun mouseWheelMoved(event: MouseWheelEvent) {
@@ -129,6 +169,8 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo) {
     layer.addKeyListener(object : KeyAdapter() {
         override fun keyPressed(event: KeyEvent) {
             if (event.keyCode == KeyEvent.VK_0) view.showAll()
+            if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
+            if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
             val projection = event.keyCode - KeyEvent.VK_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)
         }

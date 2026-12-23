@@ -38,6 +38,12 @@ public class MovingItems(public val capacity: Int) {
     public fun longitude(item: Int): Double = positions[2 * item]
     public fun latitude(item: Int): Double = positions[2 * item + 1]
 
+    /** Direction of travel in degrees, clockwise from true north. */
+    public fun course(item: Int): Float = courses[item]
+
+    /** Speed in metres per second. */
+    public fun speed(item: Int): Float = speeds[item]
+
     /**
      * Puts an item at a new position.
      *
@@ -62,7 +68,19 @@ public class MovingItems(public val capacity: Int) {
         markChanged(item)
     }
 
-    /** Hides an item until its next [setColor]. */
+    /**
+     * Draws the item as an icon of the scene's [IconAtlas], upright and in the icon's own colours,
+     * and makes the item visible. Icon 0 is an arrow in the direction of travel, as at first.
+     */
+    public fun setIcon(item: Int, icon: Int) {
+        if (colors[item] == 0) setColor(item, 0xFFFFFF)
+        records[item * RECORD_SIZE + ICON] = icon
+        markChanged(item)
+    }
+
+    public fun icon(item: Int): Int = records[item * RECORD_SIZE + ICON]
+
+    /** Hides an item until its next [setColor] or [setIcon]. */
     public fun hide(item: Int) {
         colors[item] = 0
         records[item * RECORD_SIZE + COLOR] = 0
@@ -155,7 +173,10 @@ public class MovingItems(public val capacity: Int) {
 
         /** Red, green, blue and alpha bytes, red first in memory. Alpha 0 hides the item. */
         const val COLOR = 5
-        const val RECORD_SIZE = 6
+
+        /** Number of the icon, or 0 for an arrow. */
+        const val ICON = 6
+        const val RECORD_SIZE = 7
 
         /** An item without news stops after this time, so that lost items don't drift for ever. */
         const val MAX_PREDICTION_SECONDS = 10f

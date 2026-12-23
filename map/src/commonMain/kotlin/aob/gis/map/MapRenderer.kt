@@ -12,11 +12,22 @@ public class MapRenderer(
     private val itemPipeline = device.createPipeline(
         ITEM_VERTEX,
         ITEM_FRAGMENT,
-        listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR),
+        listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR, Attribute.INT1),
+        blends = true,
+    )
+    private val quadPipeline = device.createPipeline(
+        QUAD_VERTEX,
+        ITEM_FRAGMENT,
+        listOf(Attribute.FLOAT2, Attribute.FLOAT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR),
+        blends = true,
     )
     private val lineBuffers = IntArray(scene.lines.size) { device.createBuffer(linePipeline) }
     private val lineVersions = IntArray(scene.lines.size)
     private val itemBuffer = device.createBuffer(itemPipeline)
+    private val quadBuffer = device.createBuffer(quadPipeline)
+    private var quadBufferSize = 0
+    private val iconTexture = device.createTexture(mipmaps = true)
+    private var iconTextureHeight = 0
 
     private val ints = IntArray(4)
     private val floats = FloatArray(UNIFORM_FLOATS)
@@ -31,9 +42,12 @@ public class MapRenderer(
      * Draws one frame.
      *
      * @param nowMillis the current time, on the clock used for [MovingItems.update].
-     * @param itemSizePixels length of an item on screen.
+     * @param itemSizePixels length of an arrow on screen, for items without an icon.
+     * @param iconScale size of the icons, where 1 is the size of their pictures.
      */
-    public fun draw(nowMillis: Int, itemSizePixels: Float) {
+    public fun draw(nowMillis: Int, itemSizePixels: Float, iconScale: Float = 1f) {
+        // Labels may add letters to the icons, so they come before the upload.
+        scene.labels?.build(scene, nowMillis, itemSizePixels, iconScale)
         uploadChanges()
 
         val view = scene.view
@@ -62,7 +76,11 @@ public class MapRenderer(
         }
         floats[3] = itemSizePixels
         floats[6] = MovingItems.MAX_PREDICTION_SECONDS
+        floats[7] = iconScale
+        device.bindTexture(iconTexture)
         device.draw(itemPipeline, itemBuffer, scene.items.capacity, ints, floats)
+        val quads = scene.labels?.quadCount ?: 0
+        if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
     }
 
     private fun uploadChanges() {
@@ -83,6 +101,32 @@ public class MapRenderer(
             )
             items.clearChanges()
         }
+        uploadIcons()
+        val labels = scene.labels
+        if (labels != null && labels.quadCount > 0) {
+            if (quadBufferSize < labels.quads.size) {
+                quadBufferSize = labels.quads.size
+                device.resizeBuffer(quadBuffer, quadBufferSize)
+            }
+            device.writeBuffer(quadBuffer, labels.quads, 0, labels.quadCount * ItemLabels.QUAD_SIZE)
+        }
+    }
+
+    private fun uploadIcons() {
+        val icons = scene.icons
+        if (iconTextureHeight != icons.height) {
+            // The atlas grew, or this renderer is new.
+            iconTextureHeight = icons.height
+            device.resizeTexture(iconTexture, IconAtlas.WIDTH, icons.height)
+            device.writeTexture(iconTexture, 0, 0, IconAtlas.WIDTH, icons.height, icons.pixels)
+        } else if (icons.changedFrom < icons.changedTo) {
+            val from = icons.changedFrom
+            device.writeTexture(iconTexture, 0, 0, IconAtlas.WIDTH, IconAtlas.DIRECTORY_ROWS, icons.pixels)
+            device.writeTexture(
+                iconTexture, 0, from, IconAtlas.WIDTH, icons.changedTo - from, icons.pixels, from * IconAtlas.WIDTH,
+            )
+        }
+        icons.clearChanges()
     }
 
     private companion object {
@@ -90,7 +134,7 @@ public class MapRenderer(
          * Uniform layout, shared by both shaders:
          * `ints` = centre of the screen in grid units, time in milliseconds, unused.
          * `floats[0]` = fraction of the centre, pixels per grid unit, size in pixels.
-         * `floats[1]` = pixels to screen coordinates, longest prediction in seconds, unused.
+         * `floats[1]` = pixels to screen coordinates, longest prediction in seconds, icon scale.
          * `floats[2]` = colour.
          */
         const val UNIFORM_FLOATS = 12
@@ -121,13 +165,27 @@ out vec4 color;
 void main() { color = floats[2]; }
 """
 
+        /** Reads the directory at the top of [IconAtlas.pixels]. */
+        const val ICONS = """
+uniform sampler2D image;
+ivec2 iconPart(int icon, int part) {
+    ivec2 place = ivec2(icon % ${IconAtlas.ICONS_PER_ROW} * 3 + part, icon / ${IconAtlas.ICONS_PER_ROW});
+    ivec4 bytes = ivec4(texelFetch(image, place, 0) * 255.0 + 0.5);
+    return ivec2(bytes.r | bytes.g << 8, bytes.b | bytes.a << 8);
+}
+vec2 iconPlace(vec2 pixel) { return pixel / vec2(textureSize(image, 0)); }
+"""
+
         const val ITEM_VERTEX = """
 layout(location = 0) in ivec2 position;
 layout(location = 1) in vec2 velocity;
 layout(location = 2) in int time;
 layout(location = 3) in vec4 itemColor;
+layout(location = 4) in int icon;
 $UNIFORMS
+$ICONS
 flat out vec4 vertexColor;
+out vec2 place;
 // An arrowhead that points up: left, tip, notch, right.
 const vec2 SHAPE[4] = vec2[4](vec2(-0.4, -0.5), vec2(0.0, 0.5), vec2(0.0, -0.25), vec2(0.4, -0.5));
 void main() {
@@ -138,6 +196,18 @@ void main() {
     }
     float seconds = clamp(float(ints.z - time) * 0.001, 0.0, floats[1].z);
     vec2 pixels = (vec2(position - ints.xy) - floats[0].xy + velocity * seconds) * floats[0].z;
+    ivec2 size = icon == 0 ? ivec2(0) : iconPart(icon, 1);
+    if (size.x > 0) {
+        vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * vec2(size);
+        vec2 center = vec2(iconPart(icon, 2) - ${IconAtlas.CENTER_OFFSET}) / ${IconAtlas.CENTER_STEPS.toInt()}.0;
+        pixels += (corner - center) * vec2(1.0, -1.0) * floats[1].w;
+        vertexColor = vec4(1.0);
+        place = iconPlace(vec2(iconPart(icon, 0)) + corner);
+        gl_Position = vec4(pixels * floats[1].xy, 0.0, 1.0);
+        return;
+    }
+    // Icon 0 is white all over.
+    place = iconPlace(vec2(iconPart(0, 0)) + 4.0);
     float speed = length(velocity);
     vec2 up = speed > 0.0 ? velocity / speed : vec2(0.0, 1.0);
     vec2 corner = SHAPE[gl_VertexID] * floats[0].w;
@@ -146,10 +216,32 @@ void main() {
 }
 """
 
+        /** Rectangles of [ItemLabels], in pixels. */
+        const val QUAD_VERTEX = """
+layout(location = 0) in vec2 origin;
+layout(location = 1) in vec2 along;
+layout(location = 2) in vec2 up;
+layout(location = 3) in int icon;
+layout(location = 4) in vec4 quadColor;
+$UNIFORMS
+$ICONS
+flat out vec4 vertexColor;
+out vec2 place;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vertexColor = quadColor;
+    vec2 inside = icon == 0 ? vec2(4.0) : vec2(corner.x, 1.0 - corner.y) * vec2(iconPart(icon, 1));
+    place = iconPlace(vec2(iconPart(icon, 0)) + inside);
+    gl_Position = vec4((origin + along * corner.x + up * corner.y) * floats[1].xy, 0.0, 1.0);
+}
+"""
+
         const val ITEM_FRAGMENT = """
 flat in vec4 vertexColor;
+in vec2 place;
+uniform sampler2D image;
 out vec4 color;
-void main() { color = vertexColor; }
+void main() { color = texture(image, place) * vertexColor; }
 """
     }
 }

@@ -82,7 +82,8 @@ class Benchmark(private val demo: Demo, private val surface: String) {
                 val view = demo.scene.view
                 report = (
                     listOf(
-                        "$surface, ${demo.scene.items.capacity} moving items, ${demo.staticPoints} static points, " +
+                        "$surface, ${demo.scene.items.capacity} moving items" +
+                            "${if (demo.showsSymbols) " as symbols" else ""}, ${demo.staticPoints} static points, " +
                             "${view.width} x ${view.height} pixels",
                     ) + lines
                     ).joinToString("\n")

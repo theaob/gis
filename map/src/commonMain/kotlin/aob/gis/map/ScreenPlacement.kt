@@ -1,0 +1,43 @@
+package aob.gis.map
+
+import kotlin.math.floor
+
+/**
+ * Works out on the processor where items are on the screen, exactly as the item shader does.
+ * It is valid until the view, the projection or the time changes.
+ */
+internal class ScreenPlacement(private val scene: MapScene, private val nowMillis: Int) {
+    private val records = scene.items.records
+    private val unitsX = scene.grid.toUnitsX(scene.view.centerX)
+    private val unitsY = scene.grid.toUnitsY(scene.view.centerY)
+    val centerX: Int = floor(unitsX).toLong().toInt()
+    val centerY: Int = floor(unitsY).toLong().toInt()
+    val fractionX: Float = (unitsX - floor(unitsX)).toFloat()
+    val fractionY: Float = (unitsY - floor(unitsY)).toFloat()
+
+    /** Pixels per grid unit. */
+    val scale: Float = (1.0 / (scene.view.metresPerPixel * scene.grid.unitsPerMetre)).toFloat()
+    private val halfWidth = scene.view.width / 2f
+    private val halfHeight = scene.view.height / 2f
+
+    /** Position in pixels from the top left, after [locate]. */
+    var x = 0f
+        private set
+    var y = 0f
+        private set
+
+    /** Finds a drawn item. Returns false if it is hidden, or off the screen by more than [margin] pixels. */
+    fun locate(item: Int, margin: Float): Boolean {
+        val record = item * MovingItems.RECORD_SIZE
+        if (records[record + MovingItems.COLOR] == 0) return false
+        val seconds = ((nowMillis - records[record + MovingItems.TIME]) * 0.001f)
+            .coerceIn(0f, MovingItems.MAX_PREDICTION_SECONDS)
+        val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
+        val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])
+        val fromCenterX = ((records[record + MovingItems.X] - centerX).toFloat() - fractionX + velocityX * seconds) * scale
+        val fromCenterY = ((records[record + MovingItems.Y] - centerY).toFloat() - fractionY + velocityY * seconds) * scale
+        x = halfWidth + fromCenterX
+        y = halfHeight - fromCenterY
+        return x >= -margin && x <= 2 * halfWidth + margin && y >= -margin && y <= 2 * halfHeight + margin
+    }
+}
