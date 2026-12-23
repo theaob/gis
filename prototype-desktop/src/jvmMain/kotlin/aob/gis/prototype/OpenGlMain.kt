@@ -43,6 +43,7 @@ fun main(args: Array<String>) {
         val (pixelWidth, pixelHeight) = framebufferSize(window)
         demo.scene.view.resize(pixelWidth, pixelHeight)
         demo.background.update()
+        demo.terrain.update()
         if (benchmark != null) benchmark.frameStarted(started, interval) else demo.stats.intervals.add(interval)
         demo.feed.advance(started)
         renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)), demo.iconScale())
@@ -80,6 +81,7 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
     glfwSetCursorPosCallback(window) { _, x, y ->
         val scale = pixelsPerUnit(window)
         pointer.move((x - lastX) * scale, (y - lastY) * scale)
+        pointer.hover(x * scale, y * scale)
         lastX = x
         lastY = y
     }
@@ -92,6 +94,7 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
         if (action == GLFW_PRESS) {
             if (key == GLFW_KEY_0) view.showAll()
             if (key == GLFW_KEY_B) demo.nextBackground(pixelRatio(window))
+            if (key == GLFW_KEY_T) demo.nextTerrain()
             if (key == GLFW_KEY_S) demo.switchSymbols()
             if (key == GLFW_KEY_L) demo.switchLabels()
             if (key == GLFW_KEY_G) demo.groupItems(demo.scene.clustering == null, pixelRatio(window))

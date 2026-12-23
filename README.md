@@ -37,6 +37,11 @@ card, and keep the window visible.
 **Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
 file from your computer. On the desktop, B changes the background, and `-Pfile=map.mbtiles` opens a file.
 
+**Terrain** shows heights from DTED files as a coloured map, a gray height map or hill shading, with
+the height under the pointer. It starts with a part of the Alps. **Open map file** also takes DTED
+files, several at once. On the desktop, T changes the terrain, and `-Pfile=folder` opens all DTED files
+in a folder.
+
 ## Web page
 
 `site/index.html` is the project page, <https://theaob.github.io/gis/>. Each push to `main` publishes
@@ -56,13 +61,13 @@ python3 -m http.server -d build/site
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, moving items, icons, labels, clustering, line and raster layers, highlights, renderer for OpenGL and WebGL | 141 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF. Optional | 138 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 187 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 40 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 195 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 208 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 ## How it works
@@ -97,6 +102,28 @@ val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
   EPSG:4326, 3857, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
 - Your own source is a class with one function, `TileSource.load`.
 - Show `attribution` on the map. In a browser, a server must allow other websites to use it (CORS).
+
+## Terrain
+
+```kotlin
+val files = File("dted").walk().filter { it.extension == "dt1" }.map { DtedFile.open(FileSource(it)) }
+val terrain = DtedSource(files.toList())                     // opening files suspends
+val layer = RasterLayer(terrain)
+scene.addRaster(layer)
+
+terrain.heightAt(7.5, 46.5)                                  // metres above sea level, or null
+terrain.style = HeightStyle.SHADING                          // or RELIEF, gray(0.0, 4000.0), or your own
+layer.reload()
+```
+
+- Reads DTED levels 0, 1 and 2, piece by piece. Files of different levels can be mixed. The finest one
+  that knows a height is used, and gaps stay clear or show the next coarser file.
+- `heightAt` gives the heights in the file, and mixes the four nearest ones in between.
+- A `HeightStyle` sets the colours for heights, and the strength and direction of the light.
+  `HeightStyle.SHADING` has no colours, so it can lie over a satellite picture.
+- From far away, heights are averages. Of level 2 files, only some columns are read then, so that
+  many files can be shown at once.
+- Checksums in the files are not verified.
 
 ## Military symbols
 
@@ -239,3 +266,6 @@ Frame rates on real graphics cards are not measured yet.
 
 Coastlines: [Natural Earth](https://www.naturalearthdata.com/), public domain, through
 [world-atlas](https://github.com/topojson/world-atlas).
+
+Terrain of the demo: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence
+and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.

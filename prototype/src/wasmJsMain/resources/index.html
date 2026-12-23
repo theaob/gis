@@ -37,6 +37,15 @@
     position: absolute; right: 0; bottom: 0; margin: 0; padding: 2px 8px;
     background: #0b1a24cc; font-size: 13px;
   }
+  #terrainPanel {
+    position: absolute; right: 16px; bottom: 52px; width: min(260px, calc(100% - 32px));
+    padding: 10px 14px; background: #12283ff2; border: 1px solid #37596b; font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  #terrainPanel[hidden], #terrainScale[hidden] { display: none; }
+  #terrainPanel p { margin: 0; }
+  #terrainBar { height: 12px; margin: 8px 0 4px; }
+  #terrainEnds { display: flex; justify-content: space-between; font-size: 13px; color: #b4cbd6; }
   #left {
     position: absolute; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px));
     display: grid; justify-items: start; gap: 12px; pointer-events: none;
@@ -88,8 +97,9 @@
   <h1>AoB GIS prototype</h1>
   <div id="projections" role="group" aria-label="Map projection"></div>
   <label>Background <select id="background" disabled></select></label>
-  <button id="open" disabled>Open map file</button>
-  <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff" hidden>
+  <label>Terrain <select id="terrain" disabled></select></label>
+  <button id="open" title="MBTiles, GeoTIFF or DTED. Several DTED files can be opened together." disabled>Open map file</button>
+  <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
   <button id="symbols" aria-pressed="false" disabled>Symbols</button>
   <label>Labels
     <select id="labels" disabled>
@@ -124,6 +134,13 @@
     </section>
   </div>
   <p id="credit" hidden></p>
+  <section id="terrainPanel" aria-label="Terrain" hidden>
+    <p id="terrainHeight"></p>
+    <div id="terrainScale">
+      <div id="terrainBar"></div>
+      <div id="terrainEnds"><span id="terrainLow"></span><span id="terrainHigh"></span></div>
+    </div>
+  </section>
   <section id="item" aria-label="Selected item" hidden>
     <h2 id="itemName"></h2>
     <label><input type="checkbox" id="itemLabel"> Show its label</label>
@@ -189,7 +206,9 @@
       map.changeProjection(index);
       mark(index);
     }
+    let shownProjection = 0;
     function mark(index) {
+      shownProjection = index;
       buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
     }
     mark(0);
@@ -200,11 +219,67 @@
     background.onchange = () => map.chooseBackground(Number(background.value), ratio);
     element("open").onclick = () => file.click();
     file.onchange = () => {
-      if (file.files[0]) map.openFile(file.files[0].name, file.files[0]);
+      const chosen = [...file.files], heights = chosen.filter(({ name }) => /\.dt[0-9]$/i.test(name));
+      if (heights.length) openTerrain(heights.map(file => [file.name, file]), false);
+      const other = chosen.find(file => !heights.includes(file));
+      if (other) map.openFile(other.name, other);
       // Allows the same file to be chosen again.
       file.value = "";
     };
     background.disabled = element("open").disabled = false;
+
+    const terrain = element("terrain");
+    terrain.append(...map.terrainNames().split("\n").map((name, index) => new Option(name, index)));
+    terrain.disabled = false;
+    // Loading the terrain that comes with the demo waits until someone wants to see it.
+    let terrainState = "none", sampleProblem = "";
+    function openTerrain(files, isSample) {
+      terrainState = "opened";
+      sampleProblem = "";
+      if (terrain.value === "0") {
+        terrain.value = 1;
+        map.chooseTerrain(1);
+      }
+      files.forEach(([name, file]) => map.addTerrainFile(name, file));
+      map.openTerrain(isSample);
+    }
+    terrain.onchange = async () => {
+      map.chooseTerrain(Number(terrain.value));
+      if (terrainState !== "none" || terrain.value === "0") return;
+      terrainState = "loading";
+      sampleProblem = "";
+      try {
+        const files = await Promise.all(map.terrainSample().split("\n").map(async name => {
+          const response = await fetch(`terrain/${name}`);
+          if (!response.ok) throw new Error(`error ${response.status}`);
+          return [name, await response.blob()];
+        }));
+        // Someone may have opened their own files in the meantime.
+        if (terrainState === "loading") openTerrain(files, true);
+      } catch (error) {
+        if (terrainState !== "loading") return;
+        terrainState = "none";
+        sampleProblem = `The terrain could not be loaded: ${error.message}`;
+      }
+    };
+    let shownLegend = null;
+    function showTerrain() {
+      const legend = map.terrainLegend(), isShown = map.terrainIndex() > 0;
+      element("terrainPanel").hidden = !isShown;
+      if (!isShown) return;
+      element("terrainHeight").textContent = map.terrainHeight() ? `Height ${map.terrainHeight()}` :
+        terrainState === "loading" ? "Loading the terrain" : "Point at the terrain to see its height";
+      if (legend === shownLegend) return;
+      shownLegend = legend;
+      element("terrainScale").hidden = !legend;
+      if (!legend) return;
+      const stops = legend.split("\n").map(line => line.split(" "));
+      const low = Number(stops[0][0]), high = Number(stops.at(-1)[0]);
+      element("terrainBar").style.background = `linear-gradient(to right, ${
+        stops.map(([height, color]) => `${color} ${(height - low) / (high - low) * 100}%`).join(", ")})`;
+      element("terrainLow").textContent = `${low} m`;
+      element("terrainHigh").textContent = `${high} m`;
+    }
 
     let shownName = backgrounds[0];
     function showBackground() {
@@ -220,9 +295,11 @@
           background.add(option);
         }
         background.value = index;
-        mark(map.projectionIndex());
       }
-      const credit = map.backgroundCredit(), problem = map.backgroundProblem();
+      // Opening a file can change the projection, if the current one can't show its place.
+      if (shownProjection !== map.projectionIndex()) mark(map.projectionIndex());
+      const credit = [map.backgroundCredit(), map.terrainCredit()].filter(text => text).join(" · ");
+      const problem = [map.backgroundProblem(), map.terrainProblem(), sampleProblem].filter(text => text).join("\n");
       // Map files can contain markup in their credit, so only its text is shown.
       element("credit").textContent = new DOMParser().parseFromString(credit, "text/html").body.textContent;
       element("credit").hidden = !credit;
@@ -367,6 +444,7 @@
       press = null;
     };
     canvas.onpointermove = event => {
+      map.pointAt(event.offsetX * ratio, event.offsetY * ratio);
       const last = pointers.get(event.pointerId);
       if (running) return;
       if (!last) {
@@ -412,7 +490,7 @@
       run.disabled = symbols.disabled = group.disabled = labels.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
       buttons.forEach(button => button.disabled = true);
-      background.disabled = element("open").disabled = true;
+      background.disabled = terrain.disabled = element("open").disabled = true;
       element("report").hidden = true;
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
       const card = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
@@ -424,7 +502,7 @@
       run.disabled = symbols.disabled = group.disabled = labels.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
       buttons.forEach(button => button.disabled = false);
-      background.disabled = element("open").disabled = false;
+      background.disabled = terrain.disabled = element("open").disabled = false;
       mark(0);
       element("reportText").textContent = report;
       element("report").hidden = false;
@@ -442,6 +520,7 @@
       if (grouped && ratio !== groupedRatio) setGrouped(true);
       map.frame(time, canvas.width, canvas.height, ratio);
       showBackground();
+      showTerrain();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();
