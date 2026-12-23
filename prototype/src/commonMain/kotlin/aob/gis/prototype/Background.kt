@@ -68,7 +68,8 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
 
     private fun show(name: String, source: TileSource?) {
         layer?.let(scene::removeRaster)
-        layer = source?.let(::RasterLayer)?.also(scene::addRaster)
+        // Under the terrain, if that is on the map too.
+        layer = source?.let(::RasterLayer)?.also { scene.addRaster(it, 0) }
         this.name = name
     }
 
