@@ -79,6 +79,7 @@ class Demo(
         }
 
     val background = Background(scene) { if (projection != 0) changeProjection(0) }
+    val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
 
     init {
         labelMode = LabelMode.WHERE_THEY_FIT

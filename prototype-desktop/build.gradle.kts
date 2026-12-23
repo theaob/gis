@@ -36,7 +36,7 @@ fun registerRun(name: String, about: String, main: String) = tasks.register<Java
     mainClass = main
     // With -Pbenchmark the program prints a report and closes.
     if (providers.gradleProperty("benchmark").isPresent) args("--benchmark")
-    // With -Pfile=map.mbtiles it opens a map file.
+    // With -Pfile=map.mbtiles it opens a map file, and with -Pfile=folder the DTED files in there.
     providers.gradleProperty("file").orNull?.let { args(rootProject.file(it).path) }
     // GLFW only works on the first thread of a macOS process.
     if (main.contains("OpenGl") && OperatingSystem.current().isMacOsX) jvmArgs("-XstartOnFirstThread")
