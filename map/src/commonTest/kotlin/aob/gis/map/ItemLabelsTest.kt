@@ -112,6 +112,34 @@ class ItemLabelsTest {
     }
 
     @Test
+    fun aDoubleClickPutsALabelBack() {
+        for (item in 0 until 2) labels.set(item, "A", "1")
+        labels.move(0, 100f, 100f)
+        build()
+        fun click(x: Float, y: Float, now: Int): Boolean {
+            labels.startDrag(x, y)
+            return labels.endDrag(now)
+        }
+        assertFalse(click(640f, 460f, 1000))
+        assertFalse(click(640f, 460f, 2000), "too slow")
+        assertFalse(click(840f, 360f, 2100), "another label")
+        assertFalse(click(640f, 460f, 2200))
+        // A drag between two clicks starts again.
+        labels.startDrag(640f, 460f)
+        labels.dragTo(640f, 470f)
+        assertFalse(labels.endDrag(2300))
+        build()
+        assertFalse(click(640f, 470f, 2400))
+        assertTrue(labels.isMoved(0))
+        assertTrue(click(640f, 470f, 2700))
+        assertFalse(labels.isMoved(0))
+        build()
+        assertEquals(0, labels.itemAt(531f, 351f))
+        assertFalse(click(540f, 360f, 2800), "a third click is a first one")
+        assertFalse(click(540f, 360f, 2900), "it is already in its place")
+    }
+
+    @Test
     fun theLabelThatWasDraggedLastIsOnTop() {
         for (item in 0 until 2) labels.set(item, "A", "1")
         for (all in listOf(false, true)) for (item in listOf(0, 1, 0)) {

@@ -194,10 +194,18 @@ fun dragLabel(x: Double, y: Double) {
     demo.labels?.dragTo(x.toFloat(), y.toFloat())
 }
 
+/** Lets go of a label. Returns true if this was a double click, which puts the label back. */
 @JsExport
-fun endLabelDrag() {
+fun endLabelDrag(time: Double): Boolean = demo.labels?.endDrag(time.toInt()) ?: false
+
+/** Lets go of a label when something else begins, such as a pinch. */
+@JsExport
+fun cancelLabelDrag() {
     demo.labels?.endDrag()
 }
+
+@JsExport
+fun isLabelMoved(item: Int): Boolean = demo.labels?.isMoved(item) ?: false
 
 @JsExport
 fun resetLabel(item: Int) {

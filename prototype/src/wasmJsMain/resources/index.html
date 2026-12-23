@@ -121,7 +121,7 @@
 <main>
   <canvas id="map" aria-label="Map with moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
   <div id="left">
-    <p id="hint" hidden>Drag a label to move it away from its symbol</p>
+    <p id="hint" hidden>Drag a label to move it. Double click puts it back.</p>
     <p id="problem" role="alert" hidden></p>
     <section id="debug" aria-label="Debug" hidden>
       <h2>Debug</h2>
@@ -434,6 +434,8 @@
     let press = null;
     // The item whose label is being dragged, or -1.
     let dragged = -1, hasDragged = false;
+    // The timer of a click that may still become a double click.
+    let waiting = 0;
     canvas.onpointerdown = event => {
       canvas.setPointerCapture(event.pointerId);
       press = pointers.size ? null : [event.offsetX, event.offsetY];
@@ -451,7 +453,7 @@
       dragged = map.startLabelDrag(event.offsetX * ratio, event.offsetY * ratio, radius * ratio);
     };
     function endDrag() {
-      map.endLabelDrag();
+      map.cancelLabelDrag();
       dragged = -1;
     }
     canvas.onpointercancel = event => {
@@ -473,8 +475,16 @@
         // Labels lie above groups, and groups above items.
         if (dragged >= 0 || !map.openGroup(x, y)) {
           const item = dragged >= 0 ? dragged : map.itemAt(x, y);
-          select(item);
-          if (item >= 0) list.pick(item, event);
+          const choose = () => {
+            select(item);
+            if (item >= 0) list.pick(item, event);
+          };
+          clearTimeout(waiting);
+          // A second click puts a moved label back. The panel could cover the label, so it waits.
+          const waits = dragged >= 0 && map.isLabelMoved(dragged);
+          const isBack = map.endLabelDrag(event.timeStamp);
+          if (waits && !isBack) waiting = setTimeout(choose, 400);
+          else if (!isBack) choose();
         }
       }
       press = null;

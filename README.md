@@ -198,7 +198,7 @@ labels.setEnabled(item, false)             // switches one label off
 
 labels.startDrag(x, y)                     // pointer down: takes hold of the label there, if any
 labels.dragTo(x, y)                        // pointer moves: the label stays under it
-labels.endDrag()                           // pointer up
+labels.endDrag(nowMillis)                  // pointer up: a double click puts the label back
 
 labels.formatter = LabelFormatter { item, fields, label ->      // any layout, with live values
     label.line("Track $item")
@@ -208,7 +208,7 @@ labels.formatter = LabelFormatter { item, fields, label ->      // any layout, w
 ```
 
 - A user can drag a label as far away as they like. It stays joined to its symbol by the line and
-  follows it at the new distance. `resetPosition` puts it back, and `move` moves it from code.
+  follows it at the new distance. A double click or `resetPosition` puts it back, and `move` moves it from code.
 - For touch, give `startDrag` a radius of about 12 pixels times the pixel ratio.
 - A label that would cover another one is left out. Labels that a user has moved are always drawn.
 - `avoidOverlap = false` shows the labels of all items, one above the other where they are close

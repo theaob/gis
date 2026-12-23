@@ -8,6 +8,7 @@ import aob.gis.raster.MemorySource
 import aob.gis.symbols.JavaSymbolSource
 import java.awt.Font
 import java.io.File
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 internal const val WINDOW_WIDTH = 1280
@@ -76,6 +77,11 @@ internal class PointerInput(private val demo: Demo) {
     private var dragging = false
     private var x = 0.0
     private var y = 0.0
+    private var pressX = 0.0
+    private var pressY = 0.0
+
+    /** True while the press can still become a click: a hand is never quite still. */
+    private var isClick = false
 
     /** True while a drag belongs to the drawing. */
     private var draws = false
@@ -84,6 +90,9 @@ internal class PointerInput(private val demo: Demo) {
         dragging = true
         this.x = x
         this.y = y
+        pressX = x
+        pressY = y
+        isClick = true
         if (demo.drawing.isActive) {
             draws = demo.drawing.editor.pointerDown(x.toFloat(), y.toFloat())
             return
@@ -94,7 +103,8 @@ internal class PointerInput(private val demo: Demo) {
     fun release() {
         dragging = false
         draws = false
-        demo.labels?.endDrag()
+        // A double click puts a label back.
+        demo.labels?.endDrag((System.nanoTime() / 1_000_000).toInt())
         if (demo.drawing.isActive) demo.drawing.editor.pointerUp(x.toFloat(), y.toFloat())
     }
 
@@ -105,10 +115,16 @@ internal class PointerInput(private val demo: Demo) {
         if (!dragging || draws) return
         val labels = demo.labels
         if (labels != null && labels.draggedItem >= 0) {
+            if (isClick && hypot(x - pressX, y - pressY) < CLICK_PIXELS) return
+            isClick = false
             labels.dragTo(x.toFloat(), y.toFloat())
         } else {
             demo.scene.view.pan(deltaX, deltaY)
         }
+    }
+
+    private companion object {
+        const val CLICK_PIXELS = 5
     }
 
     /** The map shows the height under the pointer. */
