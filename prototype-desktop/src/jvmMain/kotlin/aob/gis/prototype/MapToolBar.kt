@@ -44,7 +44,7 @@ internal class MapToolBar(
 
     init {
         val main = line()
-        main.add(menu("projection", "Projection (1 to 4)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
+        main.add(menu("projection", "Projection (1 to 6)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
         main.add(menu("background", "Background (B)", { Background.NAMES }, { Background.NAMES.indexOf(demo.background.name) }) {
             demo.background.choose(it, pixelRatio())
         })

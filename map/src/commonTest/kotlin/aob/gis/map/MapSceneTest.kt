@@ -4,6 +4,8 @@ import aob.gis.geometry.Bounds
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
+import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
@@ -22,6 +24,8 @@ class MapSceneTest {
         TransverseMercator.utm(35, north = true),
         PolarStereographic.ARCTIC,
         PolarStereographic.ANTARCTIC,
+        LambertCylindrical(),
+        Equirectangular,
     )
 
     private fun scene(items: MovingItems, projection: Projection = WebMercator) =
@@ -112,6 +116,31 @@ class MapSceneTest {
         assertTrue(abs(view.metresPerPixel - 200.0) < 1e-3, "scale became ${view.metresPerPixel}")
         view.changeProjection(PolarStereographic.ANTARCTIC)
         assertTrue(abs(view.toGeographic(500.0, 400.0)[1] + 90.0) < 1e-9, "shows all of the Antarctic")
+    }
+
+    @Test
+    fun theScaleStaysWhereAProjectionStretchesTheMap() {
+        val view = MapView(WebMercator, 1000, 800)
+        for (latitude in listOf(5.0, 41.0, -75.0)) {
+            view.changeProjection(WebMercator)
+            view.lookAt(29.0, latitude, 200.0)
+            for (projection in listOf(LambertCylindrical(), Equirectangular, PolarStereographic.ups(latitude >= 0), WebMercator)) {
+                view.changeProjection(projection)
+                val center = view.toGeographic(500.0, 400.0)
+                assertTrue(abs(center[1] - latitude) < 1e-9, "${projection.name} moved to ${center[1]}")
+            }
+            assertEquals(200.0, view.metresPerPixel, 0.01)
+        }
+    }
+
+    @Test
+    fun aViewOfThePoleKeepsItsScale() {
+        val view = MapView(PolarStereographic.ARCTIC, 1000, 800)
+        view.lookAt(0.0, 90.0, 1000.0)
+        view.changeProjection(LambertCylindrical())
+        assertTrue(view.metresPerPixel in 500.0..2000.0, "scale became ${view.metresPerPixel}")
+        view.changeProjection(PolarStereographic.ARCTIC)
+        assertEquals(1000.0, view.metresPerPixel, 1.0)
     }
 
     @Test

@@ -5,14 +5,15 @@ import kotlin.math.PI
 import kotlin.math.abs
 
 /**
- * Longitude and latitude as plain x and y (plate carrée). Much map data is stored this way, and it
+ * The geographic projection: longitude and latitude as plain x and y, also called equirectangular or
+ * plate carrée. Its EPSG number is 4326. Much map data is stored this way, and it
  * covers both poles. One degree is the same number of metres in both directions, everywhere.
  */
 public object Equirectangular : Projection {
     /** Projected metres for each degree of longitude or latitude. */
     public const val METRES_PER_DEGREE: Double = Wgs84.A * DEGREES_TO_RADIANS
 
-    override val name: String get() = "Equirectangular"
+    override val name: String get() = "Geographic"
     override val bounds: Bounds =
         Bounds(-PI * Wgs84.A, -PI * Wgs84.A / 2, PI * Wgs84.A, PI * Wgs84.A / 2)
     override val wrapsAround: Boolean get() = true

@@ -2,10 +2,12 @@ package aob.gis.map
 
 import aob.gis.geometry.Bounds
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,6 +71,19 @@ class RasterLayerTest {
     }
 
     @Test
+    fun anEqualAreaMapIsCoveredExactlyOnce() {
+        for (grid in listOf(TileGrid.webMercator(), TileGrid.geographic(), TileGrid.world(LambertCylindrical(30.0)))) {
+            val layer = RasterLayer(TestSource(grid))
+            val scene = scene(layer, LambertCylindrical())
+            scene.view.lookAt(29.3, 40.7, 3111.0)
+            val shapes = scene.draw(layer)
+            for (x in 3 until 1000 step 37) for (y in 3 until 800 step 41) {
+                assertEquals(1, shapes.coverage(x + 0.37f, y + 0.41f), "${grid.projection.name}, pixel $x, $y")
+            }
+        }
+    }
+
+    @Test
     fun theWholeWorldIsCoveredAcrossItsSeam() {
         for (longitude in listOf(0.0, 100.0, 179.0, -179.9)) {
             val layer = RasterLayer(TestSource(TileGrid.webMercator()))
@@ -77,6 +92,31 @@ class RasterLayerTest {
             val shapes = scene.draw(layer)
             for (x in 1 until 700 step 23) for (y in 1 until 700 step 29) {
                 assertEquals(1, shapes.coverage(x + 0.37f, y + 0.41f), "from $longitude, pixel $x, $y")
+            }
+        }
+    }
+
+    @Test
+    fun tilesThatReachBeyondTheWorldShowOnlyTheirPartInIt() {
+        val degree = Equirectangular.METRES_PER_DEGREE
+        // As NASA's servers have it: tiles of 288, 144 and 72 degrees, from the top left of the world.
+        val grid = TileGrid(
+            Equirectangular, -180 * degree, 90 * degree, 288 * degree, 512, 0, 7, Equirectangular.bounds,
+        )
+        for (projection in listOf(LambertCylindrical(), Equirectangular, WebMercator)) for (width in listOf(300, 700, 1300, 2400)) {
+            val layer = RasterLayer(TestSource(grid))
+            val scene = scene(layer, projection, width, 800)
+            val shapes = scene.draw(layer)
+            for (x in 1 until width step 23) for (y in 1 until 800 step 29) {
+                val pixelX = x + 0.37f
+                val pixelY = y + 0.41f
+                val (longitude, latitude) = scene.view.toGeographic(pixelX.toDouble(), pixelY.toDouble())
+                // Beside a world that is narrower than the screen, both renderers cut off the other copies.
+                if (abs(longitude) > 180.0) continue
+                val isOnMap = abs(latitude) < 90.0
+                // Web Mercator ends before the poles, and the cells there only follow its edge closely.
+                if (projection === WebMercator && abs(latitude) > 84.0) continue
+                assertEquals(if (isOnMap) 1 else 0, shapes.coverage(pixelX, pixelY), "${projection.name}, width $width, pixel $x, $y")
             }
         }
     }

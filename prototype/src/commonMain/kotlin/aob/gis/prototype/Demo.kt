@@ -17,6 +17,8 @@ import aob.gis.map.LineLayer
 import aob.gis.map.MapScene
 import aob.gis.map.MapView
 import aob.gis.map.MovingItems
+import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
@@ -210,6 +212,8 @@ class Demo(
             },
             "Arctic" to { _: MapView -> PolarStereographic.ARCTIC },
             "Antarctic" to { _: MapView -> PolarStereographic.ANTARCTIC },
+            "Lambert cylindrical" to { _: MapView -> LambertCylindrical() },
+            "Geographic" to { _: MapView -> Equirectangular },
         )
 
         /** Lines every 10 degrees with a point every quarter degree. */

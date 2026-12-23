@@ -1,5 +1,6 @@
 package aob.gis.map
 
+import aob.gis.geometry.Bounds
 import aob.gis.projection.Projection
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -52,6 +53,12 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
         private set
     private var cellsPerSide = 0
 
+    /** The part of the picture that the cells show, from 0 to 1. */
+    private var pictureLeft = 0.0
+    private var pictureTop = 0.0
+    private var pictureWidth = 1.0
+    private var pictureHeight = 1.0
+
     /** Width of the widest cell. */
     val cellWidth: Double get() = 2 * halfWidth / maxOf(cellsPerSide, 1)
 
@@ -62,27 +69,48 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
     /** Finds out where the tile lies in [target] and how finely it must be divided there. */
     fun changeGeometry(grid: TileGrid, target: Projection, worldGrid: WorldGrid) {
         cellCount = 0
-        val size = grid.tileMetres(zoom)
-        val left = grid.left + column * size
-        val top = grid.top - row * size
+        val part = partInWorld(grid)
+        if (part.width <= 0.0 || part.height <= 0.0) {
+            isHidden = true
+            return
+        }
         if (grid.projection === target) {
-            middleX = worldGrid.toUnitsX(left + size / 2)
-            middleY = worldGrid.toUnitsY(top - size / 2)
-            halfWidth = size / 2 * worldGrid.unitsPerMetre
-            halfHeight = halfWidth
-            texelUnits = 2 * halfWidth / grid.tileSize
+            middleX = worldGrid.toUnitsX((part.minX + part.maxX) / 2)
+            middleY = worldGrid.toUnitsY((part.minY + part.maxY) / 2)
+            halfWidth = part.width / 2 * worldGrid.unitsPerMetre
+            halfHeight = part.height / 2 * worldGrid.unitsPerMetre
+            texelUnits = grid.tileMetres(zoom) * worldGrid.unitsPerMetre / grid.tileSize
             isHidden = false
             cellsPerSide = 1
         } else {
-            measure(TilePoints(grid, target, worldGrid, left, top, size), grid)
+            measure(TilePoints(grid, target, worldGrid, part), grid, part)
         }
-        // The shader takes the short way around the world, so no cell may reach halfway.
+        // The shader takes the short way around the world, so no cell may reach halfway. Neither may its
+        // height, which would not fit in 32 bits.
         if (target.wrapsAround) {
-            while (cellWidth > WorldGrid.RANGE / 4) cellsPerSide *= 2
+            while (2 * maxOf(halfWidth, halfHeight) / cellsPerSide > WorldGrid.RANGE / 4) cellsPerSide *= 2
         }
     }
 
-    private fun measure(points: TilePoints, grid: TileGrid) {
+    /**
+     * The area of the tile without what lies beyond the world. Some grids have tiles that reach past
+     * longitude 180 or a pole. There the picture is empty, and it would cover the other side of the map.
+     */
+    private fun partInWorld(grid: TileGrid): Bounds {
+        val tile = grid.bounds(zoom, column, row)
+        if (!grid.projection.wrapsAround) return tile
+        val world = grid.projection.bounds
+        // Pictures of the whole world may start at another longitude than -180.
+        val isWhole = grid.area.width >= world.width * (1 - 1e-9)
+        return Bounds(
+            if (isWhole) maxOf(tile.minX, grid.area.minX) else tile.minX,
+            maxOf(tile.minY, world.minY),
+            if (isWhole) minOf(tile.maxX, grid.area.minX + world.width) else tile.maxX,
+            minOf(tile.maxY, world.maxY),
+        )
+    }
+
+    private fun measure(points: TilePoints, grid: TileGrid, part: Bounds) {
         val samples = points.project(SAMPLES)
         var minX = Double.POSITIVE_INFINITY
         var maxX = Double.NEGATIVE_INFINITY
@@ -128,7 +156,11 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
             ) / 2
             if (area > largest) largest = area
         }
-        texelUnits = if (largest > 0.0) sqrt(largest) * SAMPLES / grid.tileSize else Double.POSITIVE_INFINITY
+        texelUnits = if (largest > 0.0) {
+            sqrt(largest / (part.width * part.height)) * SAMPLES * grid.tileMetres(zoom) / grid.tileSize
+        } else {
+            Double.POSITIVE_INFINITY
+        }
         cellsPerSide = if (valid < total) CLIPPED_CELLS else cellsFor(samples)
     }
 
@@ -159,7 +191,12 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
     fun buildCells(grid: TileGrid, target: Projection, worldGrid: WorldGrid) {
         if (cellCount > 0) return
         val size = grid.tileMetres(zoom)
-        val points = TilePoints(grid, target, worldGrid, grid.left + column * size, grid.top - row * size, size)
+        val part = partInWorld(grid)
+        pictureLeft = (part.minX - grid.left) / size - column
+        pictureTop = (grid.top - part.maxY) / size - row
+        pictureWidth = part.width / size
+        pictureHeight = part.height / size
+        val points = TilePoints(grid, target, worldGrid, part)
         val n = cellsPerSide
         val corners = points.project(n)
         cells = IntArray(n * n * CELL_SIZE)
@@ -205,10 +242,10 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
             cells[next++] = WorldGrid.wrap(corners[corner]) - x
             cells[next++] = WorldGrid.wrap(corners[corner + 1]) - y
         }
-        cells[at + PICTURE] = u.toFloat().toRawBits()
-        cells[at + PICTURE + 1] = (v + size).toFloat().toRawBits()
-        cells[at + PICTURE_SIZE] = size.toFloat().toRawBits()
-        cells[at + PICTURE_SIZE + 1] = (-size).toFloat().toRawBits()
+        cells[at + PICTURE] = (pictureLeft + u * pictureWidth).toFloat().toRawBits()
+        cells[at + PICTURE + 1] = (pictureTop + (v + size) * pictureHeight).toFloat().toRawBits()
+        cells[at + PICTURE_SIZE] = (size * pictureWidth).toFloat().toRawBits()
+        cells[at + PICTURE_SIZE + 1] = (-size * pictureHeight).toFloat().toRawBits()
     }
 
     companion object {
@@ -236,18 +273,16 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
     }
 }
 
-/** Converts places in one tile to grid units of the map, without wrapping them around. */
+/** Converts places in one tile, or in [part] of it, to grid units of the map, without wrapping them around. */
 private class TilePoints(
     private val grid: TileGrid,
     private val target: Projection,
     private val worldGrid: WorldGrid,
-    private val left: Double,
-    private val top: Double,
-    private val size: Double,
+    private val part: Bounds,
 ) {
     private val middleLongitude: Double =
         if (target.wrapsAround && grid.projection !== target) {
-            val middle = doubleArrayOf(left + size / 2, top - size / 2)
+            val middle = doubleArrayOf((part.minX + part.maxX) / 2, (part.minY + part.maxY) / 2)
             grid.projection.inverse(middle, 0, middle, 0, 1)
             middle[0]
         } else {
@@ -259,8 +294,8 @@ private class TilePoints(
         val points = DoubleArray((cells + 1) * (cells + 1) * 2)
         var at = 0
         for (row in 0..cells) for (column in 0..cells) {
-            points[at++] = left + size * column / cells
-            points[at++] = top - size * row / cells
+            points[at++] = part.minX + part.width * column / cells
+            points[at++] = part.maxY - part.height * row / cells
         }
         return project(points)
     }
@@ -270,9 +305,9 @@ private class TilePoints(
         DoubleArray(8) {
             val corner = it shr 1
             if (it and 1 == 0) {
-                left + size * (u + (corner and 1) * cellSize)
+                part.minX + part.width * (u + (corner and 1) * cellSize)
             } else {
-                top - size * (v + (corner shr 1) * cellSize)
+                part.maxY - part.height * (v + (corner shr 1) * cellSize)
             }
         },
     )
