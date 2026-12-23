@@ -23,6 +23,7 @@ kotlin {
             api(project(":drawing"))
             api(project(":raster"))
             api(project(":symbols"))
+            api(project(":table"))
             implementation(project(":formats"))
         }
         commonTest.dependencies {

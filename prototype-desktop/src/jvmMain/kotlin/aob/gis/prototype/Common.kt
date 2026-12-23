@@ -79,25 +79,22 @@ internal class PointerInput(private val demo: Demo) {
 
     /** True while a drag belongs to the drawing. */
     private var draws = false
-    private var label = -1
-        // The number of items can go down during a drag.
-        get() = if (field < demo.itemCount) field else -1
 
     fun press(x: Double, y: Double) {
         dragging = true
         this.x = x
         this.y = y
         if (demo.drawing.isActive) {
-            label = -1
             draws = demo.drawing.editor.pointerDown(x.toFloat(), y.toFloat())
             return
         }
-        label = demo.labels?.itemAt(x.toFloat(), y.toFloat()) ?: -1
+        demo.labels?.startDrag(x.toFloat(), y.toFloat())
     }
 
     fun release() {
         dragging = false
         draws = false
+        demo.labels?.endDrag()
         if (demo.drawing.isActive) demo.drawing.editor.pointerUp(x.toFloat(), y.toFloat())
     }
 
@@ -106,8 +103,9 @@ internal class PointerInput(private val demo: Demo) {
         y += deltaY
         if (demo.drawing.isActive) demo.drawing.editor.pointerMove(x.toFloat(), y.toFloat())
         if (!dragging || draws) return
-        if (label >= 0) {
-            demo.labels?.move(label, deltaX.toFloat(), deltaY.toFloat())
+        val labels = demo.labels
+        if (labels != null && labels.draggedItem >= 0) {
+            labels.dragTo(x.toFloat(), y.toFloat())
         } else {
             demo.scene.view.pan(deltaX, deltaY)
         }

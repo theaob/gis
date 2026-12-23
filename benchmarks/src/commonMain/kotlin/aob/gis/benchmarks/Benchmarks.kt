@@ -25,6 +25,7 @@ import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
 import aob.gis.prototype.Demo
 import aob.gis.prototype.LabelMode
+import aob.gis.table.Filter
 import kotlinx.serialization.json.JsonObject
 import org.maplibre.spatialk.geojson.FeatureCollection
 import org.maplibre.spatialk.geojson.LineString
@@ -45,6 +46,7 @@ internal fun runBenchmarks(platform: String, landGeoJson: ByteArray) {
     labels(landGeoJson)
     grouping(landGeoJson)
     shapes()
+    itemList(landGeoJson)
     parsing(landGeoJson)
     index()
 }
@@ -52,11 +54,20 @@ internal fun runBenchmarks(platform: String, landGeoJson: ByteArray) {
 /** Keeps results alive, so that a compiler cannot remove the work that made them. */
 private var sink = 0.0
 
-/** Median time of [action] in milliseconds, after enough runs for the compiler to settle. */
-private fun measure(warmUpMillis: Int = 1500, runs: Int = 25, action: () -> Double): Double {
+/**
+ * Median time of [action] in milliseconds, after enough runs for the compiler to settle. The time of
+ * [prepare], which comes before each run, does not count.
+ */
+private fun measure(
+    warmUpMillis: Int = 1500, runs: Int = 25, prepare: () -> Unit = {}, action: () -> Double,
+): Double {
     val start = TimeSource.Monotonic.markNow()
-    while (start.elapsedNow().inWholeMilliseconds < warmUpMillis) sink += action()
+    while (start.elapsedNow().inWholeMilliseconds < warmUpMillis) {
+        prepare()
+        sink += action()
+    }
     val times = DoubleArray(runs) {
+        prepare()
         val run = TimeSource.Monotonic.markNow()
         sink += action()
         run.elapsedNow().inWholeNanoseconds / 1e6
@@ -224,6 +235,41 @@ private fun shapes() {
     val triangulator = Triangulator()
     val cut = measure(runs = 9) { triangulator.triangulate(large, intArrayOf(large.size / 2)).toDouble() }
     println("  Cut a polygon with 100,000 points into triangles: ${cut.rounded(1)} ms")
+}
+
+/** The item list, half a second after it was last brought up to date. */
+private fun itemList(land: ByteArray) {
+    val demo = Demo(land, Demo.ITEM_COUNT, 1920, 1080)
+    val table = demo.list.table
+    var now = 0.0
+    fun refresh(name: String, change: () -> Unit = {}) {
+        val millis = measure(
+            prepare = {
+                now += 500
+                demo.feed.advance(now)
+                change()
+            },
+        ) {
+            table.refresh()
+            table.rowCount.toDouble()
+        }
+        println("  List of 100,000 items, $name (${table.rowCount} rows): ${millis.rounded()} ms")
+    }
+    table.sort(table.column("course"))
+    refresh("sorted by a live value")
+    var descending = false
+    refresh("sorted the other way round") {
+        descending = !descending
+        table.sort(table.column("course"), descending)
+    }
+    table.setFilter(table.column("speed"), Filter.Range(from = 400.0))
+    refresh("sorted and filtered by live values")
+    table.clearFilters()
+    table.sort(null)
+    refresh("searched by name") {
+        table.search = ""
+        table.search = "hos 12"
+    }
 }
 
 private fun parsing(land: ByteArray) {

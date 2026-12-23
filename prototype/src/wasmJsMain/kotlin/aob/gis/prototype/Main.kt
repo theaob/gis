@@ -15,12 +15,14 @@ import kotlin.math.roundToInt
  */
 
 internal lateinit var demo: Demo
+    private set
 private lateinit var renderer: MapRenderer
 private var benchmark: Benchmark? = null
 private var lastReport = ""
 private var lastFrame = Double.NaN
 
-private var lastDraw = 0
+internal var lastDraw = 0
+    private set
 private val terrainFiles = ArrayList<Pair<String, BlobSource>>()
 
 private fun now(): Double = js("performance.now()")
@@ -182,9 +184,19 @@ fun itemAt(x: Double, y: Double): Int = demo.itemAt(x.toFloat(), y.toFloat(), la
 @JsExport
 fun itemName(item: Int): String = demo.name(item)
 
+/** Takes hold of the label within [radius] pixels, and returns its item or -1. */
 @JsExport
-fun moveLabel(item: Int, deltaX: Double, deltaY: Double) {
-    demo.labels?.move(item, deltaX.toFloat(), deltaY.toFloat())
+fun startLabelDrag(x: Double, y: Double, radius: Double): Int =
+    demo.labels?.startDrag(x.toFloat(), y.toFloat(), radius.toFloat()) ?: -1
+
+@JsExport
+fun dragLabel(x: Double, y: Double) {
+    demo.labels?.dragTo(x.toFloat(), y.toFloat())
+}
+
+@JsExport
+fun endLabelDrag() {
+    demo.labels?.endDrag()
 }
 
 @JsExport
@@ -207,6 +219,7 @@ fun labelField(item: Int, name: String): String = demo.labels?.get(item, name) ?
 @JsExport
 fun setLabelField(item: Int, name: String, value: String) {
     if (value.isEmpty()) demo.labels?.remove(item, name) else demo.labels?.set(item, name, value)
+    if (name == ItemList.NOTE) demo.list.table.invalidate()
 }
 
 @JsExport

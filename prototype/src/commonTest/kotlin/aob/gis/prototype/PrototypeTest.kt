@@ -1,11 +1,14 @@
 package aob.gis.prototype
 
 import aob.gis.map.MovingItems
+import aob.gis.table.ChoiceColumn
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PrototypeTest {
@@ -69,6 +72,37 @@ class PrototypeTest {
             return (0 until 200).sumOf { abs(items.latitude(it) - before[it]) }
         }
         assertEquals(1.0, distance(20.0) / distance(2.0), 0.15)
+    }
+
+    @Test
+    fun theListFindsItemsAndShowsThemOnTheMap() {
+        val demo = Demo(land, itemCount = 300, width = 800, height = 600)
+        demo.feed.advance(1000.0)
+        val list = demo.list
+        val table = list.table
+        val speed = table.column("speed")
+        assertTrue(list.filter(speed, "> 300"))
+        assertFalse(list.filter(speed, "fast"), "not a number, so no filter")
+        assertFalse(table.isFiltered)
+        list.filter(speed, "> 300")
+        list.choose(table.column("side") as ChoiceColumn, setOf(1))
+        table.refresh()
+        assertTrue(table.rowCount in 1..100)
+        for (row in 0 until table.rowCount) assertTrue(demo.name(table.item(row)).startsWith("HOS"))
+        list.showColumn(speed, false)
+        assertNull(table.filter(speed), "a hidden column has no filter")
+
+        val item = table.item(0)
+        list.selection.click(item)
+        assertTrue(item in assertNotNull(demo.scene.highlights))
+        assertTrue(list.centerPicked(1000))
+        val middle = demo.scene.view.toGeographic(400.0, 300.0)
+        assertEquals(demo.scene.items.latitude(item), middle[1], 0.1)
+        assertEquals(item, demo.scene.itemAt(400f, 300f, 1000, 2f))
+
+        demo.itemCount = 1
+        table.refresh()
+        assertTrue(table.rowCount <= 1)
     }
 
     @Test

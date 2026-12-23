@@ -25,6 +25,11 @@ that fit to all labels and to none. **Labels** does the same in the browser.
 **Debug** in the browser changes the number of symbols and how often each one is updated, while the
 map is running. On the desktop, `+` and `-` change the number, and `.` and `,` the update rate.
 
+**Item list** in the browser, and the right side of the Skia window, list all items. Click a column title
+to sort and drag it to move the column. Type below it to filter, for example `hos` or `> 400`. **Columns**
+chooses which ones are shown. Click a row to highlight its item on the map, or double-click it to centre
+the map there. Clicking a symbol on the map finds it in the list.
+
 To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
 card, and keep the window visible.
@@ -59,14 +64,15 @@ python3 -m http.server -d build/site
 | `core` | Geometry in flat arrays, Web Mercator, equirectangular, UTM, polar stereographic, distances and directions | 52 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, icons, labels, clustering, shapes, line and raster layers, renderer for OpenGL and WebGL | 224 KB |
+| `map` | View, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, renderer for OpenGL and WebGL | 232 KB |
 | `drawing` | Drawing and editing shapes by pointer, and saving them as GeoJSON. Optional | 45 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
+| `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 223 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 243 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 ## How it works
@@ -189,7 +195,10 @@ val scene = MapScene(view, lines, items, icons, labels)
 
 labels.set(item, "Fuel", "78%")            // adds or changes a field, at any time
 labels.setEnabled(item, false)             // switches one label off
-labels.move(item, deltaX, deltaY)          // while the user drags the label under labels.itemAt(x, y)
+
+labels.startDrag(x, y)                     // pointer down: takes hold of the label there, if any
+labels.dragTo(x, y)                        // pointer moves: the label stays under it
+labels.endDrag()                           // pointer up
 
 labels.formatter = LabelFormatter { item, fields, label ->      // any layout, with live values
     label.line("Track $item")
@@ -198,6 +207,9 @@ labels.formatter = LabelFormatter { item, fields, label ->      // any layout, w
 }
 ```
 
+- A user can drag a label as far away as they like. It stays joined to its symbol by the line and
+  follows it at the new distance. `resetPosition` puts it back, and `move` moves it from code.
+- For touch, give `startDrag` a radius of about 12 pixels times the pixel ratio.
 - A label that would cover another one is left out. Labels that a user has moved are always drawn.
 - `avoidOverlap = false` shows the labels of all items, one above the other where they are close
   together. Labels that others cover completely cost almost nothing, so this works with 100,000 items.
@@ -206,6 +218,41 @@ labels.formatter = LabelFormatter { item, fields, label ->      // any layout, w
 - Letters are placed one by one, so scripts that join letters, such as Arabic, don't look right yet.
 - With clustering, an item in a group has no symbol and no label. `keepSingle = labels::isMoved` keeps
   the items out of groups whose labels were moved.
+
+## Item list
+
+`table` decides which items a list shows and in what order. It draws nothing, so it fits any user
+interface: the browser demo draws it with HTML, and the desktop demo with Swing.
+
+```kotlin
+val table = ItemTable(
+    columns = listOf(
+        TextColumn("name", "Name") { names[it] },
+        ChoiceColumn("side", "Side", listOf("Friend", "Hostile")) { sides[it] },
+        NumberColumn("speed", "Speed", " m/s") { items.speed(it).toDouble() },
+    ),
+    itemCount = items.capacity,
+)
+table.setFilter(table.column("speed"), Filter.parseRange("> 200"))
+table.toggleSort(table.column("name"))
+table.moveColumn(table.column("side"), 0)
+table.setVisible(table.column("speed"), false)
+table.refresh()                             // twice per second is enough
+table.visibleColumns.map { it.text(table.item(row)) }   // only for the rows on the screen
+
+val highlights = ItemHighlights(items, icons)
+scene.highlights = highlights
+val selection = ItemSelection(table) { highlights.set(it.items) }
+selection.click(item, toggle = controlKey, extend = shiftKey)
+scene.centerOn(selection.items, nowMillis)  // zooms out if they don't fit
+```
+
+- A column reads its values when they are needed, so the list always shows what the map shows.
+- `refreshPart` does a few milliseconds of the work per frame, so that a long list never holds up the
+  map. Only the first sorting by a text column can't be split. It takes about 0.2 seconds in the
+  browser for 100,000 names.
+- `layout` is the choice and order of the columns as text, to be saved for the next time.
+- For columns that don't change by themselves, call `invalidate` after a change.
 
 ## Clustering
 
@@ -243,6 +290,8 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | The same, whole world on the screen, about 160 labels fit | 6.0 ms | 14 ms |
 | The same with the labels of all items, zoomed in to a region, about 1,900 labels in sight | 3.2 ms | 7.8 ms |
 | The same with the labels of all items, whole world on the screen, about 2,100 labels in sight | 11 ms | 24 ms |
+| Item list, 100,000 items sorted by a live value, twice per second | 8.3 ms | 29 ms |
+| The same, also filtered down to 25,000 | 4.5 ms | 15 ms |
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.3 ms (4.1×) | 5.5 ms (11.5×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.7×) | 44 ms (6.1×) |

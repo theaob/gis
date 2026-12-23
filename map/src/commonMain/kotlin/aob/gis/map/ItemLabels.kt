@@ -14,6 +14,8 @@ public class LabelStyle(
     /** Where a label starts: its top left corner, seen from the symbol, right and down. */
     public val offsetX: Float = 28f,
     public val offsetY: Float = -48f,
+    /** Border and line of a label while a user drags it. */
+    public val dragRgb: Int = 0xFFFFFF,
 )
 
 /** The text of one label, filled in by a [LabelFormatter]. */
@@ -45,8 +47,8 @@ public fun interface LabelFormatter {
 }
 
 /**
- * A label for every item, joined to it by a line. A label follows its item, and [move] lets a user
- * drag it to another place next to the item.
+ * A label for every item, joined to it by a line. A label follows its item, and a user can drag it
+ * away to any other place: pass the pointer on to [startDrag], [dragTo] and [endDrag].
  *
  * What a label says comes from fields, any number of names with values, which can change at any
  * time through [set]. A [formatter] turns them into text.
@@ -96,6 +98,20 @@ public class ItemLabels(
     internal var quadCount = 0
         private set
 
+    /** The item whose label is being dragged, or -1. */
+    public var draggedItem: Int = -1
+        private set
+
+    /** The label that was dragged last stays above the others. */
+    private var topItem = -1
+
+    // Where the pointer is, and where it holds the label, from the top left corner of the label.
+    private var pointerX = 0f
+    private var pointerY = 0f
+    private var gripX = 0f
+    private var gripY = 0f
+    private var follows = false
+
     // The labels of the last frame, from bottom to top: item, left, top, right, bottom.
     private var drawnItems = IntArray(64)
     private var drawnBoxes = FloatArray(64 * 4)
@@ -125,6 +141,8 @@ public class ItemLabels(
         if (hiddenSizes.isNotEmpty()) hiddenSizes = hiddenSizes.copyOf(capacity * 2)
         // The last frame can have labels of items that are gone.
         drawnCount = 0
+        if (draggedItem >= capacity) endDrag()
+        if (topItem >= capacity) topItem = -1
     }
 
     /** Sets a field, or adds it after the existing ones. */
@@ -162,6 +180,42 @@ public class ItemLabels(
         setFlag(item, MOVED, true)
     }
 
+    /**
+     * Takes hold of the label at a pixel and returns its item, or -1 if there is none. The label
+     * stays where it is until [dragTo], so a click does not move it.
+     *
+     * @param radius how far from the label the pointer may be. A finger needs about 12 pixels, times
+     * the pixel ratio of the screen.
+     */
+    public fun startDrag(pixelX: Float, pixelY: Float, radius: Float = 0f): Int {
+        endDrag()
+        val index = drawnAt(pixelX, pixelY, radius)
+        if (index < 0) return -1
+        draggedItem = drawnItems[index]
+        topItem = draggedItem
+        gripX = pixelX - drawnBoxes[4 * index]
+        gripY = pixelY - drawnBoxes[4 * index + 1]
+        return draggedItem
+    }
+
+    /**
+     * Moves the label that [startDrag] took hold of. It stays under the pointer until [endDrag],
+     * even while its item moves on. From then on it is always drawn, as after [move].
+     */
+    public fun dragTo(pixelX: Float, pixelY: Float) {
+        if (draggedItem < 0) return
+        pointerX = pixelX
+        pointerY = pixelY
+        follows = true
+        setFlag(draggedItem, MOVED, true)
+    }
+
+    /** Lets go of the label. It follows its item again, at its new distance. */
+    public fun endDrag() {
+        draggedItem = -1
+        follows = false
+    }
+
     /** Puts a moved label back in its first place. */
     public fun resetPosition(item: Int) {
         offsets[2 * item] = style.offsetX
@@ -171,14 +225,31 @@ public class ItemLabels(
 
     public fun isMoved(item: Int): Boolean = hasFlag(item, MOVED)
 
-    /** Returns the item whose label is at this pixel in the last frame, or -1. */
-    public fun itemAt(pixelX: Float, pixelY: Float): Int {
+    /**
+     * Returns the item whose label is at this pixel in the last frame, or -1. With a [radius], it is
+     * the nearest label within that many pixels.
+     */
+    public fun itemAt(pixelX: Float, pixelY: Float, radius: Float = 0f): Int {
+        val index = drawnAt(pixelX, pixelY, radius)
+        return if (index < 0) -1 else drawnItems[index]
+    }
+
+    private fun drawnAt(pixelX: Float, pixelY: Float, radius: Float): Int {
+        var nearest = -1
+        var limit = radius
         for (i in drawnCount - 1 downTo 0) {
-            val inside = pixelX >= drawnBoxes[4 * i] && pixelY >= drawnBoxes[4 * i + 1] &&
-                pixelX < drawnBoxes[4 * i + 2] && pixelY < drawnBoxes[4 * i + 3]
-            if (inside) return drawnItems[i]
+            val left = drawnBoxes[4 * i]
+            val top = drawnBoxes[4 * i + 1]
+            val right = drawnBoxes[4 * i + 2]
+            val bottom = drawnBoxes[4 * i + 3]
+            if (pixelX >= left && pixelY >= top && pixelX < right && pixelY < bottom) return i
+            val distance = hypot(pixelX - pixelX.coerceIn(left, right), pixelY - pixelY.coerceIn(top, bottom))
+            if (distance < limit) {
+                limit = distance
+                nearest = i
+            }
         }
-        return -1
+        return nearest
     }
 
     /** Lays out the labels of one frame. */
@@ -193,16 +264,17 @@ public class ItemLabels(
         if (covered.size != columns * rows) covered = BooleanArray(columns * rows) else covered.fill(false)
         if (!avoidOverlap && hiddenSizes.isEmpty()) hiddenSizes = FloatArray(items.capacity * 2)
 
-        // Moved labels come first. Then the ones that were drawn before, so that labels don't
+        // The label that was dragged last comes first, then the other moved ones. Then the ones that were drawn before, so that labels don't
         // take turns while their items move. If all are shown, they keep the order of the items.
-        for (group in 0 until 3) {
+        for (group in 0 until 4) {
             for (i in 0 until count) {
                 val item = candidates[i]
                 if (item < 0) continue
                 val moved = hasFlag(item, MOVED)
                 val inGroup = when (group) {
-                    0 -> moved
-                    1 -> avoidOverlap && hasFlag(item, DRAWN)
+                    0 -> moved && item == topItem
+                    1 -> moved
+                    2 -> avoidOverlap && hasFlag(item, DRAWN)
                     else -> true
                 }
                 if (!inGroup) continue
@@ -225,7 +297,8 @@ public class ItemLabels(
             val flag = flags[item].toInt()
             if (flag and DISABLED != 0 || (onlyMoved && flag and MOVED == 0)) continue
             if (fields[item] == null && formatter === FIELD_LINES) continue
-            if (!placement.locate(item, 0f)) {
+            // A label that was dragged far away can be on the screen without its item.
+            if (!placement.locate(item, if (flag and MOVED != 0) Float.POSITIVE_INFINITY else 0f)) {
                 // Text of items that are gone would only take memory.
                 layouts[item] = null
                 if (flag and DRAWN != 0) setFlag(item, DRAWN, false)
@@ -247,6 +320,10 @@ public class ItemLabels(
     private fun place(item: Int, x: Float, y: Float, moved: Boolean, view: MapView): Boolean {
         val columns = view.width / CELL + 1
         val rows = view.height / CELL + 1
+        if (follows && item == draggedItem) {
+            offsets[2 * item] = pointerX - gripX - x
+            offsets[2 * item + 1] = pointerY - gripY - y
+        }
         val left = round(x + offsets[2 * item])
         val top = round(y + offsets[2 * item + 1])
         val checks = avoidOverlap && !moved
@@ -358,6 +435,9 @@ public class ItemLabels(
         val nearX = x.coerceIn(left, right)
         val nearY = y.coerceIn(top, bottom)
         val length = hypot(nearX - x, nearY - y)
+        val isDragged = item == draggedItem
+        val borderColor = if (isDragged) toColor(style.dragRgb) else layout.borderColor
+        val lineWidth = if (isDragged) 2 * style.lineWidth else style.lineWidth
         val icon = items.records[item * MovingItems.RECORD_SIZE + MovingItems.ICON]
         val gap = if (icon != 0 && icons.isReady(icon)) {
             maxOf(icons.width(icon), icons.height(icon)) / 2f * iconScale
@@ -369,15 +449,15 @@ public class ItemLabels(
             val directionY = (nearY - y) / length
             val startX = x + directionX * gap
             val startY = y + directionY * gap
-            val sideX = -directionY * style.lineWidth
-            val sideY = directionX * style.lineWidth
+            val sideX = -directionY * lineWidth
+            val sideY = directionX * lineWidth
             addQuad(
                 startX - sideX / 2 - halfWidth, halfHeight - (startY - sideY / 2),
-                nearX - startX, startY - nearY, sideX, -sideY, 0, layout.borderColor,
+                nearX - startX, startY - nearY, sideX, -sideY, 0, borderColor,
             )
         }
-        rectangle(left, top, right, bottom, 0, layout.borderColor)
-        val inset = style.lineWidth
+        rectangle(left, top, right, bottom, 0, borderColor)
+        val inset = lineWidth
         rectangle(left + inset, top + inset, right - inset, bottom - inset, 0, layout.backgroundColor)
         for (i in 0 until layout.characterCount) {
             val glyph = layout.characterIcons[i]

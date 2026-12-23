@@ -25,6 +25,9 @@ class SimulatedFeed(private val items: MovingItems) {
     var kinds = ByteArray(items.capacity)
         private set
 
+    /** Seconds since the last position of an item. */
+    fun age(item: Int): Double = (lastAdvance - times[item]) / 1000
+
     /** Position in [SIDE_COLORS]: friend, hostile, neutral or unknown. */
     var sides = ByteArray(items.capacity)
         private set

@@ -117,6 +117,9 @@ public class MovingItems(capacity: Int) {
         markChanged(item)
     }
 
+    /** True for an item without a colour or an icon: one after [hide], or a slot that was never used. */
+    public fun isHidden(item: Int): Boolean = colors[item] == 0
+
     internal fun changeProjection(projection: Projection, grid: WorldGrid) {
         this.projection = projection
         this.grid = grid
@@ -210,6 +213,10 @@ public class MovingItems(capacity: Int) {
 
         /** An item without news stops after this time, so that lost items don't drift for ever. */
         const val MAX_PREDICTION_SECONDS = 10f
+
+        /** How far ahead an item is drawn, for a position of [time]. */
+        fun predictedSeconds(time: Int, nowMillis: Int): Float =
+            ((nowMillis - time) * 0.001f).coerceIn(0f, MAX_PREDICTION_SECONDS)
 
         private const val BATCH_SIZE = 256
         private const val POINTS_PER_ITEM = 2
