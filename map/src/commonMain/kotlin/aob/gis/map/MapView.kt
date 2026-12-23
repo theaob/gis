@@ -1,0 +1,140 @@
+package aob.gis.map
+
+import aob.gis.projection.Projection
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+
+/** What part of the world is on screen: a projection, a centre, a scale and a size in pixels. */
+public class MapView(projection: Projection, width: Int, height: Int) {
+    public var projection: Projection = projection
+        private set
+    public var width: Int = width
+        private set
+    public var height: Int = height
+        private set
+
+    /** Centre of the screen, in projected metres. */
+    public var centerX: Double = 0.0
+        private set
+    public var centerY: Double = 0.0
+        private set
+
+    /** Projected metres covered by one pixel. */
+    public var metresPerPixel: Double = 1.0
+        private set
+
+    init {
+        showAll()
+    }
+
+    /** Zooms out until the whole area of the projection fits on the screen. */
+    public fun showAll() {
+        val bounds = projection.bounds
+        centerX = (bounds.minX + bounds.maxX) / 2
+        centerY = (bounds.minY + bounds.maxY) / 2
+        metresPerPixel = wholeScale
+    }
+
+    /** True if the view is zoomed out as far as possible. */
+    public val isZoomedOut: Boolean get() = metresPerPixel >= wholeScale * 0.999
+
+    /** Changes the size of the screen. A view that is zoomed out stays zoomed out. */
+    public fun resize(width: Int, height: Int) {
+        // A minimised window reports a size of 0.
+        val newWidth = maxOf(width, 1)
+        val newHeight = maxOf(height, 1)
+        if (newWidth == this.width && newHeight == this.height) return
+        val wasZoomedOut = isZoomedOut
+        this.width = newWidth
+        this.height = newHeight
+        metresPerPixel = if (wasZoomedOut) wholeScale else limitScale(metresPerPixel)
+    }
+
+    /** Centres the view on a position. Does nothing if the projection cannot show it. */
+    public fun lookAt(longitude: Double, latitude: Double, metresPerPixel: Double = this.metresPerPixel) {
+        val point = doubleArrayOf(longitude, latitude)
+        projection.forward(point, 0, point, 0, 1)
+        if (point[0].isNaN()) return
+        this.metresPerPixel = limitScale(metresPerPixel)
+        moveTo(point[0], point[1])
+    }
+
+    /** Moves the map with a pointer that travelled this many pixels, right and down. */
+    public fun pan(deltaX: Double, deltaY: Double): Unit =
+        moveTo(centerX - deltaX * metresPerPixel, centerY + deltaY * metresPerPixel)
+
+    /** Zooms in ([factor] above 1) or out, keeping the place under the given pixel where it is. */
+    public fun zoom(factor: Double, pixelX: Double, pixelY: Double) {
+        val offsetX = pixelX - width / 2.0
+        val offsetY = height / 2.0 - pixelY
+        val scale = limitScale(metresPerPixel / factor)
+        val x = centerX + offsetX * (metresPerPixel - scale)
+        val y = centerY + offsetY * (metresPerPixel - scale)
+        metresPerPixel = scale
+        moveTo(x, y)
+    }
+
+    /** Longitude and latitude at a pixel. */
+    public fun toGeographic(pixelX: Double, pixelY: Double): DoubleArray {
+        val point = doubleArrayOf(
+            centerX + (pixelX - width / 2.0) * metresPerPixel,
+            centerY + (height / 2.0 - pixelY) * metresPerPixel,
+        )
+        projection.inverse(point, 0, point, 0, 1)
+        return point
+    }
+
+    /**
+     * Switches to another projection, keeping the place in the middle of the screen and its real
+     * scale. If the new projection cannot show that place, the view shows all of it instead.
+     */
+    internal fun changeProjection(next: Projection) {
+        val center = toGeographic(width / 2.0, height / 2.0)
+        val groundMetresPerPixel = metresPerPixel / scaleFactor(projection, center[0], center[1])
+        projection = next
+        val point = DoubleArray(2)
+        next.forward(center, 0, point, 0, 1)
+        val scale = groundMetresPerPixel * scaleFactor(next, center[0], center[1])
+        if (point[0].isNaN() || scale.isNaN()) {
+            showAll()
+        } else {
+            metresPerPixel = limitScale(scale)
+            moveTo(point[0], point[1])
+        }
+    }
+
+    private fun moveTo(x: Double, y: Double) {
+        val bounds = projection.bounds
+        centerX = when {
+            !projection.wrapsAround -> x.coerceIn(bounds.minX, bounds.maxX)
+            x > bounds.maxX -> x - bounds.width
+            x < bounds.minX -> x + bounds.width
+            else -> x
+        }
+        centerY = y.coerceIn(bounds.minY, bounds.maxY)
+    }
+
+    /** The scale at which the whole projection fits on the screen. */
+    private val wholeScale: Double
+        get() = maxOf(projection.bounds.width / width, projection.bounds.height / height)
+
+    private fun limitScale(scale: Double): Double = scale.coerceIn(MIN_METRES_PER_PIXEL, wholeScale)
+
+    private companion object {
+        const val MIN_METRES_PER_PIXEL = 0.05
+
+        /** How many projected metres stand for one real metre at a position. */
+        fun scaleFactor(projection: Projection, longitude: Double, latitude: Double): Double {
+            // A short step towards the equator, so that it never leaves the map over a pole.
+            val step = if (latitude > 0) -1e-4 else 1e-4
+            val points = doubleArrayOf(longitude, latitude, longitude, latitude + step)
+            projection.forward(points, 0, points, 0, 2)
+            return hypot(points[2] - points[0], points[3] - points[1]) / (metresPerDegree(latitude) * abs(step))
+        }
+
+        /** Length of one degree of latitude on WGS 84. */
+        fun metresPerDegree(latitude: Double): Double = 111132.954 - 559.822 * cos(2 * latitude * PI / 180)
+    }
+}
