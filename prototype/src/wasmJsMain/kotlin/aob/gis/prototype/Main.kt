@@ -21,6 +21,7 @@ private var lastReport = ""
 private var lastFrame = Double.NaN
 
 private var lastDraw = 0
+private val terrainFiles = ArrayList<Pair<String, BlobSource>>()
 
 private fun now(): Double = js("performance.now()")
 private fun devicePixelRatio(): Double = js("window.devicePixelRatio || 1")
@@ -44,6 +45,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.scene.view.resize(width, height)
     demo.background.update()
     demo.drawing.update()
+    demo.terrain.update()
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     demo.feed.advance(started)
     lastDraw = started.toInt()
@@ -78,6 +80,55 @@ fun backgroundCredit(): String = demo.background.attribution
 
 @JsExport
 fun backgroundProblem(): String = demo.background.problem
+
+/** How terrain can be drawn, one name per line. */
+@JsExport
+fun terrainNames(): String = TerrainLook.entries.joinToString("\n") { it.title }
+
+/** Files of the terrain that comes with the demo, one per line. */
+@JsExport
+fun terrainSample(): String = Terrain.SAMPLE.joinToString("\n")
+
+@JsExport
+fun chooseTerrain(index: Int) {
+    demo.terrain.look = TerrainLook.entries[index]
+}
+
+@JsExport
+fun terrainIndex(): Int = demo.terrain.look.ordinal
+
+/** Adds a DTED file for the next [openTerrain]. @param file a `File` or `Blob`. */
+@JsExport
+fun addTerrainFile(name: String, file: JsAny) {
+    terrainFiles += name to BlobSource(file)
+}
+
+/** Shows the files that were added. @param isSample true for the terrain that comes with the demo. */
+@JsExport
+fun openTerrain(isSample: Boolean) {
+    demo.terrain.open(terrainFiles.toList(), if (isSample) Terrain.SAMPLE_CREDIT else "")
+    terrainFiles.clear()
+}
+
+/** Heights in metres and their CSS colours, such as `0 #3f7d5a`, one per line from low to high. */
+@JsExport
+fun terrainLegend(): String = demo.terrain.legend.joinToString("\n") { (height, rgb) ->
+    "$height #${rgb.toString(16).padStart(6, '0')}"
+}
+
+@JsExport
+fun terrainCredit(): String = demo.terrain.credit
+
+@JsExport
+fun terrainProblem(): String = demo.terrain.problem
+
+/** Tells which pixel the pointer is on, for [terrainHeight]. */
+@JsExport
+fun pointAt(x: Double, y: Double): Unit = demo.terrain.pointAt(x, y)
+
+/** The height under the pointer as text, or an empty text. */
+@JsExport
+fun terrainHeight(): String = demo.terrain.heightText
 
 @JsExport
 fun projectionIndex(): Int = demo.projection

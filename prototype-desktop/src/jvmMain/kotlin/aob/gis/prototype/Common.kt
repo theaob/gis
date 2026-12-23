@@ -2,7 +2,9 @@ package aob.gis.prototype
 
 import aob.gis.drawing.DrawingTool
 import aob.gis.map.AwtLabelFont
+import aob.gis.raster.ByteSource
 import aob.gis.raster.FileSource
+import aob.gis.raster.MemorySource
 import aob.gis.symbols.JavaSymbolSource
 import java.awt.Font
 import java.io.File
@@ -10,7 +12,7 @@ import kotlin.math.roundToInt
 
 internal const val WINDOW_WIDTH = 1280
 internal const val WINDOW_HEIGHT = 800
-internal const val HELP = "keys 1 to 4 change the projection, 0 shows the whole map, S switches symbols, L labels (where they fit, all, none), G groups, B the next background, " +
+internal const val HELP = "keys 1 to 4 change the projection, 0 shows the whole map, S switches symbols, L labels (where they fit, all, none), G groups, B the next background, T terrain, " +
     "D draws shapes (next tool), Enter ends one, Escape cancels, Delete removes, Z and Y undo and redo, X adds examples, " +
     "+ and - the number of items, . and , their update rate"
 
@@ -111,6 +113,9 @@ internal class PointerInput(private val demo: Demo) {
         }
     }
 
+    /** The map shows the height under the pointer. */
+    fun hover(x: Double, y: Double) = demo.terrain.pointAt(x, y)
+
     fun rightClick(x: Double, y: Double, nowMillis: Int) {
         if (demo.drawing.isActive) {
             demo.drawing.editor.removePointAt(x.toFloat(), y.toFloat())
@@ -122,14 +127,37 @@ internal class PointerInput(private val demo: Demo) {
     }
 }
 
-internal fun loadLand(): ByteArray =
-    checkNotNull(Demo::class.java.getResourceAsStream("/land.geojson")) { "land.geojson is missing" }
-        .use { it.readBytes() }
+internal fun loadLand(): ByteArray = loadResource("/land.geojson")
 
-/** Opens the map file that was named on the command line, if there is one. */
+private fun loadResource(name: String): ByteArray =
+    checkNotNull(Demo::class.java.getResourceAsStream(name)) { "$name is missing" }.use { it.readBytes() }
+
+/**
+ * Opens the map file that was named on the command line, if there is one. A folder can have any
+ * number of DTED files, also in folders inside it.
+ */
 internal fun Demo.openFile(args: Array<String>) {
     val file = args.firstOrNull { !it.startsWith("--") }?.let(::File) ?: return
-    background.open(file.name, FileSource(file))
+    val terrain = file.walk().filter { Terrain.isDted(it.name) }.sorted().toList()
+    when {
+        terrain.isNotEmpty() -> terrain(terrain.map { it.name to FileSource(it) }, "")
+        file.isDirectory -> System.err.println("$file has no DTED files")
+        else -> background.open(file.name, FileSource(file))
+    }
+}
+
+private fun Demo.terrain(files: List<Pair<String, ByteSource>>, credit: String) {
+    terrain.look = TerrainLook.RELIEF
+    terrain.open(files, credit)
+}
+
+/** Shows the terrain in the next way. The first time, it loads the terrain that comes with the demo. */
+internal fun Demo.nextTerrain() {
+    if (terrain.isEmpty) {
+        val files = Terrain.SAMPLE.map { it to MemorySource(loadResource("/terrain/$it")) }
+        return terrain(files, Terrain.SAMPLE_CREDIT)
+    }
+    terrain.look = TerrainLook.entries[(terrain.look.ordinal + 1) % TerrainLook.entries.size]
 }
 
 internal fun Demo.nextBackground(pixelRatio: Float) =
@@ -138,7 +166,8 @@ internal fun Demo.nextBackground(pixelRatio: Float) =
 /** Items, projection, background with its credit, and what went wrong, for the title of the window. */
 internal fun Demo.describe(): String =
     listOf("$itemCount items", "${feed.updatesPerSecond} updates/s each", scene.view.projection.name,
-        if (drawing.isActive) "drawing: ${drawing.editor.tool.name.lowercase().replace('_', ' ')}" else "", background.name, background.attribution, background.problem)
+        if (drawing.isActive) "drawing: ${drawing.editor.tool.name.lowercase().replace('_', ' ')}" else "",
+        background.name, background.attribution, background.problem, terrain.heightText, terrain.credit, terrain.problem)
         .filter { it.isNotEmpty() && it != "None" }.joinToString(", ")
 
 /** Milliseconds since the program started. */

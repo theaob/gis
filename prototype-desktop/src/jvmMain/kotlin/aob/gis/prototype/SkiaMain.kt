@@ -109,6 +109,7 @@ private class SkiaPainter(
         demo.scene.view.resize(width, height)
         demo.background.update()
         demo.drawing.update()
+        demo.terrain.update()
         if (runBenchmark && benchmark == null) benchmark = Benchmark(demo, "Desktop Skia (${layer.renderApi})")
         val running = benchmark
         if (running != null) {
@@ -311,6 +312,11 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
             lastY = event.y
         }
 
+        override fun mouseMoved(event: MouseEvent) {
+            val scale = layer.contentScale.toDouble()
+            pointer.hover(event.x * scale, event.y * scale)
+        }
+
         override fun mouseWheelMoved(event: MouseWheelEvent) {
             val scale = layer.contentScale.toDouble()
             view.zoom(1.2.pow(-event.preciseWheelRotation), event.x * scale, event.y * scale)
@@ -325,6 +331,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock) {
         override fun keyPressed(event: KeyEvent) {
             if (event.keyCode == KeyEvent.VK_0) view.showAll()
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)
+            if (event.keyCode == KeyEvent.VK_T) demo.nextTerrain()
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
             DRAWING_KEYS[event.keyCode]?.let(demo::drawingKey)

@@ -32,6 +32,15 @@ card, and keep the window visible.
 **Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
 file from your computer. On the desktop, B changes the background, and `-Pfile=map.mbtiles` opens a file.
 
+**Terrain** shows heights from DTED files as a coloured map, a gray height map or hill shading, with
+the height under the pointer. It starts with a part of the Alps. **Open map file** also takes DTED
+files, several at once. On the desktop, T changes the terrain, and `-Pfile=folder` opens all DTED files
+in a folder.
+
+**Draw** in the browser opens the drawing tools, with undo, and **Save** and **Open** for GeoJSON files.
+On the desktop, D goes through the tools, Enter ends a line or an area, Escape cancels, Delete removes
+the selected shape, Z and Y undo and redo, and X adds examples.
+
 ## Web page
 
 `site/index.html` is the project page, <https://theaob.github.io/gis/>. Each push to `main` publishes
@@ -47,16 +56,17 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, equirectangular, UTM, polar stereographic | 36 KB |
+| `core` | Geometry in flat arrays, Web Mercator, equirectangular, UTM, polar stereographic, distances and directions | 52 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, icons, labels, clustering, line and raster layers, renderer for OpenGL and WebGL | 131 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF. Optional | 138 KB |
+| `map` | View, moving items, icons, labels, clustering, shapes, line and raster layers, renderer for OpenGL and WebGL | 224 KB |
+| `drawing` | Drawing and editing shapes by pointer, and saving them as GeoJSON. Optional | 45 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 168 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 223 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 ## How it works
@@ -91,6 +101,63 @@ val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
   EPSG:4326, 3857, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
 - Your own source is a class with one function, `TileSource.load`.
 - Show `attribution` on the map. In a browser, a server must allow other websites to use it (CORS).
+
+## Terrain
+
+```kotlin
+val files = File("dted").walk().filter { it.extension == "dt1" }.map { DtedFile.open(FileSource(it)) }
+val terrain = DtedSource(files.toList())                     // opening files suspends
+val layer = RasterLayer(terrain)
+scene.addRaster(layer)
+
+terrain.heightAt(7.5, 46.5)                                  // metres above sea level, or null
+terrain.style = HeightStyle.SHADING                          // or RELIEF, gray(0.0, 4000.0), or your own
+layer.reload()
+```
+
+- Reads DTED levels 0, 1 and 2, piece by piece. Files of different levels can be mixed. The finest one
+  that knows a height is used, and gaps stay clear or show the next coarser file.
+- `heightAt` gives the heights in the file, and mixes the four nearest ones in between.
+- A `HeightStyle` sets the colours for heights, and the strength and direction of the light.
+  `HeightStyle.SHADING` has no colours, so it can lie over a satellite picture.
+- From far away, heights are averages. Of level 2 files, only some columns are read then, so that
+  many files can be shown at once.
+- Checksums in the files are not verified.
+
+## Shapes
+
+```kotlin
+val shapes = ShapeLayer(AwtLabelFont(font))      // in the browser: CanvasLabelFont
+scene.addShapes(shapes)
+
+val circle = Shape(EllipseForm(29.0, 41.0, 50_000.0), text = "No fly zone")
+val id = shapes.add(circle)
+shapes[id] = circle.copy(style = ShapeStyle(lineRgb = 0xFF7A6B, dash = LineDash.DASHED, fillPattern = FillPattern.DIAGONAL))
+scene.shapeAt(x, y)                              // the shape under a pixel
+```
+
+- There are points, lines, polygons with holes, rectangles, circles and ellipses, sectors, and corridors.
+  Lines can have arrowheads, follow the shortest way over the globe (`greatCircle`), and be dashed or
+  dotted. Areas have a colour, an opacity and a pattern. Every shape can have a text.
+- **Shapes follow the projection.** They are kept in degrees and metres, so a circle keeps its radius on
+  the ground in every projection, also across longitude 180 and around a pole.
+- All shapes of a layer are drawn in one go, in the order of the list. `move` changes the order.
+
+The `drawing` module lets the user draw them:
+
+```kotlin
+val editor = ShapeEditor(scene, shapes)
+editor.tool = DrawingTool.POLYGON
+if (!editor.pointerDown(x, y)) moveTheMap()      // also pointerMove and pointerUp, in pixels
+editor.undo()
+
+val text = ShapeJson.write(shapes.ids.mapNotNull { shapes[it] })
+ShapeJson.read(text).forEach(editor::add)
+```
+
+- Click or drag to draw. A selected shape has handles to move, resize and turn it, and to add points.
+- Files are GeoJSON with the simplestyle colours. Other programs show circles, sectors and corridors
+  too, as polygons, and AoB GIS reads them back as what they were.
 
 ## Military symbols
 
@@ -179,6 +246,10 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.3 ms (4.1×) | 5.5 ms (11.5×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.7×) | 44 ms (6.1×) |
+| Projection change, 10,000 shapes, Web Mercator / UTM / polar | 135 / 100 / 202 ms | 343 / 185 / 503 ms |
+| Changing one of 10,000 shapes, before the upload | 0.1 ms | 0.3 ms |
+| Finding the shape under the pointer among 10,000 | 0.2 ms | 0.2 ms |
+| Filling a polygon with 100,000 points | 34 ms | 52 ms |
 | Memory per 2D point (JTS: 45 bytes) | 16.7 bytes | |
 
 AoB GIS reads properties only when you ask for them, which is part of its lead on features.
@@ -188,7 +259,9 @@ Frame rates on real graphics cards are not measured yet.
 ## Known limits of 0.1
 
 - The API will change. Nothing is published to Maven Central.
-- Polygons are drawn as outlines, without a fill.
+- `LineLayer` draws polygons as outlines. Use a `ShapeLayer` to fill them.
+- Shapes: an outline that crosses itself has no defined fill, a radius is at most 10,000 km, and thick
+  see-through lines overlap a little at sharp corners of shapes as large as a continent.
 - Raster maps: no GeoTIFF with 16-bit or decimal values, no WebP on the desktop, no reading of WMS
   capabilities, and no WMTS beyond servers that a tile address can describe.
 - `MovingItems` must be updated on the thread that draws.
@@ -196,3 +269,6 @@ Frame rates on real graphics cards are not measured yet.
 
 Coastlines: [Natural Earth](https://www.naturalearthdata.com/), public domain, through
 [world-atlas](https://github.com/topojson/world-atlas).
+
+Terrain of the demo: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence
+and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
