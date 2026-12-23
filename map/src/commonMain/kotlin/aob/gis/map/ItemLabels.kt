@@ -115,6 +115,10 @@ public class ItemLabels(
     private var gripY = 0f
     private var follows = false
 
+    // The last label that was clicked, for a double click.
+    private var clickedItem = -1
+    private var clickedAt = 0
+
     // The labels of the last frame, from bottom to top: item, left, top, right, bottom.
     private var drawnItems = IntArray(64)
     private var drawnBoxes = FloatArray(64 * 4)
@@ -251,6 +255,23 @@ public class ItemLabels(
     public fun endDrag() {
         draggedItem = -1
         follows = false
+    }
+
+    /**
+     * Ends a drag, and puts the label back in its first place if this was the second click on it in
+     * a short time. Returns true if it did. A click is a [startDrag] without a [dragTo].
+     *
+     * @param nowMillis the time, on any clock that keeps counting.
+     */
+    public fun endDrag(nowMillis: Int): Boolean {
+        val item = if (follows) -1 else draggedItem
+        endDrag()
+        val isSecond = item >= 0 && item == clickedItem && nowMillis - clickedAt in 0..DOUBLE_CLICK_MILLIS
+        clickedItem = if (isSecond) -1 else item
+        clickedAt = nowMillis
+        if (!isSecond || !isMoved(item)) return false
+        resetPosition(item)
+        return true
     }
 
     /** Puts a moved label back in its first place. */
@@ -645,6 +666,7 @@ public class ItemLabels(
 
         /** Overlaps are found on a grid of squares of this many pixels. */
         private const val CELL = 8
+        private const val DOUBLE_CLICK_MILLIS = 400
         private const val DISABLED = 1
         private const val MOVED = 2
         private const val DRAWN = 4

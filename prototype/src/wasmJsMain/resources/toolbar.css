@@ -1,0 +1,40 @@
+/* The toolbar at the top of the page. */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; padding: 4px 12px; background: #122835; }
+h1 { margin: 0 12px 0 0; font-size: 15px; font-weight: 600; }
+.tool-group { display: flex; gap: 2px; padding: 0 8px; border-left: 1px solid #37596b; }
+.tool { position: relative; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1px solid transparent; }
+.tool:hover { background: #1b3a4b; }
+.tool[aria-pressed=true] { background: #cfe9f5; }
+.tool svg, .tools svg {
+  width: 22px; height: 22px; pointer-events: none;
+  fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round;
+}
+.tool[aria-busy=true] svg { animation: busy 1s ease-in-out infinite alternate; }
+@keyframes busy { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .tool[aria-busy=true] svg { animation: none; opacity: .5; } }
+
+/* A menu is a normal select that can't be seen, over its icon. The corner tells it from a button. */
+.tool select { position: absolute; inset: 0; width: 100%; min-height: 0; height: 100%; padding: 0; opacity: 0; cursor: pointer; }
+.tool:has(select)::after {
+  content: ""; position: absolute; right: 3px; bottom: 3px; border: 3px solid; border-color: transparent currentColor currentColor transparent;
+}
+.tool:has(select:focus-visible) { outline: 3px solid #ffd166; outline-offset: 1px; }
+.tool:has(select:disabled) { opacity: .5; }
+
+#status {
+  flex: 1 1 200px; min-width: 0; margin: 0; padding: 0 8px; font-size: 14px; font-variant-numeric: tabular-nums; color: #b4cbd6;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#tip {
+  position: fixed; z-index: 10; margin: 0; padding: 4px 10px; background: #e4eff4; color: #0b1a24; font-size: 14px;
+  white-space: nowrap; pointer-events: none;
+}
+#tip[hidden] { display: none; }
+
+@media (max-width: 600px) {
+  header { padding: 4px; }
+  #status { flex-basis: 120px; }
+  h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+  .tool-group { padding: 0 3px; gap: 0; }
+  .tool-group:first-of-type { border-left: 0; }
+}

@@ -40,6 +40,9 @@ public class MapScene(
      */
     public var clustering: ItemClustering? = null
 
+    /** Shows where each item is heading. Null, the default, shows nothing. */
+    public var headings: HeadingLines? = null
+
     /** Marks some items with a frame. Null, the default, marks none. */
     public var highlights: ItemHighlights? = null
         set(value) {

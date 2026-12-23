@@ -148,6 +148,12 @@ fun showSymbols(onDone: (String) -> Unit): Unit = loadSymbolSource(
 @JsExport
 fun showArrows(): Unit = demo.showArrows()
 
+/** Heading lines are hidden at first. */
+@JsExport
+fun showHeadings(on: Boolean) {
+    demo.showsHeadings = on
+}
+
 /** Labels are hidden at first. @param mode 0 hides them, 1 shows those that fit, 2 shows all. */
 @JsExport
 fun showLabels(mode: Int) {
@@ -194,10 +200,18 @@ fun dragLabel(x: Double, y: Double) {
     demo.labels?.dragTo(x.toFloat(), y.toFloat())
 }
 
+/** Lets go of a label. Returns true if this was a double click, which puts the label back. */
 @JsExport
-fun endLabelDrag() {
+fun endLabelDrag(time: Double): Boolean = demo.labels?.endDrag(time.toInt()) ?: false
+
+/** Lets go of a label when something else begins, such as a pinch. */
+@JsExport
+fun cancelLabelDrag() {
     demo.labels?.endDrag()
 }
+
+@JsExport
+fun isLabelMoved(item: Int): Boolean = demo.labels?.isMoved(item) ?: false
 
 @JsExport
 fun resetLabel(item: Int) {

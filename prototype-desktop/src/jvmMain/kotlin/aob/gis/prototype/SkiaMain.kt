@@ -39,6 +39,8 @@ import org.jetbrains.skiko.SkiaLayer
 import org.jetbrains.skiko.SkikoRenderDelegate
 import java.awt.BorderLayout
 import java.awt.Dimension
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
@@ -69,23 +71,42 @@ fun main(args: Array<String>) = SwingUtilities.invokeLater {
     val demo = createDemo(WINDOW_WIDTH, WINDOW_HEIGHT, ratio)
     demo.openFile(args)
     val clock = Clock()
-    layer.renderDelegate = SkiaPainter(demo, layer, frame, clock, "--benchmark" in args)
     val map = JPanel(BorderLayout())
     map.minimumSize = Dimension(0, 0)
     layer.attachTo(map)
     if ("--benchmark" in args) {
         // The benchmark measures the map alone, at the full size of the window.
         frame.contentPane = map
+        layer.renderDelegate = SkiaPainter(demo, layer, clock, runBenchmark = true) {}
         listenToInput(layer, demo, clock, null)
     } else {
         // The map would cover popups that Swing draws itself.
         JPopupMenu.setDefaultLightWeightPopupEnabled(false)
         ToolTipManager.sharedInstance().isLightWeightPopupEnabled = false
         val list = ItemListPanel(demo) { clock.millis().toInt() }
-        frame.contentPane = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, map, list).apply {
+        val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, map, list).apply {
             resizeWeight = 1.0
             border = null
         }
+        val divider = split.dividerSize
+        list.addComponentListener(object : ComponentAdapter() {
+            override fun componentShown(event: ComponentEvent) {
+                split.dividerSize = divider
+                split.resetToPreferredSizes()
+            }
+
+            override fun componentHidden(event: ComponentEvent) {
+                split.dividerSize = 0
+                split.revalidate()
+            }
+        })
+        val tools = MapToolBar(demo, { layer.contentScale }, list) { layer.requestFocusInWindow() }
+        frame.title = "AoB GIS, Skia"
+        frame.contentPane = JPanel(BorderLayout()).apply {
+            add(tools, BorderLayout.NORTH)
+            add(split)
+        }
+        layer.renderDelegate = SkiaPainter(demo, layer, clock, runBenchmark = false, tools::showStatus)
         listenToInput(layer, demo, clock, list)
     }
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
@@ -97,9 +118,9 @@ fun main(args: Array<String>) = SwingUtilities.invokeLater {
 private class SkiaPainter(
     private val demo: Demo,
     private val layer: SkiaLayer,
-    private val window: JFrame,
     private val clock: Clock,
     private val runBenchmark: Boolean,
+    private val showStatus: (String) -> Unit,
 ) : SkikoRenderDelegate {
     private val mesh = MeshBuilder(demo.scene)
     private val itemPaint = Paint()
@@ -121,7 +142,7 @@ private class SkiaPainter(
     private val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
     private var benchmark: Benchmark? = null
     private var lastFrame = Double.NaN
-    private var lastTitle = 0.0
+    private var lastStatus = 0.0
 
     override fun onRender(canvas: Canvas, width: Int, height: Int, nanoTime: Long) {
         val started = clock.millis()
@@ -150,6 +171,7 @@ private class SkiaPainter(
         }
         val now = started.toInt()
         for (shapes in demo.scene.shapes) if (!shapes.aboveItems) drawShapes(canvas, shapes)
+        if (mesh.buildHeadings(now, demo.itemSize(density), demo.iconScale()) > 0) drawMesh(canvas)
         mesh.buildItems(now, demo.itemSize(density), demo.iconScale())
         drawMesh(canvas)
         demo.scene.clustering?.let { drawGroups(canvas, it, now) }
@@ -290,10 +312,10 @@ private class SkiaPainter(
     }
 
     private fun showFrameRate(now: Double) {
-        if (now - lastTitle < 1000 || demo.stats.intervals.size == 0) return
-        lastTitle = now
+        if (now - lastStatus < 1000 || demo.stats.intervals.size == 0) return
+        lastStatus = now
         val rate = (1000 / demo.stats.intervals.percentile(0.5)).roundToInt()
-        window.title = "AoB GIS, Skia, ${demo.describe()}, $rate fps: $HELP"
+        showStatus("${demo.describe()}, $rate fps")
         demo.stats.clear()
     }
 
@@ -365,6 +387,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: Item
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)
             if (event.keyCode == KeyEvent.VK_T) demo.nextTerrain()
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
+            if (event.keyCode == KeyEvent.VK_H) demo.showsHeadings = !demo.showsHeadings
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
             DRAWING_KEYS[event.keyCode]?.let(demo::drawingKey)
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, layer.contentScale)
