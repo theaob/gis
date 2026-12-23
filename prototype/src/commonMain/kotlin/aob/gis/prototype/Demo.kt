@@ -5,6 +5,7 @@ import aob.gis.geometry.GeometryBatch
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
+import aob.gis.map.ItemClustering
 import aob.gis.map.LineLayer
 import aob.gis.map.MapScene
 import aob.gis.map.MapView
@@ -39,6 +40,21 @@ class Demo(landGeoJson: ByteArray, itemCount: Int = ITEM_COUNT, width: Int, heig
         scene.changeProjection(PROJECTIONS[index].second(view))
         // Someone who looks at the whole map wants to see the whole of the next one too.
         if (wasZoomedOut) view.showAll()
+    }
+
+    /** Shows nearby items as one marker, or every item again. */
+    fun groupItems(on: Boolean, pixelRatio: Float) {
+        scene.clustering = if (on) ItemClustering(spacingPixels = 56f * pixelRatio) else null
+    }
+
+    /** Zooms in on the group at a pixel, and returns false if there is none. */
+    fun openGroup(pixelX: Double, pixelY: Double, nowMillis: Int): Boolean {
+        val clustering = scene.clustering ?: return false
+        val group = clustering.groupAt(pixelX, pixelY, nowMillis)
+        if (group < 0) return false
+        val place = scene.view.toGeographic(clustering.screenX(group, nowMillis), clustering.screenY(group, nowMillis))
+        scene.view.lookAt(place[0], place[1], scene.view.metresPerPixel / 4)
+        return true
     }
 
     /** Length of an item in pixels: small enough to see the map behind it, larger when close. */

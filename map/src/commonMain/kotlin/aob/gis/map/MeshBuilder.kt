@@ -16,10 +16,17 @@ public class MeshBuilder(private val scene: MapScene) {
     public var colors: IntArray = IntArray(0)
         private set
 
-    /** Fills [positions] with six corners (two triangles) per item, and returns the item count. */
+    /**
+     * Fills [positions] with six corners (two triangles) per item, and returns the item count.
+     *
+     * With [MapScene.clustering], this leaves out the items in groups. Draw a marker for each group
+     * on top, with the positions, sizes and colours that [ItemClustering] gives.
+     */
     public fun buildItems(nowMillis: Int, sizePixels: Float): Int {
         val items = scene.items
-        val records = items.records
+        val clustering = scene.refreshClustering(nowMillis)
+        val records = clustering?.singleRecords ?: items.records
+        val recordCount = clustering?.singleCount ?: items.capacity
         // Skia takes whole arrays, so unused room at the end is filled with empty triangles.
         if (positions.size != items.capacity * FLOATS_PER_ITEM) positions = FloatArray(items.capacity * FLOATS_PER_ITEM)
         if (colors.size != items.capacity * CORNERS_PER_ITEM) colors = IntArray(items.capacity * CORNERS_PER_ITEM)
@@ -31,7 +38,7 @@ public class MeshBuilder(private val scene: MapScene) {
         val limitX = halfWidth + sizePixels
         val limitY = halfHeight + sizePixels
         var count = 0
-        for (item in 0 until items.capacity) {
+        for (item in 0 until recordCount) {
             val record = item * MovingItems.RECORD_SIZE
             val color = records[record + MovingItems.COLOR]
             if (color == 0) continue

@@ -82,6 +82,7 @@ private fun listenToInput(window: Long, demo: Demo) {
     glfwSetKeyCallback(window) { _, key, _, action, _ ->
         if (action == GLFW_PRESS) {
             if (key == GLFW_KEY_0) view.showAll()
+            if (key == GLFW_KEY_G) demo.groupItems(demo.scene.clustering == null, pixelRatio(window))
             val projection = key - GLFW_KEY_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)
         }

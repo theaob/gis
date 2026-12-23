@@ -7,13 +7,24 @@ import org.lwjgl.system.MemoryUtil
 
 /** Draws with OpenGL 3.3 through LWJGL. Every call needs a current OpenGL context. */
 class OpenGlDevice : GraphicsDevice {
-    private class Pipeline(val program: Int, val attributes: List<Attribute>, val ints: Int, val floats: Int)
+    private class Pipeline(
+        val program: Int,
+        val attributes: List<Attribute>,
+        val blends: Boolean,
+        val ints: Int,
+        val floats: Int,
+    )
     private class Buffer(val buffer: Int, val vertexArray: Int)
 
     private val pipelines = ArrayList<Pipeline>()
     private val buffers = ArrayList<Buffer>()
 
-    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>): Int {
+    override fun createPipeline(
+        vertexShader: String,
+        fragmentShader: String,
+        attributes: List<Attribute>,
+        blends: Boolean,
+    ): Int {
         val program = glCreateProgram()
         for ((type, source) in listOf(GL_VERTEX_SHADER to vertexShader, GL_FRAGMENT_SHADER to fragmentShader)) {
             val shader = glCreateShader(type)
@@ -25,7 +36,7 @@ class OpenGlDevice : GraphicsDevice {
         glLinkProgram(program)
         check(glGetProgrami(program, GL_LINK_STATUS) == GL_TRUE) { glGetProgramInfoLog(program) }
         val ints = glGetUniformLocation(program, "ints")
-        pipelines += Pipeline(program, attributes, ints, glGetUniformLocation(program, "floats"))
+        pipelines += Pipeline(program, attributes, blends, ints, glGetUniformLocation(program, "floats"))
         return pipelines.size - 1
     }
 
@@ -72,11 +83,13 @@ class OpenGlDevice : GraphicsDevice {
         glViewport(0, 0, width, height)
         glClearColor((rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f, 1f)
         glClear(GL_COLOR_BUFFER_BIT)
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
     }
 
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
         val target = pipelines[pipeline]
         glUseProgram(target.program)
+        if (target.blends) glEnable(GL_BLEND) else glDisable(GL_BLEND)
         glUniform4iv(target.ints, ints)
         glUniform4fv(target.floats, floats)
         glBindVertexArray(buffers[buffer].vertexArray)

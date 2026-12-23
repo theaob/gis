@@ -15,7 +15,7 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Desktop, Skia (the engine inside Compose) | `./gradlew :prototype-desktop:runSkia` |
 
 Drag to move, scroll to zoom. In the browser, buttons change the projection. On the desktop, keys
-1 to 4 do, and 0 shows the whole map.
+1 to 4 do, and 0 shows the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
 
 To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
 command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
@@ -39,11 +39,11 @@ python3 -m http.server -d build/site
 | `core` | Geometry in flat arrays, Web Mercator, UTM, polar stereographic | 34 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, line layers, renderer for OpenGL and WebGL | 31 KB |
+| `map` | View, moving items, clustering, line layers, renderer for OpenGL and WebGL | 52 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 111 KB compressed, plus map data.
+The whole browser prototype, with the Kotlin runtime, is 118 KB compressed, plus map data.
 
 ## How it works
 
@@ -55,6 +55,22 @@ The whole browser prototype, with the Kotlin runtime, is 111 KB compressed, plus
   in the world, so items don't shake when zoomed in.
 - **One renderer, thin platforms.** The shaders and the renderer are shared. A platform only
   implements `GraphicsDevice`, about 100 lines.
+
+## Clustering
+
+Clustering is optional and off by default. It shows items that are close together on the screen as
+one marker with their number. The ring shows how much of the group has each item colour.
+
+```kotlin
+scene.clustering = ItemClustering(keepSingle = { item -> item == selected }) // on
+scene.clustering = null                                                      // off
+```
+
+- `minimumItems`, `spacingPixels` and `minimumMetresPerPixel` set when items are grouped.
+- `keepSingle` names items that are always shown by themselves.
+- `groupAt` finds the group under a pixel, and `items` lists what is in it.
+- Items are grouped again four times per second. In between, a marker moves with its items.
+- With `MeshBuilder`, for example in Skia, the app draws the markers. `SkiaMain.kt` shows how.
 
 ## Test and measure
 
@@ -72,6 +88,7 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | --- | --- | --- |
 | Projection change, 100,000 items and 108,000 static points, processor work | 26 ms | 70 ms |
 | Processor work per frame at 60 frames per second, before the upload | 0.3 ms | 1.3 ms |
+| Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.3 ms (4.1×) | 5.5 ms (11.5×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.7×) | 44 ms (6.1×) |
 | Memory per 2D point (JTS: 45 bytes) | 16.7 bytes | |

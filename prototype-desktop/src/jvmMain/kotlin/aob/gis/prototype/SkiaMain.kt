@@ -1,9 +1,14 @@
 package aob.gis.prototype
 
+import aob.gis.map.ItemClustering
 import aob.gis.map.MeshBuilder
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Font
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Paint
+import org.jetbrains.skia.TextLine
 import org.jetbrains.skia.VertexMode
 import org.jetbrains.skiko.SkiaLayer
 import org.jetbrains.skiko.SkikoRenderDelegate
@@ -46,6 +51,8 @@ private class SkiaPainter(
     private val clock = Clock()
     private val itemPaint = Paint()
     private val linePaint = Paint().apply { isAntiAlias = true }
+    private val groupPaint = Paint().apply { isAntiAlias = true }
+    private val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
     private var benchmark: Benchmark? = null
     private var lastFrame = Double.NaN
     private var lastTitle = 0.0
@@ -73,6 +80,7 @@ private class SkiaPainter(
         }
         mesh.buildItems(started.toInt(), demo.itemSize(density))
         canvas.drawVertices(VertexMode.TRIANGLES, mesh.positions, mesh.colors, null, null, BlendMode.DST, itemPaint)
+        demo.scene.clustering?.let { drawGroups(canvas, it, started.toInt()) }
 
         val work = clock.millis() - started
         if (running != null) {
@@ -86,6 +94,32 @@ private class SkiaPainter(
             showFrameRate(started)
         }
         layer.needRender()
+    }
+
+    private fun drawGroups(canvas: Canvas, clustering: ItemClustering, now: Int) {
+        for (group in 0 until clustering.groupCount) {
+            val x = clustering.screenX(group, now).toFloat()
+            val y = clustering.screenY(group, now).toFloat()
+            val radius = clustering.radiusPixels(group)
+            val items = clustering.itemCount(group)
+            var angle = -90f
+            clustering.forEachColor(group) { rgb, count ->
+                val sweep = 360f * count / items
+                groupPaint.color = OPAQUE or rgb
+                canvas.drawArc(x - radius, y - radius, x + radius, y + radius, angle, sweep, true, groupPaint)
+                angle += sweep
+            }
+            groupPaint.color = OPAQUE or Demo.BACKGROUND
+            canvas.drawCircle(x, y, radius * 0.8f, groupPaint)
+            groupPaint.color = OPAQUE or 0xFFFFFF
+            val label = clustering.label(group)
+            // Longer numbers get smaller digits, so that they fit inside the ring.
+            val font = Font(typeface, radius * minOf(0.8f, 2.2f / label.length))
+            val line = TextLine.make(label, font)
+            canvas.drawTextLine(line, x - line.width / 2, y + line.capHeight / 2, groupPaint)
+            line.close()
+            font.close()
+        }
     }
 
     private fun showFrameRate(now: Double) {
@@ -129,6 +163,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo) {
     layer.addKeyListener(object : KeyAdapter() {
         override fun keyPressed(event: KeyEvent) {
             if (event.keyCode == KeyEvent.VK_0) view.showAll()
+            if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, layer.contentScale)
             val projection = event.keyCode - KeyEvent.VK_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)
         }

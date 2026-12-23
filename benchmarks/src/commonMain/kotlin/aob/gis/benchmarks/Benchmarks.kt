@@ -4,6 +4,7 @@ import aob.gis.formats.GeoJson
 import aob.gis.index.PackedRTree
 import aob.gis.map.Attribute
 import aob.gis.map.GraphicsDevice
+import aob.gis.map.ItemClustering
 import aob.gis.map.MapRenderer
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
@@ -24,6 +25,7 @@ internal fun runBenchmarks(platform: String, landGeoJson: ByteArray) {
     projections()
     projectionChange(landGeoJson)
     frameWork(landGeoJson)
+    grouping(landGeoJson)
     parsing(landGeoJson)
     index()
 }
@@ -100,6 +102,23 @@ private fun frameWork(land: ByteArray) {
         now
     }
     println("  One frame of updates (1,667 items), without the upload: ${millis.rounded(3)} ms")
+}
+
+/** Grouping again on every frame, which is what a fast zoom costs at most. */
+private fun grouping(land: ByteArray) {
+    val demo = Demo(land, Demo.ITEM_COUNT, 1920, 1080)
+    // The time stands still, so without a refresh time of 0 only the first frame would group.
+    val clustering = ItemClustering(refreshMillis = 0)
+    demo.scene.clustering = clustering
+    val renderer = MapRenderer(NullDevice(), demo.scene, 0)
+    for ((place, metresPerPixel) in listOf("the whole world" to 1e9, "a region" to 1000.0)) {
+        demo.scene.view.lookAt(33.0, 38.0, metresPerPixel)
+        val millis = measure {
+            renderer.draw(500, 5f)
+            clustering.groupCount.toDouble()
+        }
+        println("  Group 100,000 items, $place (${clustering.groupCount} groups): ${millis.rounded()} ms")
+    }
 }
 
 private fun parsing(land: ByteArray) {
@@ -179,7 +198,7 @@ private fun index() {
 /** Accepts every drawing command and does nothing, so that only our own work is measured. */
 private class NullDevice : GraphicsDevice {
     private var last = 0
-    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>) = last++
+    override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>, blends: Boolean) = last++
     override fun createBuffer(pipeline: Int) = last++
     override fun resizeBuffer(buffer: Int, size: Int) = Unit
     override fun writeBuffer(buffer: Int, data: IntArray, from: Int, to: Int) = Unit
