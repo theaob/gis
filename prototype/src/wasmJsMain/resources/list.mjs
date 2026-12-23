@@ -1,6 +1,7 @@
 // Draws the item list. Which rows and columns there are is decided in Kotlin, by ItemTable. This file
 // only puts the rows that are in sight on the page, so the length of the list makes no difference.
 
+// Pixels. A longer title makes its column wider, see `widthOf`.
 const WIDTHS = { text: 120, choice: 104, number: 104 };
 // Browsers limit how high an element can be. A longer list scrolls in larger steps.
 const MAX_HEIGHT = 8e6;
@@ -9,6 +10,9 @@ const PAINT_MILLIS = 250, REFRESH_MILLIS = 500;
 // lands on another item.
 const HOLD_MILLIS = 1000;
 const CROSSHAIR = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="M8 0v5M8 11v5M0 8h5M11 8h5"/></svg>`;
+
+/** Room for the cells, and for the title with its sort mark. */
+const widthOf = ({ kind, title }) => Math.max(WIDTHS[kind], title.length * 8 + 34);
 
 function make(tag, properties = {}, ...children) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -27,8 +31,8 @@ export function createList(map, panel, button) {
   const rowHeight = matchMedia("(pointer: coarse)").matches ? 40 : 30;
   panel.style.setProperty("--list-row", `${rowHeight}px`);
 
-  const search = make("input", { type: "search", placeholder: "Search names, sides and types", autocomplete: "off" });
-  search.setAttribute("aria-label", "Search the list");
+  const search = make("input", { type: "search", placeholder: "Search", title: "Search names, sides and types", autocomplete: "off" });
+  search.setAttribute("aria-label", "Search names, sides and types");
   const chooser = make("button", { textContent: "Columns" });
   const titles = make("div", { className: "list-line" });
   titles.setAttribute("role", "row");
@@ -44,10 +48,11 @@ export function createList(map, panel, button) {
   const scroll = make("div", { className: "list-scroll" }, table);
   const status = make("p", { className: "list-status" });
   status.setAttribute("role", "status");
-  const center = make("button", { textContent: "Centre on map" });
-  const all = make("button", { textContent: "Highlight all" });
-  const none = make("button", { textContent: "Clear highlights" });
-  const unfilter = make("button", { textContent: "Clear filters" });
+  const center = make("button", { textContent: "Centre", title: "Centre the map on the highlighted items" });
+  const all = make("button", { textContent: "Highlight all", title: "Highlight all items in the list" });
+  const none = make("button", { textContent: "Clear", title: "Clear highlights" });
+  const unfilter = make("button", { textContent: "✕", title: "Clear search and filters", hidden: true });
+  unfilter.setAttribute("aria-label", unfilter.title);
   const filterButton = make("button", { textContent: "Filters" });
   const closeDrawer = make("button", { textContent: "Close" });
   const filters = make("div");
@@ -60,8 +65,7 @@ export function createList(map, panel, button) {
   edge.setAttribute("aria-orientation", "vertical");
   edge.setAttribute("aria-label", "Width of the list");
   panel.append(
-    make("div", { className: "list-tools" }, search, filterButton, chooser),
-    make("div", { className: "list-tools" }, center, all, none, unfilter),
+    make("div", { className: "list-tools" }, search, filterButton, unfilter, chooser, center, all, none),
     make("div", { className: "list-main" }, scroll, drawer), status, edge,
   );
 
@@ -83,7 +87,7 @@ export function createList(map, panel, button) {
   for (const column of columns.values()) {
     const arrow = make("span");
     arrow.setAttribute("aria-hidden", "true");
-    const sort = make("button", { title: "Click to sort, drag to move" }, column.title, arrow);
+    const sort = make("button", { title: "Click to sort by this column, drag to move it" }, column.title, arrow);
     column.arrow = arrow;
     column.titleCell = make("div", { className: `list-title ${column.kind}` }, sort);
     column.titleCell.setAttribute("role", "columnheader");
@@ -153,8 +157,8 @@ export function createList(map, panel, button) {
   function applyLayout() {
     layout = map.listLayout().split(",").map(id => columns.get(id));
     for (const column of columns.values()) if (!layout.includes(column)) column.clear();
-    panel.style.setProperty("--list-columns", layout.map(column => `minmax(${WIDTHS[column.kind]}px, 1fr)`).join(" "));
-    table.style.minWidth = `${layout.reduce((sum, column) => sum + WIDTHS[column.kind], 36)}px`;
+    panel.style.setProperty("--list-columns", layout.map(column => `minmax(${widthOf(column)}px, 1fr)`).join(" "));
+    table.style.minWidth = `${layout.reduce((sum, column) => sum + widthOf(column), 36)}px`;
     titles.replaceChildren(make("div"), ...layout.map(column => column.titleCell));
     filters.replaceChildren(...layout.map(column => column.filterField));
     table.setAttribute("aria-colcount", layout.length);
@@ -325,8 +329,9 @@ export function createList(map, panel, button) {
     for (const column of layout) {
       const direction = sorted === column.id ? "ascending" : sorted === `-${column.id}` ? "descending" : "none";
       column.titleCell.setAttribute("aria-sort", direction);
+      column.titleCell.classList.toggle("sorted", direction !== "none");
       column.titleCell.classList.toggle("filtered", column.filtered);
-      const arrow = { ascending: "▲", descending: "▼", none: "" }[direction];
+      const arrow = { ascending: "▲", descending: "▼", none: "↕" }[direction];
       if (column.arrow.textContent !== arrow) column.arrow.textContent = arrow;
     }
   }

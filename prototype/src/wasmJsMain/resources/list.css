@@ -3,7 +3,7 @@ body { grid-template-columns: minmax(0, 1fr) auto; }
 header { grid-column: 1 / -1; }
 #list {
   position: relative; width: var(--list-width, 580px); max-width: 70vw; min-width: 0; min-height: 0;
-  display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); background: #0f212d; border-left: 1px solid #37596b;
+  display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: #0f212d; border-left: 1px solid #37596b;
 }
 #list[hidden] { display: none; }
 #list input, #list button { font-size: 14px; }
@@ -16,10 +16,10 @@ header { grid-column: 1 / -1; }
 #list input[aria-invalid=true] { border-color: #ff8080; }
 #list :focus-visible { outline: 3px solid #ffd166; outline-offset: -2px; }
 
-.list-tools { display: flex; gap: 8px; padding: 10px 12px; }
-.list-tools input { flex: 1; min-height: 40px; }
-.list-tools + .list-tools { flex-wrap: wrap; padding-top: 0; }
-.list-tools button { min-height: 36px; padding: 0 12px; }
+/* Always one line. A list too narrow for it can scroll the line sideways. */
+.list-tools { display: flex; gap: 6px; padding: 10px 12px; overflow-x: auto; scrollbar-width: thin; }
+#list .list-tools input { flex: 1 0 90px; width: 0; min-height: 36px; }
+.list-tools button { flex: none; min-height: 36px; padding: 0 10px; white-space: nowrap; }
 .list-tools button[aria-expanded=true] { background: #cfe9f5; color: #0b1a24; }
 .list-status { margin: 0; padding: 8px 12px; border-top: 1px solid #37596b; color: #b4cbd6; font-variant-numeric: tabular-nums; }
 
@@ -45,6 +45,8 @@ header { grid-column: 1 / -1; }
   font-weight: 600; text-align: left; white-space: nowrap; touch-action: none; user-select: none;
 }
 .list-title.number button { justify-content: flex-end; }
+.list-title span { font-size: 11px; opacity: .5; }
+.list-title.sorted span, .list-title button:hover span { opacity: 1; }
 .list-title.filtered button { color: #80e0ff; }
 .list-title.dragged { opacity: .4; }
 .list-title.before::before, .list-title.after::after {
@@ -84,6 +86,6 @@ header { grid-column: 1 / -1; }
   #list { width: auto; max-width: none; border-left: 0; border-top: 1px solid #37596b; }
   .list-edge { display: none; }
   /* Leaves room for both the map and the list: what was in several lines can be scrolled sideways. */
-  body:has(#list:not([hidden])) header, .list-tools + .list-tools { flex-wrap: nowrap; overflow-x: auto; }
-  body:has(#list:not([hidden])) header > *, .list-tools + .list-tools > * { flex: none; }
+  body:has(#list:not([hidden])) header { flex-wrap: nowrap; overflow-x: auto; }
+  body:has(#list:not([hidden])) header > * { flex: none; }
 }
