@@ -11,6 +11,7 @@ public object Epsg {
     public fun projection(code: Int): Projection? = when (code) {
         4326 -> Equirectangular
         3857 -> WebMercator
+        6933 -> LambertCylindrical(30.0)
         3413 -> PolarStereographic.ARCTIC
         3031 -> PolarStereographic.ANTARCTIC
         32661 -> PolarStereographic.ups(north = true)

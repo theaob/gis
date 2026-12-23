@@ -5,8 +5,8 @@ import aob.gis.projection.Projection
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.round
+import kotlin.math.sqrt
 
 /** What part of the world is on screen: a projection, a centre, a scale and a size in pixels. */
 public class MapView(projection: Projection, width: Int, height: Int) {
@@ -169,17 +169,36 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     private companion object {
         const val MIN_METRES_PER_PIXEL = 0.05
         const val AREA_STEPS = 8
+        const val STEP = 1e-4
+        const val MAX_SCALE_LATITUDE = 89.9
 
-        /** How many projected metres stand for one real metre at a position. */
+        /**
+         * How many projected metres stand for one real metre at a position. Where that depends on the
+         * direction, it is the middle between them: the square root of how much areas grow.
+         */
         fun scaleFactor(projection: Projection, longitude: Double, latitude: Double): Double {
+            // At a pole there is no east, so measure next to it.
+            val from = latitude.coerceIn(-MAX_SCALE_LATITUDE, MAX_SCALE_LATITUDE)
             // A short step towards the equator, so that it never leaves the map over a pole.
-            val step = if (latitude > 0) -1e-4 else 1e-4
-            val points = doubleArrayOf(longitude, latitude, longitude, latitude + step)
-            projection.forward(points, 0, points, 0, 2)
-            return hypot(points[2] - points[0], points[3] - points[1]) / (metresPerDegree(latitude) * abs(step))
+            val step = if (from > 0) -STEP else STEP
+            val points = doubleArrayOf(longitude, from, longitude, from + step, longitude + STEP, from)
+            projection.forward(points, 0, points, 0, 3)
+            // At the eastern edge of the projection, look to the west.
+            if (points[4].isNaN()) {
+                points[4] = longitude - STEP
+                points[5] = from
+                projection.forward(points, 2, points, 2, 1)
+            }
+            val area = (points[2] - points[0]) * (points[5] - points[1]) - (points[3] - points[1]) * (points[4] - points[0])
+            val realArea = metresPerDegree(from) * metresPerDegreeEast(from) * STEP * STEP
+            return sqrt(abs(area) / realArea)
         }
 
         /** Length of one degree of latitude on WGS 84. */
         fun metresPerDegree(latitude: Double): Double = 111132.954 - 559.822 * cos(2 * latitude * PI / 180)
+
+        /** Length of one degree of longitude on WGS 84. */
+        fun metresPerDegreeEast(latitude: Double): Double =
+            111412.84 * cos(latitude * PI / 180) - 93.5 * cos(3 * latitude * PI / 180)
     }
 }

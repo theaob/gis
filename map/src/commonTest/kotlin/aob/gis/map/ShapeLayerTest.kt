@@ -2,6 +2,7 @@ package aob.gis.map
 
 import aob.gis.projection.Equirectangular
 import aob.gis.projection.Geodesic
+import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
@@ -18,7 +19,7 @@ import kotlin.test.assertTrue
 class ShapeLayerTest {
     private val projections = listOf(
         WebMercator, Equirectangular, TransverseMercator.utm(35, true), TransverseMercator.utm(1, false),
-        PolarStereographic.ARCTIC, PolarStereographic.ANTARCTIC,
+        PolarStereographic.ARCTIC, PolarStereographic.ANTARCTIC, LambertCylindrical(),
     )
     private val noOutline = ShapeStyle(lineWidth = 0f)
 

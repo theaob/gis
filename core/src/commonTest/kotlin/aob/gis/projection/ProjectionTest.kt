@@ -3,6 +3,7 @@ package aob.gis.projection
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** Expected values come from PROJ, through pyproj, as listed in tools/projection_reference.py. */
@@ -36,6 +37,51 @@ class ProjectionTest {
         Case(179.9, 85.0, 20026376.393710, 19971868.880409),
         Case(-70.5, -54.2, -7848024.100926, -7208125.260901),
     )
+
+    @Test
+    fun lambertCylindricalMatchesProj() = check(
+        LambertCylindrical(),
+        Case(0.0, 0.0, 0.000000, 0.000000),
+        Case(29.0, 41.0, 3228265.233005, 4164427.009332),
+        Case(-122.4194, 37.7749, -13627665.271218, 3887355.754453),
+        Case(179.9, 89.0, 20026376.393710, 6362907.365886),
+        Case(-70.5, -54.2, -7848024.100926, -5153591.199094),
+        Case(10.0, 90.0, 1113194.907933, 6363885.331926),
+    )
+
+    @Test
+    fun equalAreaGridOfEpsg6933MatchesProj() = check(
+        assertNotNull(Epsg.projection(6933)),
+        Case(0.0, 0.0, 0.000000, 0.000000),
+        Case(29.0, 41.0, 2798102.127276, 4804640.544947),
+        Case(-122.4194, 37.7749, -11811792.536547, 4484974.050121),
+        Case(179.9, 89.0, 17357881.817136, 7341101.823941),
+        Case(-70.5, -54.2, -6802282.757688, -5945872.786764),
+        Case(10.0, 90.0, 964862.802509, 7342230.136499),
+    )
+
+    @Test
+    fun lambertCylindricalComesBackFromEveryLatitude() {
+        for (standardParallel in listOf(0.0, 30.0, 55.0)) {
+            val projection = LambertCylindrical(standardParallel)
+            for (step in -8999..8999) {
+                val latitude = step / 100.0
+                val back = projection.inverse(projection.forward(doubleArrayOf(12.0, latitude)))
+                assertNear(latitude, back[1], 1e-9, projection.name)
+            }
+        }
+    }
+
+    @Test
+    fun placesBeyondThePolesAreNotOnTheMap() {
+        for (projection in listOf(LambertCylindrical(), Equirectangular)) {
+            val top = projection.bounds.maxY
+            assertNear(90.0, projection.inverse(doubleArrayOf(0.0, top))[1], 1e-6, projection.name)
+            val beyond = projection.inverse(doubleArrayOf(0.0, top + 1000.0, 0.0, -top - 1000.0))
+            assertTrue(beyond[1] > 90.0 && beyond[3] < -90.0, projection.name)
+            assertTrue(projection.forward(beyond).all { it.isNaN() }, projection.name)
+        }
+    }
 
     @Test
     fun utmNorthMatchesProj() = check(

@@ -16,7 +16,7 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
 name, and in the Skia window also its key. An icon with a small corner opens a menu. The OpenGL window
-has only the keys. The **projection** can also be changed with keys 1 to 4 on the desktop, and 0 shows
+has only the keys. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
 the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
 
 The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
@@ -63,7 +63,7 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, equirectangular, UTM, polar stereographic, distances and directions | 52 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances and directions | 52 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, renderer for OpenGL and WebGL | 232 KB |
@@ -81,6 +81,8 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
 
 - **Positions are longitude and latitude.** The projection belongs to the view. When it changes,
   every item and line is projected again before the next frame.
+- **Equal areas or plain degrees.** `LambertCylindrical()` shows every area at its true size compared with the
+  others. `Equirectangular` is the geographic projection, longitude and latitude as x and y.
 - **The graphics card moves the items.** An update stores a position and a speed. Between updates
   the shader works out where each item is, so an item without news costs nothing.
 - **Coordinates go to the graphics card as 32-bit whole numbers**, accurate to about 1 cm anywhere
@@ -110,7 +112,7 @@ val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
 - **No extra libraries.** MBTiles and GeoTIFF are read in pure Kotlin, piece by piece, so files can be
   larger than the memory.
 - GeoTIFF works with up to 8 bits per colour, uncompressed or with Deflate, LZW, PackBits or JPEG, in
-  EPSG:4326, 3857, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
+  EPSG:4326, 3857, 6933, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
 - Your own source is a class with one function, `TileSource.load`.
 - Show `attribution` on the map. In a browser, a server must allow other websites to use it (CORS).
 
