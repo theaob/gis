@@ -7,7 +7,6 @@
 { "imports": { "@armyc2.c5isr.renderer/mil-sym-ts-web": "./vendors/@armyc2.c5isr.renderer/mil-sym-ts-web/C5Ren.mjs" } }
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="list.css">
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -16,17 +15,10 @@
     background: #0b1a24; color: #e4eff4; font: 15px/1.45 system-ui, sans-serif;
     display: grid; grid-template-rows: auto minmax(0, 1fr);
   }
-  header {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
-    padding: 10px 16px; background: #122835;
-  }
-  h1 { margin: 0; font-size: 17px; font-weight: 600; }
-  #projections { display: flex; flex-wrap: wrap; }
   button {
     min-height: 40px; padding: 0 14px; border: 1px solid #37596b; background: transparent;
     color: inherit; font: inherit; cursor: pointer;
   }
-  #projections button { margin-left: -1px; }
   label { display: flex; align-items: center; gap: 8px; }
   select {
     min-height: 40px; padding: 0 10px; border: 1px solid #37596b; background: #122835;
@@ -53,13 +45,12 @@
   #left > :not(#hint) { pointer-events: auto; }
   #problem {
     margin: 0;
-    padding: 10px 14px; background: #3d1f1af2; border: 1px solid #a5583f; overflow-wrap: anywhere;
+    padding: 10px 14px; background: #3d1f1af2; border: 1px solid #a5583f; overflow-wrap: anywhere; white-space: pre-line;
   }
   button:hover { background: #1b3a4b; }
   button[aria-pressed=true] { background: #cfe9f5; color: #0b1a24; }
   button:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
   button:disabled { opacity: .5; cursor: default; }
-  #status { margin: 0; font-variant-numeric: tabular-nums; color: #b4cbd6; }
   main { position: relative; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   canvas:active { cursor: grabbing; }
@@ -94,30 +85,39 @@
   #item div { display: flex; gap: 8px; }
   #report p { margin: 0 0 12px; white-space: pre-line; user-select: text; }
 </style>
+<link rel="stylesheet" href="toolbar.css">
+<link rel="stylesheet" href="list.css">
 </head>
 <body>
 <header>
-  <h1>AoB GIS prototype</h1>
-  <div id="projections" role="group" aria-label="Map projection"></div>
-  <label>Background <select id="background" disabled></select></label>
-  <label>Terrain <select id="terrain" disabled></select></label>
-  <button id="open" title="MBTiles, GeoTIFF or DTED. Several DTED files can be opened together." disabled>Open map file</button>
-  <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
-  <button id="symbols" aria-pressed="false" disabled>Symbols</button>
-  <label>Labels
-    <select id="labels" disabled>
+  <h1>AoB GIS</h1>
+  <div class="tool-group" role="group" aria-label="Map">
+    <label class="tool" data-tip="Projection"><svg aria-hidden="true"><use href="icons.svg#projection"/></svg><select id="projection" aria-label="Projection" disabled></select></label>
+    <label class="tool" data-tip="Background"><svg aria-hidden="true"><use href="icons.svg#background"/></svg><select id="background" aria-label="Background" disabled></select></label>
+    <label class="tool" data-tip="Terrain"><svg aria-hidden="true"><use href="icons.svg#terrain"/></svg><select id="terrain" aria-label="Terrain" disabled></select></label>
+    <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF or DTED" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
+    <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
+  </div>
+  <div class="tool-group" role="group" aria-label="Items">
+    <button id="symbols" class="tool" data-tip="Military symbols" aria-label="Military symbols" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#symbols"/></svg></button>
+    <label class="tool" data-tip="Labels"><svg aria-hidden="true"><use href="icons.svg#labels"/></svg><select id="labels" aria-label="Labels" disabled>
       <option value="0">Hidden</option>
       <option value="1" selected>Where they fit</option>
       <option value="2">All</option>
-    </select>
-  </label>
-  <button id="draw" aria-pressed="false" aria-controls="drawing" disabled>Draw</button>
-  <button id="group" title="Click a group to zoom in" aria-pressed="false" disabled>Group nearby items</button>
-  <button id="listButton" aria-pressed="false" aria-controls="list" disabled>Item list</button>
-  <button id="debugButton" aria-pressed="false" aria-controls="debug" disabled>Debug</button>
-  <button id="run" disabled>Run benchmark</button>
+    </select></label>
+    <button id="group" class="tool" data-tip="Group nearby items" aria-label="Group nearby items" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#group"/></svg></button>
+  </div>
+  <div class="tool-group" role="group" aria-label="Tools">
+    <button id="draw" class="tool" data-tip="Draw shapes" aria-label="Draw shapes" aria-pressed="false" aria-controls="drawing" disabled><svg aria-hidden="true"><use href="icons.svg#draw"/></svg></button>
+  </div>
   <p id="status" role="status">Loading the map</p>
+  <div class="tool-group" role="group" aria-label="Panels">
+    <button id="listButton" class="tool" data-tip="Item list" aria-label="Item list" aria-pressed="false" aria-controls="list" disabled><svg aria-hidden="true"><use href="icons.svg#list"/></svg></button>
+    <button id="debugButton" class="tool" data-tip="Debug: number of symbols and updates" aria-label="Debug: number of symbols and updates" aria-pressed="false" aria-controls="debug" disabled><svg aria-hidden="true"><use href="icons.svg#debug"/></svg></button>
+    <button id="run" class="tool" data-tip="Run benchmark" aria-label="Run benchmark" disabled><svg aria-hidden="true"><use href="icons.svg#benchmark"/></svg></button>
+  </div>
 </header>
+<p id="tip" aria-hidden="true" hidden></p>
 <main>
   <canvas id="map" aria-label="Map with moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
   <div id="left">
@@ -162,6 +162,7 @@
 <script type="module">
   import { setupDrawing } from "./drawing.mjs";
   import { createList } from "./list.mjs";
+  import { setupTips } from "./toolbar.mjs";
 
   const element = id => document.getElementById(id);
   const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
@@ -171,8 +172,15 @@
   let items = Math.max(1, Math.min(MAX_ITEMS, Number(new URLSearchParams(location.search).get("items")) || 100000));
   items = Math.round(items);
 
+  setupTips(document.querySelector("header"), element("tip"));
+
+  // What stopped the map. Nothing shown later may cover it.
+  let failure = "";
   function fail(problem) {
-    status.textContent = problem;
+    failure = problem;
+    status.textContent = "";
+    element("problem").textContent = problem;
+    element("problem").hidden = false;
   }
 
   async function open() {
@@ -201,23 +209,10 @@
     resize();
     map.start(gl, land, items, canvas.width, canvas.height);
 
-    const buttons = names.map((name, index) => {
-      const button = document.createElement("button");
-      button.textContent = name;
-      button.onclick = () => choose(index);
-      element("projections").append(button);
-      return button;
-    });
-    function choose(index) {
-      map.changeProjection(index);
-      mark(index);
-    }
-    let shownProjection = 0;
-    function mark(index) {
-      shownProjection = index;
-      buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
-    }
-    mark(0);
+    const projection = element("projection");
+    projection.append(...names.map((name, index) => new Option(name, index)));
+    projection.onchange = () => map.changeProjection(Number(projection.value));
+    projection.disabled = false;
 
     const background = element("background"), file = element("file");
     const backgrounds = map.backgroundNames().split("\n");
@@ -303,9 +298,9 @@
         background.value = index;
       }
       // Opening a file can change the projection, if the current one can't show its place.
-      if (shownProjection !== map.projectionIndex()) mark(map.projectionIndex());
+      if (projection.value !== String(map.projectionIndex())) projection.value = map.projectionIndex();
       const credit = [map.backgroundCredit(), map.terrainCredit()].filter(text => text).join(" · ");
-      const problem = [map.backgroundProblem(), map.terrainProblem(), sampleProblem].filter(text => text).join("\n");
+      const problem = [failure, map.backgroundProblem(), map.terrainProblem(), sampleProblem, symbolProblem].filter(text => text).join("\n");
       // Map files can contain markup in their credit, so only its text is shown.
       element("credit").textContent = new DOMParser().parseFromString(credit, "text/html").body.textContent;
       element("credit").hidden = !credit;
@@ -316,12 +311,15 @@
     const symbols = element("symbols"), labels = element("labels");
     const setPressed = (button, on) => button.setAttribute("aria-pressed", on);
     const isPressed = button => button.getAttribute("aria-pressed") === "true";
+    let symbolProblem = "";
     function loadSymbols() {
       symbols.disabled = true;
-      symbols.textContent = "Loading symbols";
+      symbols.setAttribute("aria-busy", true);
+      symbolProblem = "";
       map.showSymbols(problem => {
         symbols.disabled = running;
-        symbols.textContent = problem ? "Symbols could not load" : "Symbols";
+        symbols.removeAttribute("aria-busy");
+        symbolProblem = problem ? "The military symbols could not be loaded." : "";
         setPressed(symbols, !problem);
         if (problem) console.error(problem);
       });
@@ -532,8 +530,7 @@
       list.pause(true);
       run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
-      buttons.forEach(button => button.disabled = true);
-      background.disabled = terrain.disabled = element("open").disabled = true;
+      projection.disabled = background.disabled = terrain.disabled = element("open").disabled = true;
       element("report").hidden = true;
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
       const card = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
@@ -544,9 +541,7 @@
       list.pause(false);
       run.disabled = symbols.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
-      buttons.forEach(button => button.disabled = false);
-      background.disabled = terrain.disabled = element("open").disabled = false;
-      mark(0);
+      projection.disabled = background.disabled = terrain.disabled = element("open").disabled = false;
       element("reportText").textContent = report;
       element("report").hidden = false;
     }
@@ -572,7 +567,7 @@
         element("hint").hidden = hasDragged || running || drawing.active || map.labelCount() === 0;
         const speed = map.readStats();
         const groups = grouped ? `. ${map.groupCount()} groups` : "";
-        status.textContent = running
+        status.title = status.textContent = running
           ? "Benchmark running, about 30 seconds. Keep this page visible."
           : `${items.toLocaleString("en")} moving items, ${map.projectionName()}. ${speed}${groups}`;
       }

@@ -127,21 +127,26 @@ internal class PointerInput(private val demo: Demo) {
 
 internal fun loadLand(): ByteArray = loadResource("/land.geojson")
 
-private fun loadResource(name: String): ByteArray =
+internal fun loadResource(name: String): ByteArray =
     checkNotNull(Demo::class.java.getResourceAsStream(name)) { "$name is missing" }.use { it.readBytes() }
 
-/**
- * Opens the map file that was named on the command line, if there is one. A folder can have any
- * number of DTED files, also in folders inside it.
- */
+/** Opens the map file that was named on the command line, if there is one. */
 internal fun Demo.openFile(args: Array<String>) {
     val file = args.firstOrNull { !it.startsWith("--") }?.let(::File) ?: return
-    val terrain = file.walk().filter { Terrain.isDted(it.name) }.sorted().toList()
-    when {
-        terrain.isNotEmpty() -> terrain(terrain.map { it.name to FileSource(it) }, "")
-        file.isDirectory -> System.err.println("$file has no DTED files")
-        else -> background.open(file.name, FileSource(file))
-    }
+    val problem = openFiles(listOf(file))
+    if (problem.isNotEmpty()) System.err.println(problem)
+}
+
+/**
+ * Opens a map file, or DTED files. A folder can have any number of DTED files, also in folders
+ * inside it. Returns what went wrong, or an empty text.
+ */
+internal fun Demo.openFiles(files: List<File>): String {
+    val terrain = files.flatMap { it.walk() }.filter { Terrain.isDted(it.name) }.distinct().sorted()
+    if (terrain.isNotEmpty()) terrain(terrain.map { it.name to FileSource(it) }, "")
+    val map = files.firstOrNull { it.isFile && !Terrain.isDted(it.name) }
+    if (map != null) background.open(map.name, FileSource(map))
+    return if (terrain.isEmpty() && map == null) "${files.joinToString()} has no DTED files" else ""
 }
 
 private fun Demo.terrain(files: List<Pair<String, ByteSource>>, credit: String) {
@@ -149,19 +154,22 @@ private fun Demo.terrain(files: List<Pair<String, ByteSource>>, credit: String) 
     terrain.open(files, credit)
 }
 
-/** Shows the terrain in the next way. The first time, it loads the terrain that comes with the demo. */
-internal fun Demo.nextTerrain() {
-    if (terrain.isEmpty) {
+/** Shows the terrain in the next way. */
+internal fun Demo.nextTerrain() = chooseTerrain(TerrainLook.entries[(terrain.look.ordinal + 1) % TerrainLook.entries.size])
+
+/** The first time, it loads the terrain that comes with the demo. */
+internal fun Demo.chooseTerrain(look: TerrainLook) {
+    if (terrain.isEmpty && look != TerrainLook.HIDDEN) {
         val files = Terrain.SAMPLE.map { it to MemorySource(loadResource("/terrain/$it")) }
-        return terrain(files, Terrain.SAMPLE_CREDIT)
+        terrain(files, Terrain.SAMPLE_CREDIT)
     }
-    terrain.look = TerrainLook.entries[(terrain.look.ordinal + 1) % TerrainLook.entries.size]
+    terrain.look = look
 }
 
 internal fun Demo.nextBackground(pixelRatio: Float) =
     background.choose((Background.NAMES.indexOf(background.name) + 1) % Background.NAMES.size, pixelRatio)
 
-/** Items, projection, background with its credit, and what went wrong, for the title of the window. */
+/** Items, projection, background with its credit, and what went wrong, for the title or the toolbar of the window. */
 internal fun Demo.describe(): String =
     listOf("$itemCount items", "${feed.updatesPerSecond} updates/s each", scene.view.projection.name,
         if (drawing.isActive) "drawing: ${drawing.editor.tool.name.lowercase().replace('_', ' ')}" else "",
