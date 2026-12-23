@@ -8,9 +8,6 @@ import aob.gis.map.TileSource
 import aob.gis.projection.Epsg
 import aob.gis.projection.Equirectangular
 import aob.gis.projection.Projection
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -41,12 +38,7 @@ public class GeoTiffSource private constructor(
     override suspend fun load(zoom: Int, column: Int, row: Int): RasterImage? {
         enterFileThread()
         // One tile at a time, because neighbours often need the same blocks.
-        gate.enter()
-        try {
-            return readTile(zoom, column, row)
-        } finally {
-            gate.leave()
-        }
+        return gate.pass { readTile(zoom, column, row) }
     }
 
     private suspend fun readTile(zoom: Int, column: Int, row: Int): RasterImage? {
@@ -129,21 +121,6 @@ public class GeoTiffSource private constructor(
             blockPixels -= checkNotNull(blocks.remove(oldest)).size
         }
         return block
-    }
-
-    /** Lets one coroutine through at a time. All of them run on the same thread. */
-    private class Gate {
-        private var isTaken = false
-        private val waiting = ArrayDeque<Continuation<Unit>>()
-
-        suspend fun enter() {
-            if (isTaken) suspendCoroutine { waiting += it } else isTaken = true
-        }
-
-        fun leave() {
-            val next = waiting.removeFirstOrNull()
-            if (next == null) isTaken = false else next.resume(Unit)
-        }
     }
 
     public companion object {
