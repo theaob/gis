@@ -320,7 +320,7 @@ public class MeshBuilder(private val scene: MapScene) {
         val place = ScreenPlacement(scene, 0)
         val world = (WorldGrid.RANGE * place.scale).toFloat()
         val shapes = ShapeBatches(layer, place, painter)
-        layer.forEachInSight(place, view) { from, to ->
+        layer.forEachInSight(place) { from, to ->
             if (place.globe != null) return@forEachInSight shapes.drawOnGlobe(from, to, place.globe, view)
             shapes.draw(from, to, 0f)
             if (view.projection.wrapsAround && 2 * layer.widest * place.scale + view.width > world) shapes.draw(from, to, -world)

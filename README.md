@@ -31,6 +31,10 @@ title to sort by that column, click again to reverse it, and drag it to move the
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
 
+**Tactical graphics**, or C on the desktop, draws the lines and areas of MIL-STD-2525D, such as phase lines,
+objectives and minefields. Search for one, click its points on the map, then change its side, name and times in the panel.
+**Add examples** shows a made-up operation.
+
 **Layers** lists everything on the map from top to bottom. Drag a layer by its dots to put it above or below
 others, switch it on or off, and set its opacity. The button at the end of each line sets the zoom levels at which
 the layer is shown. In the browser, the arrow keys also move a layer.
@@ -120,10 +124,10 @@ python3 -m http.server -d build/site
 | `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances, directions and areas | 60 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 310 KB |
-| `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 62 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 335 KB |
+| `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
-| `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
+| `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
@@ -296,7 +300,7 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
 ```
 
 - Units, equipment, installations, activities and every other symbol with one position can be drawn.
-  `canDraw` tells if the standard has a symbol. Lines and areas (tactical graphics) are not there yet.
+  `canDraw` tells if the standard has a symbol. Lines and areas are [tactical graphics](#tactical-graphics).
 - Items with the same symbol share one picture, so 100,000 of them are still drawn in one go. A map
   has room for a few thousand different pictures.
 - `Amplifier` adds text around a symbol. Text that differs for every item belongs in a label.
@@ -305,6 +309,28 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
   MIL-STD-2525D change 1, codes that start with 11.
 - In the browser, a bundler or an import map has to provide `@armyc2.c5isr.renderer/mil-sym-ts-web`.
   `prototype/src/wasmJsMain/resources/index.html` shows how.
+
+### Tactical graphics
+
+```kotlin
+val source = JavaSymbolSource()                  // in the browser: loadSymbolSource
+val phaseLine = source.graphicTypes.first { it.name == "Phase Line" }
+val iron = TacticalGraphic(phaseLine.code(Identity.FRIEND), mapOf(Amplifier.UNIQUE_DESIGNATION to "IRON"), source)
+shapes.add(Shape(LineForm(points), ShapeStyle(0x80E0FF), symbol = iron))
+
+editor.symbol = iron                             // or let the user draw it
+ShapeJson.read(text) { TacticalGraphic.of(it, source) }
+```
+
+- A tactical graphic is a [shape](#shapes) with a `symbol`. It is drawn, changed, saved and undone like any other shape,
+  in every projection and on the globe.
+- `graphicTypes` has all 265 lines and areas of the control measures. Each knows how many points it needs, which
+  texts it can have, and a hint for the user. Weather graphics are not there.
+- Teeth, arrowheads and texts keep their size on the screen, so a graphic is drawn again when the zoom has settled. Far away,
+  names disappear first, and then only the outline is left.
+- Radii and widths are in metres on the ground, and come from the form of the shape. Altitudes are given in metres
+  and shown in feet, as the standard asks.
+- Anything can be a symbol: `ShapeSymbol` draws lines, texts and pictures on a flat sheet of pixels.
 
 ### Heading lines
 

@@ -69,6 +69,9 @@ internal class MapToolBar(
         })
         main.addGap()
         main.add(toggle("draw", "Draw shapes (D)", { demo.drawing.isActive }) { demo.use(if (demo.drawing.isActive) null else demo.drawing) })
+        main.add(toggle("tactical", "Tactical graphics (C)", { demo.tactical.isActive }) {
+            demo.use(if (demo.tactical.isActive) null else demo.tactical)
+        })
         main.add(toggle("measure", "Measure distances and areas (R)", { demo.measuring.isActive }) {
             demo.use(if (demo.measuring.isActive) null else demo.measuring)
         })
