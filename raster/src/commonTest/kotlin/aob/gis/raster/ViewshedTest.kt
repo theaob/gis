@@ -1,0 +1,174 @@
+package aob.gis.raster
+
+import aob.gis.map.PixelImage
+import aob.gis.projection.Geodesic
+import kotlin.math.abs
+import kotlin.math.sqrt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration
+
+/** Profiles, lines of sight and viewsheds on made-up land, where the right answers are known. */
+class ViewshedTest {
+    /** At the equator, where the heights of a file with 121 rows are 928 m apart to the east. */
+    private val step = Geodesic.between(10.0, 0.5, 10 + 1 / 120.0, 0.5).distance
+
+    /** The sea from longitude 10 to 11, with a wall of 100 m from north to south at column 60. */
+    private val wall = open(dted(10, 0) { column, _ -> if (column == 60) 100 else 0 })
+
+    private fun profile(terrain: DtedSource, vararg points: Double) = await { TerrainProfile.of(terrain, points) }
+
+    private fun viewshed(
+        terrain: DtedSource, longitude: Double, latitude: Double, height: Double, radius: Double,
+        refraction: Refraction = Refraction.LIGHT,
+    ) = await { Viewshed.of(terrain, longitude, latitude, height, radius, refraction, Duration.INFINITE) }
+
+    @Test
+    fun aProfileFollowsTheGround() {
+        val slope = open(dted(10, 0) { column, _ -> column * 10 })
+        val there = profile(slope, 10.0, 0.5, 11.0, 0.5)
+        assertEquals(120 * step, there.length, 1.0)
+        assertEquals(0.0..1200.0, there.range)
+        assertEquals(1200.0, there.climb, 0.1)
+        assertEquals(0.0, there.descent, 0.1)
+        for (i in 0 until there.size) assertEquals(there.distances[i] / step * 10, there.heights[i].toDouble(), 0.1)
+
+        val back = profile(slope, 10.0, 0.5, 10.5, 0.5, 10.0, 0.6)
+        assertEquals(600.0, back.climb, 0.1)
+        assertEquals(600.0, back.descent, 0.1)
+        assertEquals(listOf(10.0, 0.6), back.places.takeLast(2))
+        assertFailsWith<IllegalArgumentException> { back.lineOfSight(2.0, 0.0) }
+    }
+
+    @Test
+    fun manyHeightsAtOnceAreTheSameAsSingleOnes() {
+        val terrain = open(
+            dted(179, 10, columns = 61) { column, row -> column * 7 % 50 + row }, dted(-180, 10) { column, row -> 200 + column + row },
+            dted(-180, 11) { _, _ -> 900 },
+        )
+        val places = doubleArrayOf(179.33, 10.7, 180.0, 10.5, -180.0, 10.25, -179.61, 10.999, -179.5, 11.0, -179.2, 11.4, 20.0, 5.0, Double.NaN, 1.0)
+        val all = await { terrain.heightsAt(places) }
+        for (i in all.indices) {
+            val one = await { terrain.heightAt(places[2 * i], places[2 * i + 1]) }
+            assertEquals(one ?: Double.NaN, all[i].toDouble())
+        }
+        assertEquals(listOf(false, false, false, false, false, false, true, true), all.map { it.isNaN() })
+    }
+
+    @Test
+    fun aWallHidesWhatIsBehindIt() {
+        // 10 columns to the wall, and 20 to the target.
+        val line = assertNotNull(profile(wall, 10 + 50 / 120.0, 0.5, 10 + 70 / 120.0, 0.5).lineOfSight(20.0, 0.0))
+        assertEquals(Sight.HIDDEN, line.sight)
+        val drop = (10 * step) * (10 * step) / (2 * 6_371_008.8 * 7 / 6)
+        // Twice as far, the line rises twice as much, and the ground has dropped four times as far.
+        // The steps of the profile can miss the top of the wall by an eighth of a column.
+        assertEquals(20 + 2 * (80 - drop) + 4 * drop, line.neededHeight, 25.0)
+        assertTrue(line.clearance < -80)
+        assertEquals(10 * step, profile(wall, 10 + 50 / 120.0, 0.5, 10 + 70 / 120.0, 0.5).distances[line.narrowest], step / 8)
+        val higher = assertNotNull(profile(wall, 10 + 50 / 120.0, 0.5, 10 + 70 / 120.0, 0.5).lineOfSight(20.0, line.neededHeight + 0.01))
+        assertEquals(Sight.VISIBLE, higher.sight)
+        assertEquals(0.0, higher.clearance, 0.02)
+        assertEquals(Sight.VISIBLE, higher.ground[1])
+        assertEquals(Sight.HIDDEN, higher.ground.last())
+    }
+
+    @Test
+    fun theHorizonIsWhereTheEarthBendsAway() {
+        val sea = open(dted(10, 0) { _, _ -> 0 })
+        for (refraction in listOf(Refraction.LIGHT, Refraction.RADAR)) {
+            val horizon = sqrt(2 * 6_371_008.8 * refraction.earthFactor * 30)
+            val view = assertNotNull(viewshed(sea, 10.5, 0.5, 30.0, 40_000.0, refraction))
+            for (bearing in 0 until 360 step 15) {
+                val near = destination(10.5, 0.5, bearing.toDouble(), horizon - 1500)
+                val far = destination(10.5, 0.5, bearing.toDouble(), horizon + 2000)
+                assertEquals(Sight.VISIBLE, view.sight(near[0], near[1]), "$bearing")
+                assertEquals(Sight.HIDDEN, view.sight(far[0], far[1]), "$bearing")
+                // From twice the distance, a ship as high as the observer is seen just above the horizon.
+                val ship = destination(10.5, 0.5, bearing.toDouble(), 2 * horizon - 2000)
+                if (2 * horizon < 40_000) assertEquals(Sight.VISIBLE, view.sight(ship[0], ship[1], 31.0), "$bearing")
+            }
+        }
+    }
+
+    @Test
+    fun aViewshedAgreesWithTheLineOfSight() {
+        val view = assertNotNull(viewshed(wall, 10 + 50 / 120.0, 0.5, 20.0, 30_000.0))
+        assertEquals(20.0, view.observerHeight)
+        val far = destination(view.longitude, view.latitude, 90.0, 20 * view.cellSize)
+        val line = assertNotNull(profile(wall, view.longitude, view.latitude, far[0], far[1]).lineOfSight(20.0, 0.0))
+        assertEquals(line.neededHeight, assertNotNull(view.neededHeight(far[0], far[1])), 25.0)
+        assertEquals(Sight.HIDDEN, view.sight(far[0], far[1], line.neededHeight - 25))
+        assertEquals(Sight.VISIBLE, view.sight(far[0], far[1], line.neededHeight + 25))
+        val west = destination(view.longitude, view.latitude, 270.0, 10_000.0)
+        assertEquals(0.0, view.neededHeight(west[0], west[1]))
+        val outside = destination(view.longitude, view.latitude, 270.0, 31_000.0)
+        assertNull(view.neededHeight(outside[0], outside[1]))
+        assertEquals(Sight.UNKNOWN, view.sight(outside[0], outside[1]))
+        val all = Sight.entries.sumOf { view.area(it) }
+        assertEquals(kotlin.math.PI * 9e8, all, 3e7)
+    }
+
+    @Test
+    fun missingHeightsMakeTheAnswerUnknown() {
+        val gap = open(dted(10, 0) { column, _ -> if (column in 60..62) null else if (column == 70) 500 else 0 })
+        val start = 10 + 55 / 120.0
+        val beyond = assertNotNull(profile(gap, start, 0.5, 10 + 66 / 120.0, 0.5).lineOfSight(50.0, 0.0))
+        assertEquals(Sight.UNKNOWN, beyond.sight)
+        val hidden = assertNotNull(profile(gap, start, 0.5, 10 + 75 / 120.0, 0.5).lineOfSight(50.0, 0.0))
+        assertEquals(Sight.HIDDEN, hidden.sight)
+        assertNull(profile(gap, start, 0.5, 10 + 61 / 120.0, 0.5).lineOfSight(50.0, 0.0))
+
+        val view = assertNotNull(viewshed(gap, start, 0.5, 50.0, 30_000.0))
+        assertEquals(Sight.VISIBLE, view.sight(10 + 57 / 120.0, 0.5))
+        assertEquals(Sight.UNKNOWN, view.sight(10 + 61 / 120.0, 0.5))
+        assertNull(view.neededHeight(10 + 61 / 120.0, 0.5))
+        assertEquals(Sight.UNKNOWN, view.sight(10 + 66 / 120.0, 0.5))
+        assertEquals(Sight.HIDDEN, view.sight(10 + 75 / 120.0, 0.5))
+        assertNull(viewshed(gap, 10 + 61 / 120.0, 0.5, 50.0, 30_000.0))
+        assertNull(viewshed(gap, 40.0, 0.5, 50.0, 30_000.0))
+    }
+
+    @Test
+    fun worksAtTheDateLineAndNearAPole() {
+        val flat = open(dted(179, 0) { _, _ -> 10 }, dted(-180, 0) { _, _ -> 10 })
+        val view = assertNotNull(viewshed(flat, 180.0, 0.5, 2000.0, 30_000.0))
+        assertEquals(0.0, view.area(Sight.UNKNOWN) + view.area(Sight.HIDDEN))
+        val north = open(*Array(12) { dted(it, 89, columns = 21) { _, _ -> 10 } })
+        val cold = assertNotNull(viewshed(north, 6.0, 89.5, 2000.0, 3_000.0))
+        assertEquals(0.0, cold.area(Sight.UNKNOWN) + cold.area(Sight.HIDDEN))
+    }
+
+    @Test
+    fun aPictureShowsEachCell() {
+        val view = assertNotNull(viewshed(wall, 10 + 50 / 120.0, 0.5, 20.0, 30_000.0))
+        val style = ViewshedStyle(visibleRgb = 0x00FF00, visibleOpacity = 1f, hiddenRgb = 0xFF0000, hiddenOpacity = 0.5f)
+        val picture = view.picture(style = style)
+        assertEquals(0, picture.grid.maxZoom)
+        val image = await { picture.load(0, 0, 0) } as PixelImage
+        fun pixel(east: Int, north: Int) = image.pixels[(view.reach - north) * image.width + view.reach + east]
+        assertEquals(0xFF00FF00.toInt(), pixel(0, 0))
+        assertEquals(0xFF00FF00.toInt(), pixel(-5, 0))
+        assertEquals(0x80000080.toInt(), pixel(20, 0))
+        assertEquals(0, pixel(view.reach, view.reach))
+    }
+
+    @Test
+    fun aLargePictureIsMadeSmaller() {
+        // 300 cells to each side need three levels.
+        val fine = open(dted(10, 0, columns = 1201, rows = 1201) { _, _ -> 0 })
+        val view = assertNotNull(viewshed(fine, 10.5, 0.5, 5000.0, 28_000.0))
+        val picture = view.picture(style = ViewshedStyle(visibleOpacity = 1f))
+        assertEquals(2, picture.grid.maxZoom)
+        for (zoom in 0..2) {
+            val image = await { picture.load(zoom, 0, 0) } as PixelImage
+            val middle = view.reach shr (2 - zoom)
+            if (middle < 256) assertEquals(0xFF, image.pixels[middle * 256 + middle] ushr 24, "zoom $zoom")
+            assertTrue(abs(image.pixels[0]) == 0)
+        }
+    }
+}

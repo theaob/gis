@@ -19,6 +19,11 @@
   <symbol id="select-new" viewBox="0 0 22 22"><path d="M4 4h14v14H4z"/></symbol>
   <symbol id="select-add" viewBox="0 0 22 22"><path d="M13 9V3H3v10h6M9 9h10v10H9zM14 11.5v5M11.5 14h5"/></symbol>
   <symbol id="select-remove" viewBox="0 0 22 22"><path d="M13 9V3H3v10h6M9 9h10v10H9zM11.5 14h5"/></symbol>
+  <symbol id="sight" viewBox="0 0 22 22"><path d="M2 11c4-7.5 14-7.5 18 0c-4 7.5-14 7.5-18 0zM11 8a3 3 0 1 0 .1 0z"/></symbol>
+  <symbol id="sight-line" viewBox="0 0 22 22"><path d="M3 12a2 2 0 1 0 .1 0zM5 13L18 5M17 3a2 2 0 1 0 .1 0zM8 19l4-5 3 3 2-2 3 4"/></symbol>
+  <symbol id="profile" viewBox="0 0 22 22"><path d="M3 3v16h16M6 15l4-6 3 3 5-7"/></symbol>
+  <symbol id="viewshed" viewBox="0 0 22 22"><path d="M11 18L4 6a14 14 0 0 1 14 0zM7.5 12a7 7 0 0 1 7 0"/></symbol>
+  <symbol id="radar" viewBox="0 0 22 22"><path d="M5 17a8.5 8.5 0 0 1 0-12M17 5a8.5 8.5 0 0 1 0 12M8 14a4.2 4.2 0 0 1 0-6M14 8a4.2 4.2 0 0 1 0 6M11 11h.1"/></symbol>
   <symbol id="layers" viewBox="0 0 22 22"><path d="M11 3l8 4-8 4-8-4zM3 11l8 4 8-4M3 15l8 4 8-4"/></symbol>
   <symbol id="list" viewBox="0 0 22 22"><path d="M8 5h11M8 11h11M8 17h11M3.5 5h.1M3.5 11h.1M3.5 17h.1"/></symbol>
   <symbol id="debug" viewBox="0 0 22 22"><path d="M3 7h9M17 7h2M14.5 4.5v5M3 15h2M10 15h9M7.5 12.5v5"/></symbol>

@@ -1,0 +1,62 @@
+@file:OptIn(kotlin.js.ExperimentalJsExport::class)
+
+package aob.gis.prototype
+
+/* The functions that sighting.mjs calls. */
+
+private val sighting get() = demo.sighting
+
+@JsExport
+fun setSighting(on: Boolean) {
+    if (on) demo.use(sighting) else if (sighting.isActive) demo.use(null)
+}
+
+@JsExport
+fun sightingState(): String = sighting.describe()
+
+/** The profile for a chart of this many pixels as JSON, or an empty text. */
+@JsExport
+fun sightingChart(width: Int): String = sighting.describeChart(width)
+
+/** @param name of a [SightMode]. */
+@JsExport
+fun chooseSightingMode(name: String) {
+    sighting.mode = SightMode.valueOf(name)
+}
+
+/** Heights in metres above the ground, and the radius in kilometres. */
+@JsExport
+fun chooseSightingHeights(observer: Double, target: Double, radius: Double) {
+    sighting.observerHeight = observer
+    sighting.targetHeight = target
+    sighting.radius = radius * 1000
+}
+
+@JsExport
+fun chooseSightingRadar(on: Boolean) {
+    sighting.isRadar = on
+}
+
+/** Shows a place of the profile on the map. @param place one of the chart, or -1 for none. */
+@JsExport
+fun markSighting(place: Int) {
+    sighting.marked = place
+}
+
+/** Returns true if the drag that follows belongs to the tool, not to the map. */
+@JsExport
+fun sightingDown(x: Double, y: Double, touchRadius: Double): Boolean =
+    sighting.down(x.toFloat(), y.toFloat(), touchRadius.toFloat())
+
+@JsExport
+fun sightingMove(x: Double, y: Double): Unit = sighting.move(x.toFloat(), y.toFloat())
+
+@JsExport
+fun sightingUp(x: Double, y: Double): Unit = sighting.up(x.toFloat(), y.toFloat())
+
+@JsExport
+fun sightingCancelPointer(): Unit = sighting.cancelPointer()
+
+/** @param name of a [ToolKey]. Returns false if it does nothing now. */
+@JsExport
+fun sightingKey(name: String): Boolean = sighting.key(ToolKey.valueOf(name))

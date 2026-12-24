@@ -76,6 +76,9 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
             applyLook()
         }
 
+    /** The heights of the open files, also while the layer is hidden. */
+    val source: DtedSource? get() = shown?.source
+
     private val isShown: Boolean get() = layer?.isShownAt(scene.view.metresPerPixel) == true
 
     /** Colours for heights in whole metres, from low to high. Empty if heights have no colours. */

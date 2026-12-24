@@ -20,3 +20,9 @@ internal expect suspend fun decodePixels(bytes: ByteArray): PixelImage
  * nothing in a browser, which has only one thread.
  */
 internal expect suspend fun enterFileThread()
+
+/** Moves the coroutine to a thread for long calculations. Does nothing in a browser. */
+internal expect suspend fun enterWorkThread()
+
+/** Lets a browser draw and handle clicks, because it has only one thread. Does nothing on the desktop. */
+internal expect suspend fun pause()

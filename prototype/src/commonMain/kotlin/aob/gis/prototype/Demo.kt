@@ -104,13 +104,17 @@ class Demo(
     /** The time that the last frame was drawn with. */
     var nowMillis = 0
 
+    val background = Background(scene) { if (projection != 0) changeProjection(0) }
+    val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
+    val sighting = Sighting(scene, terrain, pixelRatio)
+
     val drawing = Drawing(scene, labelFont, pixelRatio)
     val tactical = Tactical(scene, graphicFont, pixelRatio)
     val measuring = Measuring(scene, labelFont, pixelRatio)
     val selecting = Selecting(this, pixelRatio)
 
     /** Everything that can take the pointer from the map. */
-    val tools: List<MapTool> = listOf(drawing, tactical, measuring, selecting)
+    val tools: List<MapTool> = listOf(drawing, tactical, measuring, selecting, sighting)
     val activeTool: MapTool? get() = tools.firstOrNull { it.isActive }
 
     /** Gives the pointer to one tool, or back to the map with null. */
@@ -131,9 +135,6 @@ class Demo(
         if (!tool.secondClick(x, y)) use(null)
         return true
     }
-
-    val background = Background(scene) { if (projection != 0) changeProjection(0) }
-    val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
 
     init {
         scene.highlights = highlights

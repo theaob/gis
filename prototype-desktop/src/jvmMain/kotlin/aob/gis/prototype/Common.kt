@@ -169,6 +169,12 @@ internal fun Demo.chooseTerrain(look: TerrainLook) {
     terrain.look = look
 }
 
+/** Starts the lines of sight, on the terrain that comes with the demo if there is no other. */
+internal fun Demo.startSighting() {
+    if (terrain.isEmpty) chooseTerrain(TerrainLook.RELIEF)
+    use(sighting)
+}
+
 internal fun Demo.nextBackground(pixelRatio: Float) =
     background.choose((Background.NAMES.indexOf(background.name) + 1) % Background.NAMES.size, pixelRatio)
 

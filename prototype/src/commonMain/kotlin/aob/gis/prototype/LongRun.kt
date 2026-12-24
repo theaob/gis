@@ -184,6 +184,8 @@ class LongRun(
             demo.terrain.look = TerrainLook.RELIEF
         },
         Step(58.0) { demo.terrain.look = TerrainLook.SHADING },
+        Step(59.0) { demo.sighting.lookFrom(9.0, 46.5) },
+        Step(61.0) { demo.sighting.clear() },
         Step(62.0) {
             demo.terrain.look = TerrainLook.HIDDEN
             view.showAll()

@@ -18,6 +18,8 @@ private fun daemon(name: String) = { task: Runnable -> Thread(task, name).apply 
 
 private val fileThread = Executors.newSingleThreadExecutor(daemon("aob-gis-files"))
 
+private val workThread = Executors.newSingleThreadExecutor(daemon("aob-gis-analysis"))
+
 private val client: HttpClient by lazy {
     HttpClient.newBuilder()
         .executor(Executors.newFixedThreadPool(4, daemon("aob-gis-network")))
@@ -28,6 +30,11 @@ private val client: HttpClient by lazy {
 
 internal actual suspend fun enterFileThread(): Unit =
     suspendCoroutine { continuation -> fileThread.execute { continuation.resume(Unit) } }
+
+internal actual suspend fun enterWorkThread(): Unit =
+    suspendCoroutine { continuation -> workThread.execute { continuation.resume(Unit) } }
+
+internal actual suspend fun pause() {}
 
 internal actual suspend fun fetchImage(url: String, headers: Map<String, String>): RasterImage? =
     suspendCoroutine { continuation ->
