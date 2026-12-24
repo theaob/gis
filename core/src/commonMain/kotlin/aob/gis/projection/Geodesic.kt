@@ -8,6 +8,7 @@ import kotlin.math.atan2
 import kotlin.math.atanh
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -87,6 +88,56 @@ public object Geodesic {
         toLongitude: Double,
         toLatitude: Double,
     ): GeodesicLine = solve(fromLongitude, fromLatitude, toLongitude, toLatitude, null)
+
+    /**
+     * Writes how far a place lies to the east and to the north of a fixed one into [target], along the
+     * shortest way: the sine and the cosine of its bearing, times its distance. The result is `NaN` if
+     * there is no such latitude, or if the places are on nearly opposite sides of the earth.
+     *
+     * It is [between] without creating objects, for whole maps.
+     *
+     * @param sinU1 sine of the reduced latitude of the fixed place, and [cosU1] its cosine.
+     * @param longitudeDifference in degrees, from the fixed place.
+     */
+    internal fun offset(
+        sinU1: Double, cosU1: Double, longitudeDifference: Double, latitude: Double, target: DoubleArray, at: Int,
+    ) {
+        target[at] = Double.NaN
+        target[at + 1] = Double.NaN
+        if (!(abs(latitude) <= 90.0)) return
+        val difference = (longitudeDifference - 360.0 * round(longitudeDifference / 360.0)) * DEGREES_TO_RADIANS
+        val tanU2 = (1.0 - Wgs84.F) * tan(latitude * DEGREES_TO_RADIANS)
+        val cosU2 = 1.0 / sqrt(1.0 + tanU2 * tanU2)
+        val sinU2 = tanU2 * cosU2
+        var lambda = difference
+        for (round in 0 until MAX_OFFSET_ROUNDS) {
+            val sinLambda = sin(lambda)
+            val cosLambda = cos(lambda)
+            val east = cosU2 * sinLambda
+            val north = cosU1 * sinU2 - sinU1 * cosU2 * cosLambda
+            val sinSigma = sqrt(east * east + north * north)
+            val cosSigma = sinU1 * sinU2 + cosU1 * cosU2 * cosLambda
+            if (sinSigma == 0.0) {
+                if (cosSigma < 0.0) return
+                target[at] = 0.0
+                target[at + 1] = 0.0
+                return
+            }
+            val sigma = atan2(sinSigma, cosSigma)
+            val sinAlpha = cosU1 * east / sinSigma
+            val cos2Alpha = 1.0 - sinAlpha * sinAlpha
+            val cos2Middle = if (cos2Alpha < 1e-15) 0.0 else cosSigma - 2.0 * sinU1 * sinU2 / cos2Alpha
+            val next = difference + longitudeCorrection(sinAlpha, cos2Alpha, sigma, sinSigma, cosSigma, cos2Middle)
+            val isDone = abs(next - lambda) < 1e-12
+            lambda = next
+            if (!isDone) continue
+            val square = cos2Alpha * SECOND_ECCENTRICITY_2
+            val length = B * seriesA(square) * (sigma - correction(seriesB(square), sinSigma, cosSigma, cos2Middle))
+            target[at] = length * east / sinSigma
+            target[at + 1] = length * north / sinSigma
+            return
+        }
+    }
 
     /** @param sphere gets the difference of longitude on the auxiliary sphere, in radians. */
     private fun solve(
@@ -264,6 +315,9 @@ public object Geodesic {
     }
 
     private const val MAX_ROUNDS = 100
+
+    /** Enough up to 178 degrees apart. */
+    private const val MAX_OFFSET_ROUNDS = 30
     private const val SMALL = 1000.0
 
     /** Square of the radius of the sphere with the same area. */

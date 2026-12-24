@@ -1,14 +1,21 @@
 package aob.gis.map
 
 import aob.gis.geometry.Triangulator
+import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Geodesic
+import aob.gis.projection.LambertConformalConic
+import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
+import aob.gis.projection.forward
+import aob.gis.projection.inverse
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.math.sign
+import kotlin.math.sin
 
 /**
  * Turns shapes into the triangles, line pieces and arrowheads that the shape shader draws. All of
@@ -251,6 +258,8 @@ internal class ShapeTessellator(private val projection: Projection, private val 
             parts += hole
         }
 
+        edgeOfMap?.let { return fillInside(it, rings, parts, bandHole, style) }
+
         val below = parts.map { it.clip(1, area.minY, true).clip(1, area.maxY, false) }
         if (below[0].size < 3) return
         // Clipping gives back the same list if there was nothing to cut.
@@ -294,6 +303,11 @@ internal class ShapeTessellator(private val projection: Projection, private val 
             ends[used++] = inner.points.size
         }
         ringEnds = ends
+        fillPoints(ends, used, style)
+    }
+
+    /** Fills what is in [inner]. */
+    private fun fillPoints(ends: IntArray, used: Int, style: ShapeStyle) {
         val points = inner.points
         // Working near 0 keeps the precision for small shapes.
         val baseX = if (points.size > 0) points.x(0) else return
@@ -311,6 +325,215 @@ internal class ShapeTessellator(private val projection: Projection, private val 
                 points.x(a), points.y(a), points.x(b), points.y(b), points.x(c), points.y(c), color, kind,
                 if (grid.isGlobe) MOST_SPLITS else 0,
             )
+        }
+    }
+
+    /**
+     * The edge of a map that is a disc or a fan, or null for other maps. It is a ring that runs to the left.
+     *
+     * Next to the edge, an area on such a map can lie on both sides of what is missing. Cutting it in
+     * degrees would leave edges on top of each other, which are very slow to divide into triangles.
+     */
+    private val edgeOfMap: MapEdge? by lazy(LazyThreadSafetyMode.NONE) {
+        val bounds = projection.bounds
+        val area = projection.area
+        when (projection) {
+            is AzimuthalEquidistant, is PolarStereographic -> {
+                val radius = bounds.width / 2
+                val steps = 720
+                val ring = DoubleArray(2 * steps) {
+                    val angle = 2 * PI * (it / 2) / steps
+                    if (it % 2 == 0) (bounds.minX + bounds.maxX) / 2 + radius * cos(angle) else (bounds.minY + bounds.maxY) / 2 + radius * sin(angle)
+                }
+                MapEdge(ring, projection.inverse(DoubleArray(10) { ring[2 * (it / 2 * steps / 5) + it % 2] }))
+            }
+            is LambertConformalConic -> {
+                // Along the southern side and back along the northern one. One of them is only the tip.
+                val steps = (2 * area.width).toInt()
+                val ring = DoubleArray(4 * (steps + 1)) {
+                    val point = it / 2
+                    val along = (if (point <= steps) point else 2 * steps + 1 - point).toDouble() / steps
+                    if (it % 2 == 0) area.minX + area.width * along else if (point <= steps) area.minY else area.maxY
+                }
+                val far = if (projection.isNorth) area.minY else area.maxY
+                MapEdge(projection.forward(ring), DoubleArray(10) { if (it % 2 == 0) area.minX + area.width * (it + 1) / 10 else far })
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * Fills an area on a map with an [edgeOfMap]. The outline is cut there after it is projected, and what
+     * is left of it is joined along the edge.
+     *
+     * @param parts the outline and the holes as they would be on a map with a left and a right edge.
+     * @param bandHole the ring that runs around a pole on the other side of the area, or -1.
+     */
+    private fun fillInside(
+        edge: MapEdge, rings: List<DoubleArray>, parts: List<PointList>, bandHole: Int, style: ShapeStyle,
+    ) {
+        val clipper = EdgeClipper(edge)
+        val outer = parts[0]
+        val outerTurns = turns(rings[0])
+        // Every ring gets the direction that has the inside of the area on its left.
+        val isLeft = outer.signedArea() > 0
+        clipper.addRing(unwrap(rings[0]), outerTurns, isLeft)
+        if (bandHole >= 0) {
+            val holeTurns = turns(rings[bandHole])
+            clipper.addRing(unwrap(rings[bandHole]), holeTurns, if (holeTurns == outerTurns) !isLeft else isLeft)
+        }
+        for (i in 1 until parts.size) clipper.addRing(parts[i], 0, parts[i].signedArea() < 0)
+        val areas = clipper.areas { longitude, latitude ->
+            parts.indices.all { parts[it].contains(longitude, latitude) == (it == 0) }
+        }
+        for (area in areas) {
+            inner.points.clear()
+            val ends = IntArray(area.size)
+            for ((i, ring) in area.withIndex()) {
+                for (point in 0 until ring.size) inner.points.add(ring.x(point), ring.y(point))
+                ends[i] = inner.points.size
+            }
+            fillPoints(ends, ends.size, style)
+            if (clipper.isWhole) wholeRings = ends
+        }
+    }
+
+    /** True if the ring, or a copy of it some turns further, has a place inside. */
+    private fun PointList.contains(longitude: Double, latitude: Double): Boolean {
+        val first = ceil((minX() - longitude) / 360.0).toInt()
+        val last = floor((maxX() - longitude) / 360.0).toInt()
+        return (first..last).any { hasInside(longitude + 360.0 * it, latitude) }
+    }
+
+    /** Cuts rings at the edge of the map (Weiler and Atherton 1977). */
+    private inner class EdgeClipper(private val edge: MapEdge) :
+        EdgeSplitter(projection, SHORT_EDGE_DEGREES, MAX_ERROR_METRES, longEdge) {
+        /** Rings that don't touch the edge. */
+        private val closed = ArrayList<PointList>()
+
+        /** Pieces of rings, each from one place on the edge to another. */
+        private val pieces = ArrayList<PointList>()
+
+        /** Pieces of the current ring. */
+        private val current = ArrayList<PointList>()
+
+        /** True if the whole area can be seen. */
+        var isWhole = true
+            private set
+
+        /**
+         * Adds a ring that is given in degrees.
+         *
+         * @param turns how often it runs around a pole.
+         * @param forwards false to turn it round.
+         */
+        fun addRing(ring: PointList, turns: Int, forwards: Boolean) {
+            if (ring.size < 2) return
+            val last = ring.size
+            val places = DoubleArray(2 * last + 2)
+            ring.values.copyInto(places, 0, 0, 2 * last)
+            places[2 * last] = ring.x(0) + 360.0 * turns
+            places[2 * last + 1] = ring.y(0)
+            if (!forwards) {
+                for (i in 0 until (last + 1) / 2) for (axis in 0..1) {
+                    val other = 2 * (last - i) + axis
+                    places[2 * i + axis] = places[other].also { places[other] = places[2 * i + axis] }
+                }
+            }
+            val points = DoubleArray(places.size)
+            projection.forward(places, 0, points, 0, last + 1)
+            // Without a rounding error, the ring closes.
+            points[2 * last] = points[0]
+            points[2 * last + 1] = points[1]
+            current.clear()
+            for (i in 0 until last) {
+                addDirectEdge(
+                    places[2 * i], places[2 * i + 1], points[2 * i], points[2 * i + 1],
+                    places[2 * i + 2], places[2 * i + 3], points[2 * i + 2], points[2 * i + 3],
+                )
+            }
+            if (current.size == 1 && current[0].startsAtEndOf(current[0])) {
+                closed += current[0].withoutLast()
+                return
+            }
+            isWhole = false
+            if (current.size > 1 && current[0].startsAtEndOf(current.last())) {
+                val joined = current.removeAt(current.size - 1)
+                for (i in 1 until current[0].size) joined.add(current[0].x(i), current[0].y(i))
+                current[0] = joined
+            }
+            for (piece in current) {
+                // Where such a small piece meets the edge is not certain enough to tell which way to follow it.
+                if (!piece.isSmallerThan(SMALL_PIECE_METRES)) pieces += piece else if (piece.signedArea() > 0) closed += piece
+            }
+        }
+
+        override fun add(x0: Double, y0: Double, x1: Double, y1: Double) {
+            val piece = current.lastOrNull()
+            if (piece != null && piece.x(piece.size - 1) == x0 && piece.y(piece.size - 1) == y0) {
+                piece.add(x1, y1)
+            } else {
+                current += PointList().also {
+                    it.add(x0, y0)
+                    it.add(x1, y1)
+                }
+            }
+        }
+
+        private fun PointList.isSmallerThan(size: Double) =
+            (1 until this.size).all { abs(x(it) - x(0)) < size && abs(y(it) - y(0)) < size }
+
+        private fun PointList.startsAtEndOf(other: PointList) =
+            x(0) == other.x(other.size - 1) && y(0) == other.y(other.size - 1)
+
+        private fun PointList.withoutLast() = PointList(size).also { for (i in 0 until size - 1) it.add(x(i), y(i)) }
+
+        /**
+         * The areas that can be seen, each as an outline and its holes.
+         *
+         * @param isInside tells if a place, in degrees, belongs to the area.
+         */
+        fun areas(isInside: (Double, Double) -> Boolean): List<List<PointList>> {
+            val outlines = ArrayList<PointList>()
+            if (pieces.isNotEmpty()) {
+                joinPieces(outlines)
+            } else {
+                // The edge of the map is then either all inside or all outside.
+                if (edge.isInside(isInside)) {
+                    isWhole = false
+                    outlines += PointList().also { edge.follow(it, 0.0, edge.size.toDouble()) }
+                }
+            }
+            closed.filterTo(outlines) { it.signedArea() > 0 }
+            val sizes = outlines.map { it.signedArea() }
+            val areas = outlines.map { arrayListOf(it) }
+            for (hole in closed) {
+                if (hole.signedArea() > 0) continue
+                val around = outlines.indices.filter { outlines[it].hasInside(hole.x(0), hole.y(0)) }.minByOrNull { sizes[it] }
+                if (around != null) areas[around] += hole
+            }
+            return areas
+        }
+
+        /** Follows the edge of the map from the end of each piece to the left, to where the next one starts. */
+        private fun joinPieces(outlines: MutableList<PointList>) {
+            val starts = DoubleArray(pieces.size) { edge.nearest(pieces[it].x(0), pieces[it].y(0)) }
+            val size = edge.size.toDouble()
+            val isUsed = BooleanArray(pieces.size)
+            for (first in pieces.indices) {
+                if (isUsed[first]) continue
+                val outline = PointList()
+                var piece = first
+                while (!isUsed[piece]) {
+                    isUsed[piece] = true
+                    val points = pieces[piece]
+                    for (i in 0 until points.size) outline.add(points.x(i), points.y(i))
+                    val end = edge.nearest(points.x(points.size - 1), points.y(points.size - 1))
+                    piece = pieces.indices.minBy { (starts[it] - end).mod(size) }
+                    edge.follow(outline, end, end + (starts[piece] - end).mod(size))
+                }
+                outlines += outline
+            }
         }
     }
 
@@ -467,6 +690,7 @@ internal class ShapeTessellator(private val projection: Projection, private val 
         private const val SHORT_EDGE_DEGREES = 0.05
         private const val MAX_ERROR_METRES = 5.0
         private const val MAX_FILL_DEGREES = 120.0
+        private const val SMALL_PIECE_METRES = 10_000.0
         private const val GREAT_CIRCLE_STEP = 20_000.0
         private const val GLOBE_EDGE_DEGREES = 0.15
 
@@ -477,6 +701,65 @@ internal class ShapeTessellator(private val projection: Projection, private val 
         /** Red first in memory. */
         fun toColor(rgb: Int, opacity: Float): Int = ((opacity.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) or
             ((rgb and 0xFF) shl 16) or (rgb and 0xFF00) or ((rgb shr 16) and 0xFF)
+    }
+}
+
+/**
+ * The edge of a map, as a ring of points in projected metres. A position on it is the number of a point,
+ * plus the part of the way to the next one.
+ *
+ * @param places longitude and latitude of five places on it, far from each other.
+ */
+private class MapEdge(private val ring: DoubleArray, private val places: DoubleArray) {
+    val size: Int = ring.size / 2
+
+    /**
+     * True if most of the edge belongs to an area whose outline doesn't cross it. One place is not enough,
+     * because a corner of the area that just reaches over the edge can go unnoticed.
+     */
+    fun isInside(area: (Double, Double) -> Boolean): Boolean =
+        (0 until places.size / 2).count { area(places[2 * it], places[2 * it + 1]) } > places.size / 4
+
+    /** The position next to a point. */
+    fun nearest(x: Double, y: Double): Double {
+        var best = 0.0
+        var bestDistance = Double.POSITIVE_INFINITY
+        for (i in 0 until size) {
+            val j = (i + 1) % size
+            val alongX = ring[2 * j] - ring[2 * i]
+            val alongY = ring[2 * j + 1] - ring[2 * i + 1]
+            val toX = x - ring[2 * i]
+            val toY = y - ring[2 * i + 1]
+            val square = alongX * alongX + alongY * alongY
+            val part = if (square == 0.0) 0.0 else ((toX * alongX + toY * alongY) / square).coerceIn(0.0, 1.0)
+            val offX = toX - part * alongX
+            val offY = toY - part * alongY
+            val distance = offX * offX + offY * offY
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = i + part
+            }
+        }
+        return best
+    }
+
+    /** Adds the points from one position to a higher one, which can be past the end of the ring. */
+    fun follow(points: PointList, from: Double, to: Double) {
+        add(points, from)
+        for (i in floor(from).toInt() + 1 until ceil(to).toInt()) add(points, i.toDouble())
+        add(points, to)
+    }
+
+    private fun add(points: PointList, position: Double) {
+        val whole = floor(position)
+        val part = position - whole
+        val i = whole.toInt() % size
+        val j = (i + 1) % size
+        val x = ring[2 * i] + (ring[2 * j] - ring[2 * i]) * part
+        val y = ring[2 * i + 1] + (ring[2 * j + 1] - ring[2 * i + 1]) * part
+        // At the tip of a fan, many positions are the same point.
+        val last = points.size - 1
+        if (last < 0 || points.x(last) != x || points.y(last) != y) points.add(x, y)
     }
 }
 
@@ -507,6 +790,26 @@ internal class PointList(expected: Int = 32) {
 
     fun minX(): Double = (0 until size).minOf { x(it) }
     fun maxX(): Double = (0 until size).maxOf { x(it) }
+
+    /** The area inside this ring, or minus that if it runs clockwise. */
+    fun signedArea(): Double {
+        var sum = 0.0
+        for (i in 0 until size) {
+            val j = if (i == 0) size - 1 else i - 1
+            sum += (x(j) - x(0)) * (y(i) - y(0)) - (x(i) - x(0)) * (y(j) - y(0))
+        }
+        return sum / 2
+    }
+
+    /** True if a point lies inside this ring. */
+    fun hasInside(x: Double, y: Double): Boolean {
+        var isInside = false
+        for (i in 0 until size) {
+            val j = if (i == 0) size - 1 else i - 1
+            if ((y(i) > y) != (y(j) > y) && x < x(j) + (x(i) - x(j)) * (y - y(j)) / (y(i) - y(j))) isInside = !isInside
+        }
+        return isInside
+    }
 
     /**
      * The part of this ring on one side of a line (Sutherland and Hodgman 1974). Parts that fall

@@ -17,7 +17,9 @@ import aob.gis.map.LineLayer
 import aob.gis.map.MapScene
 import aob.gis.map.MapView
 import aob.gis.map.MovingItems
+import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.TransverseMercator
@@ -267,16 +269,25 @@ class Demo(
         private const val KNOTS_PER_METRE_PER_SECOND = 1.943844f
         private val SIDE_NAMES = listOf("FRD", "HOS", "NEU", "UNK")
 
+        /** Some are made for the middle of the screen. Choosing them again moves them to where it is by then. */
         val PROJECTIONS = listOf(
             "Web Mercator" to { _: MapView -> WebMercator },
             "UTM" to { view: MapView ->
-                val center = view.toGeographic(view.width / 2.0, view.height / 2.0)
+                val center = view.middle()
                 TransverseMercator.utmFor(center[0], center[1])
             },
             "Arctic" to { _: MapView -> PolarStereographic.ARCTIC },
             "Antarctic" to { _: MapView -> PolarStereographic.ANTARCTIC },
             "Lambert cylindrical" to { _: MapView -> LambertCylindrical() },
             "Geographic" to { _: MapView -> Equirectangular },
+            "Lambert conformal conic" to { view: MapView ->
+                val center = view.middle()
+                LambertConformalConic.around(center[0], center[1])
+            },
+            "Azimuthal equidistant" to { view: MapView ->
+                val center = view.middle()
+                AzimuthalEquidistant(center[0], center[1])
+            },
         )
 
         /** Lines every 10 degrees with a point every quarter degree. */

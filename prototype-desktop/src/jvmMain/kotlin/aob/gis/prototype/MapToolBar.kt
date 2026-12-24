@@ -52,7 +52,7 @@ internal class MapToolBar(
     init {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
         val main = line()
-        main.add(menu("projection", "Projection (1 to 6)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
+        main.add(menu("projection", "Projection (1 to 8)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
         main.add(toggle("globe", "3D globe (W)", { demo.showsGlobe }) { demo.showsGlobe = !demo.showsGlobe })
         main.add(menu("background", "Background (B)", { Background.NAMES }, { Background.NAMES.indexOf(demo.background.name) }) {
             demo.background.choose(it, pixelRatio())

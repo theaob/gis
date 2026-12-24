@@ -1,8 +1,11 @@
 package aob.gis.projection
 
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -128,12 +131,121 @@ class ProjectionTest {
     )
 
     @Test
+    fun lambertConformalConicMatchesProj() {
+        // The parameters of EPSG:3034, for Europe.
+        check(
+            LambertConformalConic(10.0, 52.0, 35.0, 65.0, 4_000_000.0, 2_800_000.0),
+            Case(10.0, 52.0, 4000000.000000, 2800000.000000),
+            Case(29.0, 41.0, 5547970.235328, 1814409.502943),
+            Case(-122.4194, 37.7749, -2282479.062964, 9114421.716155),
+            Case(-139.0, -29.0, -11138003.241867, 14932210.981198),
+            Case(159.0, 89.0, 4256199.289847, 7823794.574147),
+            Case(10.0, 90.0, 4000000.000000, 7701418.870147),
+        )
+        check(
+            LambertConformalConic(175.0, -33.0, -23.0, -43.0),
+            Case(175.0, -33.0, 0.000000, 0.000000),
+            Case(-170.0, -45.0, 1187077.777421, -1406783.506096),
+            Case(29.5, 20.0, -16037703.143402, -6706021.627832),
+            Case(151.2, -33.9, -2149516.817850, -343796.830964),
+        )
+        check(
+            LambertConformalConic(29.0, 41.0, 41.0),
+            Case(29.0, 41.0, 0.000000, 0.000000),
+            Case(44.0, 37.0, 1331788.358890, -329763.453783),
+            Case(-10.0, 65.0, -1980053.574281, 3212573.335829),
+        )
+    }
+
+    @Test
+    fun aConeForAPlaceSuitsItsHemisphere() {
+        val istanbul = LambertConformalConic.around(28.97, 41.01)
+        assertEquals("Lambert conformal conic 29°E, 31°N and 51°N", istanbul.name)
+        assertEquals("Lambert conformal conic 180°E, 53°S and 33°S", LambertConformalConic.around(179.8, -43.2).name)
+        assertEquals("Lambert conformal conic 0°, 10°N and 30°N", LambertConformalConic.around(0.0, 0.0).name)
+        for (latitude in listOf(-90.0, -41.0, -3.0, 0.0, 41.0, 90.0)) for (longitude in listOf(0.0, 100.0, -180.0)) {
+            val projection = LambertConformalConic.around(longitude, latitude)
+            assertEquals(latitude >= 0.0, projection.isNorth)
+            val point = projection.forward(doubleArrayOf(longitude, latitude))
+            assertTrue(projection.bounds.contains(point[0], point[1]), "${projection.name} shows $longitude, $latitude")
+        }
+    }
+
+    @Test
+    fun azimuthalEquidistantMatchesProj() {
+        check(
+            AzimuthalEquidistant(29.0, 41.0),
+            Case(29.0, 41.0, 0.000000, 0.000000),
+            Case(29.001, 41.001, 84.133913, 111.054399),
+            Case(-122.4194, 37.7749, -4113452.201636, 9998073.641021),
+            Case(-70.5, -54.2, -10257677.124256, -9717674.072893),
+        )
+        check(
+            AzimuthalEquidistant(-179.0, 0.0),
+            Case(29.0, 41.0, -6949009.918739, 12912726.554170),
+            Case(-122.4194, 37.7749, 5240922.998132, 4841044.862672),
+            Case(-70.5, -54.2, 6332875.403671, -9238544.050014),
+            Case(179.9, -10.0, -121213.641972, -1105922.670850),
+        )
+        check(
+            AzimuthalEquidistant(-45.0, 90.0),
+            Case(29.0, 41.0, 5249827.357216, -1505363.770712),
+            Case(179.9, -10.0, -7840694.747302, 7868111.814748),
+        )
+        check(
+            AzimuthalEquidistant(0.0, -90.0),
+            Case(29.0, 41.0, 7050362.819967, 12719191.219210),
+            Case(-70.5, -54.2, -3764710.584522, 1333153.938182),
+        )
+        check(
+            AzimuthalEquidistant(100.25, -62.5),
+            Case(29.0, 41.0, -10622106.387325, 7664252.090826),
+            Case(-70.5, -54.2, -741921.513658, -6998726.354004),
+            Case(179.9, -10.0, 8468295.127296, 654738.617545),
+        )
+    }
+
+    @Test
+    fun distancesAndDirectionsFromTheMiddleAreTrue() {
+        val projection = AzimuthalEquidistant(29.0, 41.0)
+        assertEquals("Azimuthal equidistant 41°N 29°E", projection.name)
+        assertEquals("Azimuthal equidistant 41.01°N 71.06°W", AzimuthalEquidistant(-71.0589, 41.007).name)
+        for ((longitude, latitude) in listOf(32.9 to 39.9, -0.1 to 51.5, -74.0 to 40.7, 151.2 to -33.9, 209.0 to 80.0)) {
+            val way = Geodesic.between(29.0, 41.0, longitude, latitude)
+            val point = projection.forward(doubleArrayOf(longitude, latitude))
+            assertNear(way.distance, hypot(point[0], point[1]), 1e-6, "distance")
+            val bearing = atan2(point[0], point[1]) * RADIANS_TO_DEGREES
+            assertNear(0.0, longitudeDifference(bearing, normalizeLongitude(way.bearing)), 1e-9, "bearing")
+        }
+    }
+
+    @Test
+    fun placesBesideTheMapDontExist() {
+        val cone = LambertConformalConic.around(29.0, 41.0)
+        // Straight above the tip, between the two sides of the fan.
+        val tip = cone.forward(doubleArrayOf(29.0, 90.0))
+        assertTrue(cone.inverse(doubleArrayOf(tip[0], tip[1] + 1e6)).all { it.isNaN() })
+        assertNear(90.0, cone.inverse(tip)[1], 1e-9, "tip")
+        assertTrue(AzimuthalEquidistant(29.0, 41.0).inverse(doubleArrayOf(-1.5e7, 1.5e7)).all { it.isNaN() })
+        assertFailsWith<IllegalArgumentException> { LambertConformalConic(0.0, 0.0, 20.0, -20.0) }
+        assertFailsWith<IllegalArgumentException> { AzimuthalEquidistant(0.0, 91.0) }
+    }
+
+    @Test
     fun pointsOutsideTheProjectionBecomeNaN() {
         val outside = listOf(
             WebMercator to doubleArrayOf(0.0, 89.0),
             TransverseMercator.utm(35, north = true) to doubleArrayOf(80.0, 40.0),
             PolarStereographic.ARCTIC to doubleArrayOf(0.0, -10.0),
             PolarStereographic.ANTARCTIC to doubleArrayOf(0.0, 10.0),
+            LambertConformalConic.around(29.0, 41.0) to doubleArrayOf(-150.9, 41.0),
+            LambertConformalConic.around(29.0, 41.0) to doubleArrayOf(29.0, -31.0),
+            LambertConformalConic.around(29.0, -41.0) to doubleArrayOf(29.0, 31.0),
+            AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(-151.0, -41.0),
+            AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(-140.0, -20.0),
+            AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(29.0, 90.5),
+            AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(Double.NaN, Double.NaN),
+            LambertConformalConic.around(29.0, 41.0) to doubleArrayOf(Double.NaN, Double.NaN),
         )
         for ((projection, point) in outside) {
             assertTrue(projection.forward(point).all { it.isNaN() }, projection.name)

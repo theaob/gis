@@ -93,7 +93,7 @@ public interface GraphicsDevice {
     /**
      * Draws the first [instances] of a buffer with these uniform values.
      *
-     * @param floats values for the `vec4` array, 12 or 24 of them. The array in the shader can be shorter,
+     * @param floats values for the `vec4` array, 12 or 36 of them. The array in the shader can be shorter,
      *   and does not get the rest.
      */
     public fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray)

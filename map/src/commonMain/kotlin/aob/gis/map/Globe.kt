@@ -1,6 +1,8 @@
 package aob.gis.map
 
+import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
@@ -11,11 +13,13 @@ import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sin
+import kotlin.math.sinh
 import kotlin.math.sqrt
 
 /*
@@ -44,6 +48,12 @@ internal enum class FlatForm {
     NORTH_POLE,
     SOUTH_POLE,
 
+    /** Lambert's conformal conic. */
+    CONIC,
+
+    /** Azimuthal equidistant around any place. */
+    AZIMUTHAL,
+
     /** Transverse Mercator around the middle of the screen. For UTM, and near enough for any other. */
     LOCAL,
     ;
@@ -54,6 +64,8 @@ internal enum class FlatForm {
             projection === Equirectangular -> GEOGRAPHIC
             projection is LambertCylindrical -> EQUAL_AREA
             projection is PolarStereographic -> if (projection.isNorth) NORTH_POLE else SOUTH_POLE
+            projection is LambertConformalConic -> CONIC
+            projection is AzimuthalEquidistant -> AZIMUTHAL
             else -> LOCAL
         }
     }
@@ -86,9 +98,17 @@ internal class GlobeCamera(view: MapView) {
 
     /**
      * How far east and west the map reaches, in radians of longitude. A transverse Mercator map
-     * shows a strip and is endless a quarter of the way around, so the rest comes in bit by bit.
+     * shows a strip and is endless a quarter of the way around, so the rest comes in bit by bit. A conic
+     * map has a gap, across which nothing may be drawn. It closes when the ball is almost finished.
      */
-    private val sideways = if (form == FlatForm.LOCAL) STRIP + 1.2 * bend * bend + 1.3 * bend.pow(8) else 4.0
+    private val sideways = when (form) {
+        FlatForm.LOCAL -> STRIP + 1.2 * bend * bend + 1.3 * bend.pow(8)
+        FlatForm.CONIC -> LambertConformalConic.MAX_LONGITUDE_DIFFERENCE * DEGREES + 0.6 * bend.pow(16)
+        else -> 4.0
+    }
+
+    /** What only the conic and the azimuthal map need, as [FORM_FLOATS] values. Their names are below. */
+    private val more = DoubleArray(FORM_FLOATS)
 
     /** Pixels right of the middle of the screen, and above it, after [locate]. */
     var x = 0.0
@@ -114,12 +134,60 @@ internal class GlobeCamera(view: MapView) {
             FlatForm.GEOGRAPHIC -> 1 / sqrt(safe)
             FlatForm.NORTH_POLE -> 2 / maxOf(1 + sine, 0.001)
             FlatForm.SOUTH_POLE -> 2 / maxOf(1 - sine, 0.001)
+            FlatForm.AZIMUTHAL -> {
+                val flat = globe.flat as AzimuthalEquidistant
+                val half = sin((flat.longitude - longitudeDegrees) * DEGREES / 2)
+                val middle = flat.latitude * DEGREES
+                sqrt(stretch(cos(latitude - middle) - 2 * cosine * cos(middle) * half * half))
+            }
             else -> 1.0
         }
         flatScale = MapView.earthRadius(latitudeDegrees) / EARTH_RADIUS / growth
         val turn = if (bend == 1.0) 0.0 else (1 - bend) * flatTurn(longitudeDegrees, latitudeDegrees)
         turnSine = sin(turn)
         turnCosine = cos(turn)
+        if (form == FlatForm.CONIC) prepareConic(globe.flat as LambertConformalConic, longitudeDegrees)
+        if (form == FlatForm.AZIMUTHAL) prepareAzimuthal(globe.flat as AzimuthalEquidistant, longitudeDegrees, latitudeDegrees)
+    }
+
+    private fun prepareConic(flat: LambertConformalConic, longitude: Double) {
+        // At a pole, the scale of the map has no end.
+        val from = latitude.coerceIn(-MAX_CONIC_LATITUDE, MAX_CONIC_LATITUDE)
+        val sign = if (flat.isNorth) 1.0 else -1.0
+        val difference = longitude - flat.centralMeridian
+        more[CONE] = sign * flat.coneConstant
+        more[CONE_RADIUS] = cos(from) / more[CONE]
+        more[CONE_SINE] = sin(from)
+        more[CONE_SHIFT] = latitude - from
+        more[CONE_OFFSET] = (difference - 360 * round(difference / 360)) * DEGREES
+        more[CONE_SIDE] = sign
+        more[CONE_REACH] = LambertConformalConic.BEYOND_EQUATOR * DEGREES + 1.1 * bend.pow(4)
+    }
+
+    /**
+     * Finds the directions of the flat map in its middle: right, up, and away from the earth. Each has
+     * three parts, to the east, to the north and upwards in the middle of the screen.
+     */
+    private fun prepareAzimuthal(flat: AzimuthalEquidistant, longitude: Double, latitude: Double) {
+        val east = (flat.longitude - longitude) * DEGREES
+        val middleSine = sin(flat.latitude * DEGREES)
+        val middleCosine = cos(flat.latitude * DEGREES)
+        val away = doubleArrayOf(
+            middleCosine * sin(east),
+            middleSine * cosine - middleCosine * sine * cos(east),
+            middleSine * sine + middleCosine * cosine * cos(east),
+        )
+        val right = doubleArrayOf(cos(east), sine * sin(east), -cosine * sin(east))
+        val up = DoubleArray(3) { away[(it + 1) % 3] * right[(it + 2) % 3] - away[(it + 2) % 3] * right[(it + 1) % 3] }
+        // The other flat maps are upright in the middle of the screen, and turned afterwards.
+        val turn = flatTurn(longitude, latitude)
+        for (i in 0..2) {
+            more[MAP_RIGHT + i] = cos(turn) * right[i] + sin(turn) * up[i]
+            more[MAP_UP + i] = cos(turn) * up[i] - sin(turn) * right[i]
+            more[MAP_AWAY + i] = away[i]
+        }
+        more[MAP_STRETCH] = stretch(away[2])
+        more[MAP_REACH] = cos(AzimuthalEquidistant.MAX_DISTANCE / MEAN_RADIUS) - 0.31 * bend.pow(16)
     }
 
     /** How far the flat map is turned to the left in the middle of the screen, in radians. */
@@ -130,7 +198,7 @@ internal class GlobeCamera(view: MapView) {
             val turn = (difference - 360 * round(difference / 360)) * DEGREES
             return if (flat.isNorth) turn else -turn
         }
-        if (form != FlatForm.LOCAL) return 0.0
+        if (form != FlatForm.LOCAL && form != FlatForm.CONIC && form != FlatForm.AZIMUTHAL) return 0.0
         val step = if (latitude > 0) -1e-4 else 1e-4
         val points = doubleArrayOf(longitude, latitude, longitude, latitude + step)
         flat.forward(points, 0, points, 0, 2)
@@ -150,11 +218,12 @@ internal class GlobeCamera(view: MapView) {
         val back = 2 * cosLatitude * halfEast * halfEast
         val ballX = cosLatitude * fastSin(east)
         val ballY = fastSin(north) + sine * back
-        depth = 1 - 2 * halfNorth * halfNorth - cosine * back
+        val sunk = 2 * halfNorth * halfNorth + cosine * back
+        depth = 1 - sunk
         x = ballX
         y = ballY
         if (bend < 1) {
-            flatten(east, north, halfEast, halfNorth)
+            flatten(east, north, halfEast, halfNorth, sunk)
             x = x * flatScale * (1 - bend) + ballX * bend
             y = y * flatScale * (1 - bend) + ballY * bend
             val turned = x * turnCosine - y * turnSine
@@ -163,14 +232,33 @@ internal class GlobeCamera(view: MapView) {
         }
         x *= radius
         y *= radius
-        return depth >= limit && abs(east) <= sideways
+        return depth >= limit && isOnFlatMap(east, north, ballX, ballY, sunk)
     }
+
+    /** False for what the flat map leaves out. As the map gets rounder, less and less is missing. */
+    private fun isOnFlatMap(east: Double, north: Double, ballX: Double, ballY: Double, sunk: Double): Boolean = when (form) {
+        FlatForm.CONIC -> abs(east - conicTurns(east) + more[CONE_OFFSET]) <= sideways &&
+            more[CONE_SIDE] * (latitude + north) >= -more[CONE_REACH]
+        FlatForm.AZIMUTHAL -> more[MAP_AWAY + 2] + along(MAP_AWAY, ballX, ballY, sunk) >= more[MAP_REACH]
+        else -> abs(east) <= sideways
+    }
+
+    /** Whole turns to take off a longitude, so that it lies between the two sides of a conic map. */
+    private fun conicTurns(east: Double): Double = 2 * PI * round((east + more[CONE_OFFSET]) / (2 * PI))
+
+    /** How far a place on the ball is from the middle of the screen, along one of the directions in [more]. */
+    private fun along(direction: Int, ballX: Double, ballY: Double, sunk: Double): Double =
+        more[direction] * ballX + more[direction + 1] * ballY - more[direction + 2] * sunk
 
     /** Finds a place on the grid of the map, given the way from the middle of the screen in units. */
     fun locateUnits(east: Double, north: Double): Boolean = locate(east * RADIANS_PER_UNIT, north * RADIANS_PER_UNIT)
 
-    /** Puts a place on the flat map of a ball with radius 1 in [x] and [y]. They hold it on the ball before. */
-    private fun flatten(east: Double, north: Double, halfEast: Double, halfNorth: Double) {
+    /**
+     * Puts a place on the flat map of a ball with radius 1 in [x] and [y]. They hold it on the ball before.
+     *
+     * @param sunk how far the place is below the middle of the screen, as the ball bends away.
+     */
+    private fun flatten(east: Double, north: Double, halfEast: Double, halfNorth: Double, sunk: Double) {
         val sineDifference = 2 * cos(latitude + north / 2) * halfNorth
         when (form) {
             FlatForm.MERCATOR -> {
@@ -193,6 +281,30 @@ internal class GlobeCamera(view: MapView) {
                 val distance = 2 * sin(half) / halfCosine
                 x = distance * sin(east)
                 y = sign * (2 * sign * halfNorth / (centerCosine * halfCosine) + 2 * distance * halfEast * halfEast)
+            }
+            FlatForm.CONIC -> {
+                val halfWay = (north + more[CONE_SHIFT]) / 2
+                val difference = 2 * cos(latitude - more[CONE_SHIFT] + halfWay) * sin(halfWay)
+                val from = more[CONE_SINE]
+                val share = difference / maxOf(1 - from * (from + difference), 1e-6)
+                // Far away, towards the tip of the fan, the first formula ends too early.
+                val start = latitude - more[CONE_SHIFT]
+                val way = more[CONE] * if (abs(share) < 0.9) steep(share) else steepness(latitude + north) - steepness(start)
+                val distance = exp(-way)
+                val turn = more[CONE] * (east - conicTurns(east))
+                val halfTurn = sin(turn / 2)
+                x = more[CONE_RADIUS] * distance * sin(turn)
+                y = more[CONE_RADIUS] * (2 * exp(-way / 2) * sinh(way / 2) + 2 * distance * halfTurn * halfTurn)
+            }
+            FlatForm.AZIMUTHAL -> {
+                val from = more[MAP_AWAY + 2]
+                val change = along(MAP_AWAY, x, y, sunk)
+                val stretch = stretch(from + change)
+                // The difference of two numbers that are almost the same would lose digits.
+                val more = if (abs(change) < 0.02) stretchSlope(from + change / 2) * change else stretch - this.more[MAP_STRETCH]
+                val right = along(MAP_RIGHT, x, y, sunk) * stretch + this.more[MAP_RIGHT + 2] * more
+                y = along(MAP_UP, x, y, sunk) * stretch + this.more[MAP_UP + 2] * more
+                x = right
             }
             FlatForm.LOCAL -> {
                 x = steep(x)
@@ -230,12 +342,30 @@ internal class GlobeCamera(view: MapView) {
         floats[at + 9] = turnSine.toFloat()
         floats[at + 10] = radius.toFloat()
         floats[at + 11] = sideways.toFloat()
+        for (i in 0 until FORM_FLOATS) floats[at + 12 + i] = more[i].toFloat()
     }
 
     companion object {
-        const val UNIFORM_FLOATS = 12
+        /** Names of the values in `more`. The same places have other names in the shader. */
+        private const val FORM_FLOATS = 12
+        private const val CONE = 0
+        private const val CONE_RADIUS = 1
+        private const val CONE_SINE = 2
+        private const val CONE_SHIFT = 3
+        private const val CONE_OFFSET = 4
+        private const val CONE_REACH = 5
+        private const val CONE_SIDE = 6
+        private const val MAP_RIGHT = 0
+        private const val MAP_STRETCH = 3
+        private const val MAP_UP = 4
+        private const val MAP_REACH = 7
+        private const val MAP_AWAY = 8
+
+        const val UNIFORM_FLOATS = 12 + FORM_FLOATS
         const val EARTH_RADIUS = 6378137.0
+        private const val MEAN_RADIUS = 6371008.8
         const val DEGREES = PI / 180
+        private const val MAX_CONIC_LATITUDE = 89.9 * DEGREES
         const val STRIP = TransverseMercator.MAX_LONGITUDE_DIFFERENCE * DEGREES
         const val RADIANS_PER_UNIT = 2 * PI / WorldGrid.RANGE
 
@@ -243,6 +373,30 @@ internal class GlobeCamera(view: MapView) {
         private fun steep(value: Double): Double {
             val x = value.coerceIn(-0.99999, 0.99999)
             return if (abs(x) < 0.01) x + x * x * x / 3 else 0.5 * ln((1 + x) / (1 - x))
+        }
+
+        /** How far north a latitude is on a Mercator map, with an end close to the poles. */
+        private fun steepness(latitude: Double): Double {
+            val half = PI / 4 - latitude / 2
+            return ln(maxOf(cos(half), 1e-6) / maxOf(sin(half), 1e-6))
+        }
+
+        /**
+         * How much longer an arc on the ball is than its shadow on the ground: the angle divided by its
+         * sine. It is what makes an azimuthal map equidistant. [cosine] is that of the angle.
+         */
+        private fun stretch(cosine: Double): Double {
+            val down = 1 - cosine
+            if (down < 0.05) return 1 + down * (1.0 / 3 + down * (2.0 / 15 + down * (2.0 / 35 + down * 8 / 315)))
+            val sine = sqrt(maxOf(1 - cosine * cosine, 1e-4))
+            return atan2(sine, cosine) / sine
+        }
+
+        /** How fast [stretch] changes with the cosine. */
+        private fun stretchSlope(cosine: Double): Double {
+            val down = 1 - cosine
+            if (down < 0.05) return -(1.0 / 3 + down * (4.0 / 15 + down * (6.0 / 35 + down * 32 / 315)))
+            return (cosine * stretch(cosine) - 1) / maxOf(1 - cosine * cosine, 1e-4)
         }
 
         /**
@@ -303,7 +457,7 @@ internal class GlobeChange(
             view.show(
                 view.centerX + (across - world * round(across / world)) * step,
                 view.centerY + (endY - view.centerY) * step,
-                view.metresPerPixel * kotlin.math.exp(ln(endScale / view.metresPerPixel) * step),
+                view.metresPerPixel * exp(ln(endScale / view.metresPerPixel) * step),
             )
         }
         done = eased

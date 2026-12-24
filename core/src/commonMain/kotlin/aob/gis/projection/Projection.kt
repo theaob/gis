@@ -39,7 +39,10 @@ public interface Projection {
         count: Int,
     )
 
-    /** The reverse of [forward], with the same array layout. */
+    /**
+     * The reverse of [forward], with the same array layout. Beside the map, the result is a place that
+     * the projection doesn't show, or `NaN, NaN` if there is none.
+     */
     public fun inverse(
         source: DoubleArray,
         sourceOffset: Int,
