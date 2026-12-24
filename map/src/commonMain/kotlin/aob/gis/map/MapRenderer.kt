@@ -497,6 +497,10 @@ float stretchSlope(float cosine) {
     if (down < 0.05) return -(1.0 / 3.0 + down * (4.0 / 15.0 + down * (6.0 / 35.0 + down * 32.0 / 315.0)));
     return (cosine * stretch(cosine) - 1.0) / max(1.0 - cosine * cosine, 1e-4);
 }
+float steepness(float latitude) {
+    float halfAngle = 0.78539816 - latitude * 0.5;
+    return log(max(cos(halfAngle), 1e-6) / max(sin(halfAngle), 1e-6));
+}
 float conicTurns(float east) { return 6.2831853 * floor((east + floats[7].x) / 6.2831853 + 0.5); }
 // For the ball, the third number is how far a place is below the middle of the screen.
 vec2 flatten(vec2 way, vec3 ball) {
@@ -512,7 +516,9 @@ vec2 flatten(vec2 way, vec3 ball) {
     if (form == ${FlatForm.CONIC.ordinal}) {
         float halfWay = (way.y + floats[6].w) * 0.5;
         float difference = 2.0 * cos(floats[3].x - floats[6].w + halfWay) * sine(halfWay);
-        float up = floats[6].x * steep(difference / max(1.0 - floats[6].z * (floats[6].z + difference), 1e-6));
+        float share = difference / max(1.0 - floats[6].z * (floats[6].z + difference), 1e-6);
+        float start = floats[3].x - floats[6].w;
+        float up = floats[6].x * (abs(share) < 0.9 ? steep(share) : steepness(floats[3].x + way.y) - steepness(start));
         float radius = exp(-up);
         float h = up * 0.5;
         float s = h * h;

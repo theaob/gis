@@ -286,7 +286,10 @@ internal class GlobeCamera(view: MapView) {
                 val halfWay = (north + more[CONE_SHIFT]) / 2
                 val difference = 2 * cos(latitude - more[CONE_SHIFT] + halfWay) * sin(halfWay)
                 val from = more[CONE_SINE]
-                val way = more[CONE] * steep(difference / maxOf(1 - from * (from + difference), 1e-6))
+                val share = difference / maxOf(1 - from * (from + difference), 1e-6)
+                // Far away, towards the tip of the fan, the first formula ends too early.
+                val start = latitude - more[CONE_SHIFT]
+                val way = more[CONE] * if (abs(share) < 0.9) steep(share) else steepness(latitude + north) - steepness(start)
                 val distance = exp(-way)
                 val turn = more[CONE] * (east - conicTurns(east))
                 val halfTurn = sin(turn / 2)
@@ -370,6 +373,12 @@ internal class GlobeCamera(view: MapView) {
         private fun steep(value: Double): Double {
             val x = value.coerceIn(-0.99999, 0.99999)
             return if (abs(x) < 0.01) x + x * x * x / 3 else 0.5 * ln((1 + x) / (1 - x))
+        }
+
+        /** How far north a latitude is on a Mercator map, with an end close to the poles. */
+        private fun steepness(latitude: Double): Double {
+            val half = PI / 4 - latitude / 2
+            return ln(maxOf(cos(half), 1e-6) / maxOf(sin(half), 1e-6))
         }
 
         /**
