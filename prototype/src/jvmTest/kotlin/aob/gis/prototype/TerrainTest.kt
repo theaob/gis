@@ -80,6 +80,7 @@ class TerrainTest {
         terrain.pointAt(400.0, 300.0)
         terrain.updateUntil { terrain.slopeText.isNotEmpty() }
         val layer = demo.layers.layers.single { it.name == "Contour lines" }
+        assertTrue(demo.scene.layers.indexOf(layer) < demo.scene.layers.indexOf(demo.scene.itemLayer), "Contour lines cover the items")
         terrain.contourChoice = 0
         assertTrue(!layer.isVisible)
         // The layer list shows it again, with the interval of before.

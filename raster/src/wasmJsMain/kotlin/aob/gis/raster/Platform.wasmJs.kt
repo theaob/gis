@@ -29,6 +29,10 @@ public class BlobSource(private val blob: JsAny) : ByteSource {
 
 internal actual suspend fun enterFileThread() {}
 
+internal actual suspend fun enterWorkThread() {}
+
+internal actual suspend fun pause(): Unit = suspendCoroutine { continuation -> runLater { continuation.resume(Unit) } }
+
 internal actual suspend fun fetchImage(url: String, headers: Map<String, String>): RasterImage? =
     await { done, fail -> fetchBitmap(url, done, fail) }?.let(::WebImage)
 
@@ -84,6 +88,8 @@ private fun copyFromJs(source: JsAny, size: Int): ByteArray {
     }
     return result
 }
+
+private fun runLater(action: () -> Unit): Unit = js("setTimeout(action)")
 
 private fun newBytes(size: Int): JsAny = js("new Uint8Array(size)")
 

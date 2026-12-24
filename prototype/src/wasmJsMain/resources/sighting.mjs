@@ -1,0 +1,277 @@
+// The panel and the chart for lines of sight, elevation profiles and viewsheds. The work happens in the
+// raster module, and the drawing on the map in Sighting.kt.
+
+const MODES = [
+  ["LINE", "Line of sight", "Click the observer, then the target. Drag them to look from somewhere else."],
+  ["PROFILE", "Profile", "Click for each point. Right-click or click the last one again to finish, Esc cancels."],
+  ["VIEWSHED", "Viewshed", "Click where the observer is. Green can be seen, dark is hidden. Drag the point to move it."],
+];
+// In the order of Sight in the raster module.
+const GROUND = [["#3ddc97", "Visible"], ["#ff7a6b", "Hidden"], ["#b4cbd6", "Not known"]];
+const MARGIN = { left: 58, right: 12, top: 10, bottom: 26 };
+
+const STYLE = `
+  #sighting {
+    width: 320px; max-width: 100%; display: grid; gap: 10px; padding: 12px 16px;
+    background: #12283ff2; border: 1px solid #37596b;
+  }
+  #sighting[hidden], #sighting [hidden], #profile[hidden] { display: none; }
+  #sighting h2 { margin: 0; font-size: 16px; }
+  #sighting p { margin: 0; color: #b4cbd6; }
+  #sighting .result { color: inherit; white-space: pre-line; font-variant-numeric: tabular-nums; }
+  #sighting .result::first-line { font-size: 18px; }
+  #sighting .result:empty { display: none; }
+  #sighting .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  #sighting .row button { flex: 1 0 auto; padding: 0 10px; }
+  #sighting .modes { gap: 0; flex-wrap: nowrap; }
+  #sighting .modes button { margin-right: -1px; }
+  #sighting label { justify-content: space-between; }
+  #sighting input {
+    width: 84px; min-height: 40px; padding: 0 10px; border: 1px solid #37596b; background: #0b1a24; color: inherit; font: inherit;
+  }
+  #sighting input:focus-visible { outline: 3px solid #ffd166; outline-offset: 1px; }
+  #profile {
+    position: absolute; left: 352px; bottom: 52px; width: min(640px, calc(100% - 644px));
+    padding: 8px 10px; background: #12283ff2; border: 1px solid #37596b;
+  }
+  #profile canvas { position: static; display: block; height: 170px; cursor: crosshair; }
+  #profile p { margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; color: #b4cbd6; font-variant-numeric: tabular-nums; }
+  #profile span::before { content: ""; display: inline-block; width: 14px; margin-right: 6px; vertical-align: middle; border-top: 3px solid var(--color); }
+  #profile .dashed::before { border-top-style: dashed; }
+  #profile output { margin-left: auto; color: #e4eff4; }
+  #sighting #profile { position: static; width: auto; padding: 0; border: 0; }
+  #sighting #profile canvas { height: 120px; }
+  @media (max-width: 600px) { #sighting { max-height: 45dvh; overflow-y: auto; } #sighting .hint:has(+ .result:not(:empty)) { display: none; } }
+`;
+
+/** Adds the panel. It has the same functions as the one for drawing. @param needTerrain opens a terrain if there is none. */
+export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
+  document.head.append(Object.assign(document.createElement("style"), { textContent: STYLE }));
+  const panel = document.createElement("section");
+  panel.id = "sighting";
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "Line of sight");
+  panel.innerHTML = `
+    <h2>Line of sight</h2>
+    <div class="row modes" role="group" aria-label="What to find out">${MODES.map(([id, name]) =>
+      `<button data-mode="${id}">${name}</button>`).join("")}</div>
+    <p class="hint"></p>
+    <p class="result" role="status"></p>
+    <label data-for="LINE VIEWSHED">Observer above ground, m <input data-value="observer" type="number" min="0" step="any"></label>
+    <label data-for="LINE VIEWSHED">Target above ground, m <input data-value="target" type="number" min="0" step="any"></label>
+    <label data-for="VIEWSHED">Radius, km <input data-value="radius" type="number" min="0.1" max="500" step="any"></label>
+    <label data-for="LINE VIEWSHED">Seen by <select><option value="">Eye or camera</option><option value="radar">Radar</option></select></label>
+    <div class="row"><button data-key="UNDO">Undo</button><button data-key="REDO">Redo</button><button data-key="REMOVE">Clear</button></div>`;
+  parent.append(panel);
+
+  const chart = document.createElement("section");
+  chart.id = "profile";
+  chart.hidden = true;
+  chart.setAttribute("aria-label", "Heights along the line");
+  chart.innerHTML = `<p></p><canvas role="img"></canvas>`;
+  const legend = chart.querySelector("p"), picture = chart.querySelector("canvas");
+
+  const all = selector => [...panel.querySelectorAll(selector)];
+  const one = selector => panel.querySelector(selector);
+  const field = name => one(`[data-value=${name}]`);
+  all("[data-mode]").forEach(mode => mode.onclick = () => map.chooseSightingMode(mode.dataset.mode));
+  all("[data-key]").forEach(key => key.onclick = () => map.sightingKey(key.dataset.key));
+  one("select").onchange = event => map.chooseSightingRadar(event.target.value === "radar");
+  all("input").forEach(input => input.onchange = () => {
+    const state = JSON.parse(map.sightingState());
+    const value = name => field(name).value === "" ? state[name] : field(name).valueAsNumber;
+    map.chooseSightingHeights(value("observer"), value("target"), value("radius"));
+    // Shows what became of a value that is too large.
+    shown = "";
+  });
+
+  let active = false, shown = "", drawn = "", data = null, pointed = -1;
+  function setActive(on) {
+    active = on;
+    panel.hidden = !on;
+    if (!on) chart.hidden = true;
+    button.setAttribute("aria-pressed", on);
+    map.setSighting(on);
+    canvas.style.cursor = on ? "crosshair" : "";
+    shown = drawn = "";
+    if (on) needTerrain();
+  }
+
+  addEventListener("keydown", event => {
+    if (!active || event.target.matches?.("input:not([type=range], [type=color])")) return;
+    if (event.key !== "Escape" && event.target.matches?.("select")) return;
+    const key = event.key.toLowerCase(), command = event.ctrlKey || event.metaKey;
+    if (command && key === "z") map.sightingKey(event.shiftKey ? "REDO" : "UNDO");
+    else if (command && key === "y") map.sightingKey("REDO");
+    else if (key === "enter" && JSON.parse(map.sightingState()).isDrawing) map.sightingKey("FINISH");
+    else if (key === "escape") {
+      if (!map.sightingKey("CANCEL")) setActive(false);
+    } else if (key === "delete" || key === "backspace") map.sightingKey("REMOVE");
+    else return;
+    event.preventDefault();
+  });
+
+  function update() {
+    if (!active) return;
+    const text = map.sightingState();
+    if (text !== shown) {
+      shown = text;
+      const state = JSON.parse(text);
+      all("[data-mode]").forEach(mode => mode.setAttribute("aria-pressed", mode.dataset.mode === state.mode));
+      all("[data-for]").forEach(label => label.hidden = !label.dataset.for.includes(state.mode));
+      one(".hint").textContent = MODES.find(([id]) => id === state.mode)[2];
+      if (one(".result").textContent !== state.result) one(".result").textContent = state.result;
+      for (const name of ["observer", "target", "radius"]) if (document.activeElement !== field(name)) field(name).value = state[name];
+      one("select").value = state.radar ? "radar" : "";
+      one("[data-key=UNDO]").disabled = !state.canUndo;
+      one("[data-key=REDO]").disabled = !state.canRedo;
+      one("[data-key=REMOVE]").disabled = state.isEmpty;
+      chart.dataset.revision = state.revision;
+      chart.dataset.mode = state.mode;
+    }
+    const version = `${chart.dataset.revision} ${chart.dataset.mode} ${innerWidth} ${ratio()}`;
+    if (version === drawn) return;
+    drawn = version;
+    const read = chart.dataset.mode === "VIEWSHED" ? "" : map.sightingChart(600);
+    data = read ? JSON.parse(read) : null;
+    if (data && !data.heights.some(height => height !== null)) data = null;
+    pointed = -1;
+    chart.hidden = !data;
+    // Beside the panel, a small screen has no room for it.
+    const home = innerWidth < 1000 ? panel : parent.parentElement;
+    if (chart.parentElement !== home) home === panel ? one(".result").after(chart) : home.append(chart);
+    if (data) draw();
+  }
+
+  /** Round numbers from low to high. */
+  function ticks(low, high, count) {
+    const rough = (high - low) / count, power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 5, 10].find(factor => factor * power >= rough) * power;
+    const result = [];
+    for (let i = Math.ceil(low / step - 1e-9); i * step <= high + step * 1e-9; i++) result.push(i * step || 0);
+    return result;
+  }
+
+  let scale = null;
+  function draw() {
+    const { distances, heights, line, seen } = data;
+    const width = picture.clientWidth, height = picture.clientHeight;
+    picture.width = Math.round(width * ratio());
+    picture.height = Math.round(height * ratio());
+    const known = heights.filter(value => value !== null);
+    let low = Math.min(...known), high = Math.max(...known, ...(line ?? []));
+    const room = Math.max(10, (high - low) * .08);
+    low -= room;
+    high += room;
+    const length = distances.at(-1) || 1, bottom = height - MARGIN.bottom;
+    const x = distance => MARGIN.left + distance / length * (width - MARGIN.left - MARGIN.right);
+    const y = value => bottom - (value - low) / (high - low) * (bottom - MARGIN.top);
+    scale = { x, y };
+    const pen = picture.getContext("2d");
+    pen.scale(ratio(), ratio());
+    pen.font = "12px system-ui, sans-serif";
+    pen.lineJoin = "round";
+
+    pen.strokeStyle = "#37596b80";
+    pen.fillStyle = "#b4cbd6";
+    pen.textAlign = "right";
+    pen.textBaseline = "middle";
+    for (const tick of ticks(low, high, 4)) {
+      pen.beginPath();
+      pen.moveTo(MARGIN.left, y(tick));
+      pen.lineTo(width - MARGIN.right, y(tick));
+      pen.stroke();
+      pen.fillText(`${tick.toLocaleString("en")} m`, MARGIN.left - 8, y(tick));
+    }
+    const isFar = length >= 2000, unit = isFar ? 1000 : 1;
+    pen.textBaseline = "top";
+    for (const tick of ticks(0, length / unit, Math.min(6, width / 90))) {
+      // The last one would run over the edge if it were in the middle.
+      pen.textAlign = x(tick * unit) > width - 30 ? "right" : "center";
+      pen.fillText(`${Number(tick.toFixed(3)).toLocaleString("en")} ${isFar ? "km" : "m"}`, x(tick * unit), bottom + 8);
+    }
+
+    // The ground, with a gap where it is not known.
+    for (let i = 0; i < heights.length; i++) {
+      if (heights[i] === null) continue;
+      let end = i;
+      while (end + 1 < heights.length && heights[end + 1] !== null) end++;
+      pen.beginPath();
+      pen.moveTo(x(distances[i]), bottom);
+      for (let j = i; j <= end; j++) pen.lineTo(x(distances[j]), y(heights[j]));
+      pen.lineTo(x(distances[end]), bottom);
+      pen.fillStyle = "#7f9dab59";
+      pen.fill();
+      pen.lineWidth = 2;
+      for (let j = i; j < end;) {
+        const kind = seen?.[j + 1];
+        pen.strokeStyle = seen ? GROUND[kind][0] : "#ffd166";
+        pen.setLineDash(kind === 1 ? [5, 3] : []);
+        pen.beginPath();
+        pen.moveTo(x(distances[j]), y(heights[j]));
+        do pen.lineTo(x(distances[++j]), y(heights[j])); while (j < end && seen?.[j + 1] === kind);
+        pen.stroke();
+      }
+      i = end;
+    }
+    pen.setLineDash([]);
+    if (line) {
+      pen.strokeStyle = "#ffd166";
+      pen.beginPath();
+      line.forEach((value, i) => pen.lineTo(x(distances[i]), y(value)));
+      pen.stroke();
+    }
+    if (pointed >= 0) {
+      pen.strokeStyle = "#e4eff4";
+      pen.lineWidth = 1;
+      pen.beginPath();
+      pen.moveTo(x(distances[pointed]), MARGIN.top);
+      pen.lineTo(x(distances[pointed]), bottom);
+      pen.stroke();
+      if (heights[pointed] !== null) {
+        pen.fillStyle = "#e4eff4";
+        pen.beginPath();
+        pen.arc(x(distances[pointed]), y(heights[pointed]), 4, 0, 7);
+        pen.fill();
+      }
+    }
+
+    const kinds = seen ? GROUND.filter((_, i) => seen.includes(i)) : [];
+    legend.innerHTML = kinds.map(([color, name]) =>
+      `<span style="--color: ${color}"${name === "Hidden" ? ' class="dashed"' : ""}>${name}</span>`).join("") +
+      (line ? `<span style="--color: #ffd166">Line of sight</span>` : "") + "<output></output>";
+    const summary = pointed < 0 ? "Point at the chart for heights" : `${length >= 2000 ? `${(distances[pointed] / 1000).toFixed(2)} km` : `${distances[pointed].toFixed(0)} m`}: ` +
+      (heights[pointed] === null ? "height not known" : `ground ${Math.round(heights[pointed]).toLocaleString("en")} m`) +
+      (line ? `, line ${Math.round(line[pointed]).toLocaleString("en")} m` : "");
+    legend.lastChild.textContent = summary;
+    picture.setAttribute("aria-label", `Heights along the line, from ${Math.round(Math.min(...known))} to ${Math.round(Math.max(...known))} metres`);
+  }
+
+  picture.onpointermove = picture.onpointerdown = event => {
+    if (!data) return;
+    let nearest = 0;
+    data.distances.forEach((distance, i) => {
+      if (Math.abs(scale.x(distance) - event.offsetX) < Math.abs(scale.x(data.distances[nearest]) - event.offsetX)) nearest = i;
+    });
+    pointed = nearest;
+    map.markSighting(data.places[pointed]);
+    draw();
+  };
+  picture.onpointerleave = () => {
+    pointed = -1;
+    map.markSighting(-1);
+    if (data) draw();
+  };
+
+  const at = event => [event.offsetX * ratio(), event.offsetY * ratio()];
+  return {
+    get active() { return active; },
+    setActive,
+    update,
+    /** Returns true if the drag belongs to the tool. */
+    down: event => map.sightingDown(...at(event), event.pointerType === "mouse" ? 8 : 18),
+    move: event => map.sightingMove(...at(event)),
+    up: event => map.sightingUp(...at(event)),
+    cancel: () => map.sightingCancelPointer(),
+  };
+}

@@ -74,6 +74,7 @@ private fun open(args: Array<String>) {
             add(debug, BorderLayout.EAST)
         }, BorderLayout.WEST)
         add(map)
+        add(ProfilePanel(demo.sighting), BorderLayout.SOUTH)
     }
     val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, mapSide, list).apply {
         resizeWeight = 1.0
@@ -458,6 +459,9 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             }
             if (event.keyCode == KeyEvent.VK_A) {
                 if (demo.selecting.isActive) demo.selecting.nextTool() else demo.use(demo.selecting)
+            }
+            if (event.keyCode == KeyEvent.VK_V) {
+                if (demo.sighting.isActive) demo.sighting.nextMode() else demo.startSighting()
             }
             if (event.keyCode == KeyEvent.VK_F) features.isVisible = !features.isVisible
             if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()

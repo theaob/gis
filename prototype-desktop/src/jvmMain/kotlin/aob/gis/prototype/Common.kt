@@ -166,6 +166,12 @@ internal fun Demo.chooseTerrain(look: TerrainLook) {
     terrain.look = look
 }
 
+/** Starts the lines of sight, on the terrain that comes with the demo if there is no other. */
+internal fun Demo.startSighting() {
+    if (terrain.isEmpty) chooseTerrain(TerrainLook.RELIEF)
+    use(sighting)
+}
+
 /** Shows contour lines, also without a coloured terrain. */
 internal fun Demo.chooseContours(index: Int) {
     if (index != 0) openSample()

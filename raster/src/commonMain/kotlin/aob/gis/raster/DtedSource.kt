@@ -62,11 +62,36 @@ public class DtedSource(public val files: List<DtedFile>, style: TerrainStyle = 
      * The height at a place in metres above sea level, between the four nearest heights in the
      * file, or null where no file knows it. On the desktop it resumes on another thread.
      */
-    public suspend fun heightAt(longitude: Double, latitude: Double): Double? {
+    public suspend fun heightAt(longitude: Double, latitude: Double): Double? =
+        heightsAt(doubleArrayOf(longitude, latitude))[0].takeUnless { it.isNaN() }?.toDouble()
+
+    /**
+     * The heights at many places, as [heightAt], or `NaN` where no file knows it. It is much faster
+     * than asking for each one, above all if the places are close together.
+     *
+     * @param places `longitude, latitude` pairs. The height of a place that is `NaN` is unknown.
+     * @param spacing metres between the places. If the files are finer, averages are used. 0 uses
+     *   every detail.
+     */
+    public suspend fun heightsAt(places: DoubleArray, spacing: Double = 0.0): FloatArray {
+        require(places.size % 2 == 0) { "Places are pairs of longitude and latitude" }
         enterFileThread()
-        val window = Window(longitude, latitude, 1e-9, 1, 1)
-        gate.pass { fill(window) }
-        return window.heights[0].takeUnless { it.isNaN() }?.toDouble()
+        val heights = FloatArray(places.size / 2) { Float.NaN }
+        gate.pass { lookUp(places, heights, spacing / METRES_PER_DEGREE) }
+        return heights
+    }
+
+    /** Metres between the heights of the finest file near any of these places, or null without files there. */
+    internal fun finestSpacing(places: DoubleArray): Double? {
+        var finest = Double.POSITIVE_INFINITY
+        for (i in places.indices step 2) {
+            val x = (floor(places[i]).toInt() + 180).mod(360) - 180
+            val file = files[cells[cellKey(x, floor(places[i + 1]).toInt())]?.first() ?: continue]
+            // Meridians come together towards the poles, so columns are often closer than rows.
+            val east = file.spacingX * max(cos(places[i + 1] * PI / 180), 0.01)
+            finest = minOf(finest, minOf(east, file.spacingY) * METRES_PER_DEGREE)
+        }
+        return finest.takeIf { it.isFinite() }
     }
 
     /**
@@ -244,6 +269,70 @@ public class DtedSource(public val files: List<DtedFile>, style: TerrainStyle = 
                     if (window.west == x.toDouble() && window.north == y.toDouble()) fillCell(window, x - 1, y - 1)
                 }
             }
+        }
+    }
+
+    private suspend fun lookUp(places: DoubleArray, heights: FloatArray, spacing: Double) {
+        var area = Bounds(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY)
+        for (i in places.indices step 2) {
+            val x = places[i]
+            val y = places[i + 1]
+            if (x.isNaN() || y.isNaN()) continue
+            area = Bounds(minOf(area.minX, x), minOf(area.minY, y), maxOf(area.maxX, x), maxOf(area.maxY, y))
+        }
+        if (!(area.minX <= area.maxX)) return
+        // The last row and column of a file lie on the edge of the next square.
+        for (y in floor(area.minY - EDGE).toInt()..floor(area.maxY + EDGE).toInt()) {
+            for (x in floor(area.minX - EDGE).toInt()..floor(area.maxX + EDGE).toInt()) {
+                for (index in cells[cellKey((x + 180).mod(360) - 180, y)] ?: continue) lookUpIn(index, places, heights, spacing)
+            }
+        }
+    }
+
+    /** Fills in the heights that this file knows and no other one has given yet. */
+    private suspend fun lookUpIn(index: Int, places: DoubleArray, heights: FloatArray, spacing: Double) {
+        val area = files[index].area
+        val reduction = reduction(index, factor(spacing / files[index].spacingY))
+        val rows = reduction.rows
+        val stepX = area.width / (reduction.columns - 1)
+        val stepY = area.height / (rows - 1)
+
+        /** The column of a place, or -1 if it is outside the file or known already. */
+        fun column(i: Int): Double {
+            val y = places[2 * i + 1]
+            if (!heights[i].isNaN() || !(y >= area.minY - EDGE && y <= area.maxY + EDGE)) return -1.0
+            var x = places[2 * i]
+            if (x < area.minX - EDGE) x += 360 else if (x > area.maxX + EDGE) x -= 360
+            if (!(x >= area.minX - EDGE && x <= area.maxX + EDGE)) return -1.0
+            return ((x - area.minX) / stepX).coerceIn(0.0, reduction.columns - 1.0)
+        }
+
+        var first = Double.POSITIVE_INFINITY
+        var last = -1.0
+        for (i in heights.indices) {
+            val column = column(i)
+            if (column < 0) continue
+            first = minOf(first, column)
+            last = maxOf(last, column)
+        }
+        if (last < 0) return
+        val firstBlock = minOf(first.toInt(), reduction.columns - 2) / BLOCK_COLUMNS
+        val lastBlock = minOf(last.toInt() + 1, reduction.columns - 1) / BLOCK_COLUMNS
+        val loaded = Array(lastBlock - firstBlock + 1) { block(index, reduction, firstBlock + it) }
+        for (i in heights.indices) {
+            val x = column(i)
+            if (x < 0) continue
+            val west = minOf(x.toInt(), reduction.columns - 2)
+            val y = ((places[2 * i + 1] - area.minY) / stepY).coerceIn(0.0, rows - 1.0)
+            val south = minOf(y.toInt(), rows - 2)
+            val westBlock = loaded[west / BLOCK_COLUMNS - firstBlock]
+            val eastBlock = loaded[(west + 1) / BLOCK_COLUMNS - firstBlock]
+            val westAt = west % BLOCK_COLUMNS * rows + south
+            val eastAt = (west + 1) % BLOCK_COLUMNS * rows + south
+            heights[i] = between(
+                westBlock[westAt], eastBlock[eastAt], westBlock[westAt + 1], eastBlock[eastAt + 1],
+                (x - west).toFloat(), (y - south).toFloat(),
+            )
         }
     }
 
