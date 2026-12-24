@@ -384,5 +384,7 @@ internal class NullDevice : GraphicsDevice {
     override fun writeTexture(texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int) = Unit
     override fun bindTexture(texture: Int) = Unit
     override fun beginFrame(width: Int, height: Int, rgb: Int) = Unit
+    override fun beginGroup() = Unit
+    override fun endGroup() = 0
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) = Unit
 }

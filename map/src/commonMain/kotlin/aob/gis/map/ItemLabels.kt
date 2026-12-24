@@ -315,6 +315,7 @@ public class ItemLabels(
 
     /** Lays out the labels of one frame, after [MapScene.refreshItems]. */
     internal fun build(scene: MapScene, nowMillis: Int, itemSizePixels: Float, iconScale: Float) {
+        val visible = visible && scene.showsItems
         quadCount = 0
         candidateCount = 0
         stayingCount = 0

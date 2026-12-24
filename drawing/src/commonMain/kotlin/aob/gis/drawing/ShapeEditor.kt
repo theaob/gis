@@ -131,6 +131,7 @@ public class ShapeEditor(
 
     init {
         overlay.pixelScale = layer.pixelScale
+        overlay.shownWith = layer
         scene.addShapes(overlay)
     }
 

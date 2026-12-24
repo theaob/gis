@@ -39,8 +39,8 @@
   #terrainBar { height: 12px; margin: 8px 0 4px; }
   #terrainEnds { display: flex; justify-content: space-between; font-size: 13px; color: #b4cbd6; }
   #left {
-    position: absolute; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px));
-    display: grid; justify-items: start; gap: 12px; pointer-events: none;
+    position: absolute; z-index: 1; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px));
+    display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 12px; pointer-events: none;
   }
   #left > :not(#hint) { pointer-events: auto; }
   #problem {
@@ -87,6 +87,7 @@
 </style>
 <link rel="stylesheet" href="toolbar.css">
 <link rel="stylesheet" href="list.css">
+<link rel="stylesheet" href="layers.css">
 </head>
 <body>
 <header>
@@ -114,6 +115,7 @@
   </div>
   <p id="status" role="status">Loading the map</p>
   <div class="tool-group" role="group" aria-label="Panels">
+    <button id="layersButton" class="tool" data-tip="Layers" aria-label="Layers" aria-pressed="false" aria-controls="layers" disabled><svg aria-hidden="true"><use href="icons.svg#layers"/></svg></button>
     <button id="listButton" class="tool" data-tip="Item list" aria-label="Item list" aria-pressed="false" aria-controls="list" disabled><svg aria-hidden="true"><use href="icons.svg#list"/></svg></button>
     <button id="debugButton" class="tool" data-tip="Debug: number of symbols and updates" aria-label="Debug: number of symbols and updates" aria-pressed="false" aria-controls="debug" disabled><svg aria-hidden="true"><use href="icons.svg#debug"/></svg></button>
     <button id="run" class="tool" data-tip="Run benchmark" aria-label="Run benchmark" disabled><svg aria-hidden="true"><use href="icons.svg#benchmark"/></svg></button>
@@ -125,6 +127,7 @@
   <div id="left">
     <p id="hint" hidden>Drag a label to move it. Double click puts it back.</p>
     <p id="problem" role="alert" hidden></p>
+    <section id="layers" aria-label="Layers" hidden></section>
     <section id="debug" aria-label="Debug" hidden>
       <h2>Debug</h2>
       <div>
@@ -163,6 +166,7 @@
 <aside id="list" aria-label="Item list" hidden></aside>
 <script type="module">
   import { setupDrawing } from "./drawing.mjs";
+  import { createLayers } from "./layers.mjs";
   import { createList } from "./list.mjs";
   import { setupTips } from "./toolbar.mjs";
 
@@ -273,6 +277,8 @@
     function showTerrain() {
       const legend = map.terrainLegend(), isShown = map.terrainIndex() > 0;
       element("terrainPanel").hidden = !isShown;
+      // The layer list can hide the terrain and show it again.
+      if (terrain.value !== String(map.terrainIndex())) terrain.value = map.terrainIndex();
       if (!isShown) return;
       element("terrainHeight").textContent = map.terrainHeight() ? `Height ${map.terrainHeight()}` :
         terrainState === "loading" ? "Loading the terrain" : "Point at the terrain to see its height";
@@ -424,6 +430,7 @@
       startCounting();
     };
 
+    const layers = createLayers(map, element("layers"), element("layersButton"));
     const list = createList(map, element("list"), element("listButton"));
 
     let grouped = false, groupedRatio = 0;
@@ -553,6 +560,7 @@
       // The benchmark draws every item.
       setGrouped(false);
       list.pause(true);
+      layers.pause(true);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
       projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = true;
@@ -564,6 +572,7 @@
     function finish(report) {
       running = false;
       list.pause(false);
+      layers.pause(false);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
       projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = false;
@@ -585,6 +594,7 @@
       showBackground();
       drawing.update();
       showTerrain();
+      layers.update(time);
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();

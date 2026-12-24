@@ -31,6 +31,7 @@ internal class MapToolBar(
     private val pixelRatio: () -> Float,
     private val list: JComponent,
     private val debug: JComponent,
+    private val layers: JComponent,
     private val startMeasuring: () -> Unit,
     private val focusMap: () -> Unit,
 ) : JPanel(BorderLayout()) {
@@ -70,6 +71,7 @@ internal class MapToolBar(
             debug.isVisible = !debug.isVisible
         })
         main.add(button("benchmark", "Measure the speed (M)") { startMeasuring() })
+        main.add(toggle("layers", "Layers", { layers.isVisible }) { layers.isVisible = !layers.isVisible })
         main.add(toggle("list", "Item list", { list.isVisible }) { list.isVisible = !list.isVisible })
 
         val editor = demo.drawing.editor

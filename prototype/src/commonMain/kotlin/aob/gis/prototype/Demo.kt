@@ -49,11 +49,15 @@ class Demo(
 
     val scene = MapScene(
         view = MapView(WebMercator, width, height),
-        lines = listOf(LineLayer(grid, 0x1D3645, 1f), LineLayer(land, 0x5B8296, 1.25f)),
+        lines = listOf(
+            LineLayer(grid, 0x1D3645, 1f).also { it.name = "Grid" },
+            LineLayer(land, 0x5B8296, 1.25f).also { it.name = "Coastlines" },
+        ),
         items = items,
         icons = icons,
         labels = labels,
-    )
+    ).also { it.itemLayer.name = "Moving items" }
+    val layers = LayerList(scene, pixelRatio)
     val feed = SimulatedFeed(scene.items)
     val stats = FrameStats()
 
@@ -210,6 +214,7 @@ class Demo(
     /** Zooms in on the group at a pixel, and returns false if there is none. */
     fun openGroup(pixelX: Double, pixelY: Double, nowMillis: Int): Boolean {
         val clustering = scene.clustering ?: return false
+        if (!layers.isShown(scene.itemLayer)) return false
         val group = clustering.groupAt(pixelX, pixelY, nowMillis)
         if (group < 0) return false
         val place = scene.view.toGeographic(clustering.screenX(group, nowMillis), clustering.screenY(group, nowMillis))

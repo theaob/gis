@@ -25,7 +25,8 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
     @Volatile
     private var opened: Pair<String, Result<TileSource>>? = null
 
-    val attribution: String get() = layer?.source?.attribution.orEmpty()
+    val attribution: String
+        get() = layer?.takeIf { it.isShownAt(scene.view.metresPerPixel) }?.source?.attribution.orEmpty()
 
     /** What went wrong last, or an empty text. */
     val problem: String get() = fileProblem.ifEmpty { layer?.lastError?.message.orEmpty() }
@@ -35,6 +36,7 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
         fileProblem = ""
         val source = CHOICES[index].second?.invoke()
         show(NAMES[index], source)
+        layer?.isVisible = true
         if (NAMES[index] == "Streets") layer?.pixelSize = pixelRatio
     }
 
@@ -57,6 +59,8 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
             return
         }
         show(name, source)
+        // Someone who opens a file wants to see it.
+        layer?.resetSettings()
         val grid = source.grid
         if (!scene.view.showArea(grid.area, grid.projection)) {
             showWholeWorld()
@@ -65,9 +69,16 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
     }
 
     private fun show(name: String, source: TileSource?) {
-        layer?.let(scene::removeRaster)
-        // Under the terrain, if that is on the map too.
-        layer = source?.let(::RasterLayer)?.also { scene.addRaster(it, 0) }
+        val old = layer
+        val new = source?.let(::RasterLayer)
+        new?.name = "$name (background)"
+        layer = new
+        when {
+            old != null && new != null -> scene.replaceRaster(old, new)
+            old != null -> scene.removeRaster(old)
+            // Under the terrain, if that is on the map too.
+            new != null -> scene.addRaster(new, 0)
+        }
         this.name = name
     }
 

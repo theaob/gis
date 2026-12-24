@@ -7,7 +7,7 @@ import kotlin.math.hypot
 
 /**
  * Everything on one map: the view, the raster layers, the line layers above them, the drawn shapes,
- * the moving items, and their labels if there are any.
+ * the moving items, and their labels if there are any. [layers] has their order, which [moveLayer] changes.
  *
  * @param icons the pictures for [MovingItems.setIcon]. [labels] must use the same atlas.
  */
@@ -21,15 +21,24 @@ public class MapScene(
     internal var grid = WorldGrid(view.projection)
         private set
 
-    private val rasterLayers = ArrayList<RasterLayer>()
+    /** The moving items as a layer, for their place, visibility, opacity and zoom range. */
+    public val itemLayer: ItemLayer = ItemLayer()
+
+    private val order = ArrayList<MapLayer>(lines).also { it += itemLayer }
+
+    /** Everything on the map from bottom to top. The frames of [highlights] are above all of it. */
+    public val layers: List<MapLayer> get() = order
 
     /** The raster layers from bottom to top. */
-    public val rasters: List<RasterLayer> get() = rasterLayers
-
-    private val shapeLayers = ArrayList<ShapeLayer>()
+    public var rasters: List<RasterLayer> = emptyList()
+        private set
 
     /** The layers with drawn shapes, from bottom to top. */
-    public val shapes: List<ShapeLayer> get() = shapeLayers
+    public var shapes: List<ShapeLayer> = emptyList()
+        private set
+
+    /** True if the item layer is shown in this view. */
+    internal val showsItems: Boolean get() = itemLayer.isShownAt(view.metresPerPixel)
 
     /** The items to draw while [clustering] is off. */
     internal val visibleItems = VisibleItems(this)
@@ -65,27 +74,64 @@ public class MapScene(
         projectAll()
     }
 
-    /** Adds a layer above the raster layers that are there, or at another place among them. */
+    /**
+     * Puts a layer above or below the others.
+     *
+     * @param index its new place in [layers]. 0 is the bottom.
+     */
+    public fun moveLayer(layer: MapLayer, index: Int) {
+        val before = order.indexOf(layer)
+        require(before >= 0) { "The layer is not on this map" }
+        require(index in order.indices) { "There is no place $index among ${order.size} layers" }
+        order.add(index, order.removeAt(before))
+        layersChanged()
+    }
+
+    private fun layersChanged() {
+        rasters = order.filterIsInstance<RasterLayer>()
+        shapes = order.filterIsInstance<ShapeLayer>()
+    }
+
+    /**
+     * Adds a layer above the raster layers that are there, or at another place among them. The first one
+     * goes to the bottom of the map.
+     */
     public fun addRaster(layer: RasterLayer, index: Int = rasters.size) {
         layer.attach(tileSlots)
         layer.changeProjection(view.projection, grid)
-        rasterLayers.add(index, layer)
+        val above = rasters.getOrNull(index)
+        order.add(if (above != null) order.indexOf(above) else order.indexOfLast { it is RasterLayer } + 1, layer)
+        layersChanged()
     }
 
     /** Takes a layer off the map and frees its pictures. */
     public fun removeRaster(layer: RasterLayer) {
-        if (rasterLayers.remove(layer)) layer.detach()
+        if (!order.remove(layer)) return
+        layersChanged()
+        layer.detach()
     }
 
-    /** Adds a layer of shapes above those that are there, or at another place among them. */
+    /**
+     * Adds a layer of shapes, just below the moving items or, with [ShapeLayer.aboveItems], on top of
+     * everything. With an [index], it goes to that place among the layers of shapes.
+     */
     public fun addShapes(layer: ShapeLayer, index: Int = shapes.size) {
         layer.changeProjection(view.projection, grid)
-        shapeLayers.add(index, layer)
+        val above = shapes.getOrNull(index)
+        order.add(
+            when {
+                above != null -> order.indexOf(above)
+                layer.aboveItems -> order.size
+                else -> order.indexOf(itemLayer)
+            },
+            layer,
+        )
+        layersChanged()
     }
 
     /** Takes a layer of shapes off the map. */
     public fun removeShapes(layer: ShapeLayer) {
-        shapeLayers.remove(layer)
+        if (order.remove(layer)) layersChanged()
     }
 
     /**
@@ -93,6 +139,7 @@ public class MapScene(
      * [radius] pixels to spare, and inside if it is filled.
      */
     public fun shapeAt(layer: ShapeLayer, pixelX: Float, pixelY: Float, radius: Float): Int {
+        if (!layer.isShownAt(view.metresPerPixel)) return -1
         layer.update()
         return layer.shapeAt(ScreenPlacement(this, 0), pixelX, pixelY, radius)
     }
@@ -164,6 +211,7 @@ public class MapScene(
      * @param nowMillis the time that the last frame was drawn with.
      */
     public fun itemAt(pixelX: Float, pixelY: Float, nowMillis: Int, radius: Float): Int {
+        if (!showsItems) return -1
         val placement = ScreenPlacement(this, nowMillis)
         var nearest = -1
         var limit = radius
@@ -263,8 +311,8 @@ public class MapScene(
     }
 
     private fun projectAll() {
-        for (layer in rasterLayers) layer.changeProjection(view.projection, grid)
-        for (layer in shapeLayers) layer.changeProjection(view.projection, grid)
+        for (layer in rasters) layer.changeProjection(view.projection, grid)
+        for (layer in shapes) layer.changeProjection(view.projection, grid)
         for (layer in lines) layer.changeProjection(view.projection, grid)
         items.changeProjection(view.projection, grid)
     }

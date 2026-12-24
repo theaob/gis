@@ -112,7 +112,67 @@ class OpenGlDevice : GraphicsDevice {
 
     override fun bindTexture(texture: Int) = glBindTexture(GL_TEXTURE_2D, textures[texture].texture)
 
+    private var frameWidth = 0
+    private var frameHeight = 0
+
+    /** Where groups are drawn: a frame with smooth edges, and one with the texture that gets the result. */
+    private class Group(val smooth: Int, val pixels: Int, val plain: Int, val texture: Int) {
+        var width = 0
+        var height = 0
+    }
+
+    /** It is made when the first group begins. */
+    private var group: Group? = null
+    private var framesWithoutGroup = 0
+
+    /** What the window draws in, which is not 0 on every system. */
+    private var screen = 0
+
+    override fun beginGroup() {
+        framesWithoutGroup = 0
+        screen = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING)
+        val group = group ?: createGroup().also { group = it }
+        if (group.width != frameWidth || group.height != frameHeight) resize(group, frameWidth, frameHeight)
+        glBindFramebuffer(GL_FRAMEBUFFER, group.smooth)
+        glClearColor(0f, 0f, 0f, 0f)
+        glClear(GL_COLOR_BUFFER_BIT)
+    }
+
+    override fun endGroup(): Int {
+        val group = checkNotNull(group)
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, group.smooth)
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, group.plain)
+        glBlitFramebuffer(
+            0, 0, group.width, group.height, 0, 0, group.width, group.height, GL_COLOR_BUFFER_BIT, GL_NEAREST,
+        )
+        glBindFramebuffer(GL_FRAMEBUFFER, screen)
+        return group.texture
+    }
+
+    private fun createGroup(): Group {
+        val group = Group(glGenFramebuffers(), glGenRenderbuffers(), glGenFramebuffers(), createTexture())
+        glBindFramebuffer(GL_FRAMEBUFFER, group.smooth)
+        glBindRenderbuffer(GL_RENDERBUFFER, group.pixels)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, group.pixels)
+        glBindFramebuffer(GL_FRAMEBUFFER, group.plain)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[group.texture].texture, 0)
+        glBindFramebuffer(GL_FRAMEBUFFER, screen)
+        return group
+    }
+
+    private fun resize(group: Group, width: Int, height: Int) {
+        resizeTexture(group.texture, width, height)
+        glBindRenderbuffer(GL_RENDERBUFFER, group.pixels)
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, glGetInteger(GL_SAMPLES), GL_RGBA8, width, height)
+        group.width = width
+        group.height = height
+    }
+
     override fun beginFrame(width: Int, height: Int, rgb: Int) {
+        frameWidth = width
+        frameHeight = height
+        // The pictures of a group take more memory than the screen, so they don't stay for nothing.
+        if (framesWithoutGroup++ == KEEP_GROUP_FRAMES) group?.let { resize(it, 1, 1) }
         glViewport(0, 0, width, height)
         glClearColor((rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f, 1f)
         glClear(GL_COLOR_BUFFER_BIT)
@@ -127,5 +187,9 @@ class OpenGlDevice : GraphicsDevice {
         glUniform4fv(target.floats, floats)
         glBindVertexArray(buffers[buffer].vertexArray)
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, instances)
+    }
+
+    private companion object {
+        const val KEEP_GROUP_FRAMES = 300
     }
 }
