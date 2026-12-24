@@ -59,7 +59,7 @@ private var sink = 0.0
  * Median time of [action] in milliseconds, after enough runs for the compiler to settle. The time of
  * [prepare], which comes before each run, does not count.
  */
-private fun measure(
+internal fun measure(
     warmUpMillis: Int = 1500, runs: Int = 25, prepare: () -> Unit = {}, action: () -> Double,
 ): Double {
     val start = TimeSource.Monotonic.markNow()
@@ -77,7 +77,7 @@ private fun measure(
     return times[runs / 2]
 }
 
-private fun Double.rounded(digits: Int = 2): String {
+internal fun Double.rounded(digits: Int = 2): String {
     var scale = 1.0
     repeat(digits) { scale *= 10 }
     return (round(this * scale) / scale).toString()
@@ -373,7 +373,7 @@ private fun index() {
 }
 
 /** Accepts every drawing command and does nothing, so that only our own work is measured. */
-private class NullDevice : GraphicsDevice {
+internal class NullDevice : GraphicsDevice {
     private var last = 0
     override fun createPipeline(vertexShader: String, fragmentShader: String, attributes: List<Attribute>, blends: Boolean) = last++
     override fun createBuffer(pipeline: Int) = last++

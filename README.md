@@ -33,9 +33,25 @@ title to sort by that column, click again to reverse it, and drag it to move the
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
 
-To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
-command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
-card, and keep the window visible.
+### Measure the drawing speed
+
+Press **Run benchmark** in the browser, or M in a desktop window. The same eight steps run in every
+version, with 100,000 and 1 million items, and take about a minute. Run them on a computer with a real
+graphics card, and keep the window in front. On the desktop, the report opens by itself and is saved in
+`AoB GIS measurements` in your home folder. Escape stops early.
+
+- The desktop versions don't wait for the screen while they are measured, so a frame can take less than
+  1/60 second. A browser always waits, so its times are never shorter than one refresh of the screen.
+- To compare OpenGL and Skia, use the same screen for both. The report names the size in pixels.
+- `-Pbenchmark` on a desktop command measures at once, prints the report and closes. With `-Pquick` as
+  well, it takes seconds and only shows that everything works.
+
+### Desktop programs without a separate Java
+
+`./gradlew :prototype-desktop:apps` makes both desktop versions for the system it runs on, in
+`prototype-desktop/build/apps`. The workflow **Desktop programs** does it for Mac (Apple chips), Windows
+and Linux, and puts the files in a draft release. They are not signed by a known developer, so Mac and
+Windows ask before they start one for the first time.
 
 **Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
 file from your computer. On the desktop, B also changes the background, and `-Pfile=map.mbtiles` opens a file.
@@ -307,6 +323,8 @@ scene.clustering = null                                                      // 
 ./gradlew allTests                            # every test, on the JVM and in Wasm
 ./gradlew :benchmarks:runJvm                  # processor benchmarks on the JVM
 ./gradlew :benchmarks:wasmJsNodeProductionRun # the same in Wasm
+./gradlew :benchmarks:runJvm --args=--worldwind # only the comparison with WorldWind Kotlin
+./gradlew checkSizes                          # fails when the library or the web demo gets too large
 ```
 
 Projections are tested against PROJ to 1 mm, and WKB and WKT against JTS.
@@ -339,6 +357,20 @@ The two GeoJSON rows were measured again on 24 December 2026. The coastlines var
 the JVM, from 2.4× to 3.4×.
 
 AoB GIS reads properties only when you ask for them, which is part of its lead on features.
+
+Compared with WorldWind Kotlin 2.2.1, processor work per frame on JVM 21, measured on 24 December 2026 on
+the same kind of machine. Items are plain squares or arrows without labels, and 1 in 60 gets a new position
+in each frame:
+
+| Items | AoB GIS | WorldWind Kotlin |
+| --- | --- | --- |
+| 10,000, flat map | 0.11 ms | 3.8 ms, 10,600 drawing commands |
+| 10,000, 3D globe | 0.16 ms | 2.6 ms, 6,272 drawing commands |
+| 100,000, flat map | 0.22 ms | 62.8 ms, 105,600 drawing commands |
+| 100,000, 3D globe | 0.33 ms | 58.1 ms, 62,343 drawing commands |
+
+WorldWind gives each item its own drawing command. Neither the graphics driver nor the graphics card is in
+these numbers. WorldWind is a full 3D globe with terrain and tilted views, which AoB GIS does not have.
 
 On a Mac mini with an Apple M4, the browser version draws a million moving items in 5.6 ms per frame,
 with the whole world in view and one update per second for each item. With heading lines it takes
