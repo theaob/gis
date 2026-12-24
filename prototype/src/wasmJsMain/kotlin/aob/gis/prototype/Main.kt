@@ -63,6 +63,21 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
 @JsExport
 fun changeProjection(index: Int): Unit = demo.changeProjection(index)
 
+/** Bends the map into a 3D globe, or unfolds it into the flat map of before. */
+@JsExport
+fun showGlobe(on: Boolean) {
+    demo.showsGlobe = on
+}
+
+@JsExport
+fun isGlobe(): Boolean = demo.showsGlobe
+
+/** Lets the map become a globe, or flat again, at once. For people who asked their computer for less motion. */
+@JsExport
+fun reduceMotion() {
+    demo.globeMillis = 0
+}
+
 /** Names of the backgrounds, one per line. */
 @JsExport
 fun backgroundNames(): String = Background.NAMES.joinToString("\n")
@@ -237,7 +252,7 @@ fun setLabelField(item: Int, name: String, value: String) {
 }
 
 @JsExport
-fun projectionName(): String = demo.scene.view.projection.name
+fun projectionName(): String = demo.projectionName
 
 @JsExport
 fun pan(deltaX: Double, deltaY: Double): Unit = demo.scene.view.pan(deltaX, deltaY)

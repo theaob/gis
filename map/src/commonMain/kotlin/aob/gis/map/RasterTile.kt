@@ -85,6 +85,12 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
         } else {
             measure(TilePoints(grid, target, worldGrid, part), grid, part)
         }
+        if (worldGrid.isGlobe) {
+            // The middle of a flat cell lies under the ball by an eighth of the square of its angle.
+            val angle = 2 * maxOf(halfWidth, halfHeight) * GlobeCamera.RADIANS_PER_UNIT
+            val needed = sqrt(angle * grid.tileSize * sqrt(2.0) / (8 * MAX_ERROR_TEXELS))
+            while (cellsPerSide < needed && cellsPerSide < MAX_CELLS) cellsPerSide *= 2
+        }
         // The shader takes the short way around the world, so no cell may reach halfway. Neither may its
         // height, which would not fit in 32 bits.
         if (target.wrapsAround) {

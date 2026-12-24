@@ -183,6 +183,20 @@ class RasterLayerTest {
     }
 
     @Test
+    fun theFirstFrameAfterAChangeIsNotEmpty() {
+        for (scale in 25_000..75_000 step 1_000) for (globe in listOf(true, false)) {
+            val layer = RasterLayer(TestSource(TileGrid.webMercator()))
+            val scene = scene(layer, WebMercator, 700, 500)
+            scene.view.lookAt(10.0, 5.0, scale.toDouble())
+            scene.draw(layer)
+            if (globe) scene.showGlobe(1000) else scene.changeProjection(Equirectangular)
+            val shapes = ArrayList<Pair<FloatArray, FloatArray>>()
+            MeshBuilder(scene).buildRaster(layer, 0) { _, corners, picture -> shapes += corners.copyOf() to picture.copyOf() }
+            assertEquals(1, shapes.coverage(350.37f, 250.41f), "$scale, globe $globe")
+        }
+    }
+
+    @Test
     fun asksOnlyForWhatTheScreenNeeds() {
         val source = TestSource(TileGrid.webMercator(maxZoom = 6))
         val layer = RasterLayer(source)

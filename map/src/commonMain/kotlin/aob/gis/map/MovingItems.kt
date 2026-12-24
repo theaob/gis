@@ -1,5 +1,6 @@
 package aob.gis.map
 
+import aob.gis.projection.Equirectangular
 import aob.gis.projection.Projection
 import aob.gis.projection.WebMercator
 import kotlin.math.PI
@@ -141,6 +142,10 @@ public class MovingItems(capacity: Int) {
             for (item in first until first + count) projectToWebMercator(item, grid)
             return
         }
+        if (projection === Equirectangular) {
+            for (item in first until first + count) projectToDegrees(item, grid)
+            return
+        }
         for (i in 0 until count) {
             val item = first + i
             val longitude = positions[2 * item]
@@ -213,6 +218,36 @@ public class MovingItems(capacity: Int) {
         val course = course(item) * DEGREES_TO_RADIANS
         records[record + VELOCITY_X] = (perMetre * fastSin(course) / across).toFloat().toRawBits()
         records[record + VELOCITY_Y] = (perMetre * fastCos(course) * w / (across * (1.0 - E2))).toFloat().toRawBits()
+    }
+
+    /** The same for the geographic projection, which the globe uses too. */
+    private fun projectToDegrees(item: Int, grid: WorldGrid) {
+        val record = item * RECORD_SIZE
+        val latitude = positions[2 * item + 1]
+        if (!(abs(latitude) <= 90.0)) {
+            records.fill(0, record + X, record + TIME)
+            records[record + COLOR] = 0
+            return
+        }
+        val metres = Equirectangular.METRES_PER_DEGREE
+        records[record + X] = WorldGrid.wrap(grid.toUnitsX(positions[2 * item] * metres))
+        records[record + Y] = WorldGrid.wrap(grid.toUnitsY(latitude * metres))
+        records[record + COLOR] = motions[item * MOTION_SIZE + ITEM_COLOR]
+        val speed = speed(item)
+        if (speed == 0f) {
+            records[record + VELOCITY_X] = 0
+            records[record + VELOCITY_Y] = 0
+            return
+        }
+        // Radii of WGS 84, as above, divided by the radius of the equator.
+        val sinLatitude = fastSin(latitude * DEGREES_TO_RADIANS)
+        val w = 1.0 - E2 * sinLatitude * sinLatitude
+        val across = 1 / sqrt(w)
+        val parallelRadius = maxOf(across * sqrt(1.0 - sinLatitude * sinLatitude), 1 / A)
+        val course = course(item) * DEGREES_TO_RADIANS
+        val units = speed * grid.unitsPerMetre
+        records[record + VELOCITY_X] = (units * fastSin(course) / parallelRadius).toFloat().toRawBits()
+        records[record + VELOCITY_Y] = (units * fastCos(course) * w / (across * (1.0 - E2))).toFloat().toRawBits()
     }
 
     internal companion object {

@@ -36,6 +36,7 @@ class Benchmark(private val demo: Demo, private val surface: String) {
     init {
         // Every item is drawn, so that results can be compared.
         demo.scene.clustering = null
+        if (demo.scene.view.isGlobe) demo.scene.changeProjection(WebMercator)
         if (demo.projection != 0) demo.changeProjection(0)
         demo.scene.view.showAll()
     }

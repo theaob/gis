@@ -17,7 +17,8 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
 name, and in the Skia window also its key. An icon with a small corner opens a menu. The OpenGL window
 has only the keys. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
-the whole map. **Group nearby items**, or G on the desktop, turns clustering on.
+the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
+projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
 The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
 browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
@@ -63,10 +64,10 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances and directions | 52 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances and directions | 55 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, renderer for OpenGL and WebGL | 232 KB |
+| `map` | View, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, the globe, renderer for OpenGL and WebGL | 278 KB |
 | `drawing` | Drawing and editing shapes by pointer, and saving them as GeoJSON. Optional | 45 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
@@ -74,7 +75,7 @@ python3 -m http.server -d build/site
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 243 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 260 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 ## How it works
@@ -93,6 +94,21 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
   drawn: the top item of each square a quarter of a symbol wide. The others stay in the data, the item
   list and `itemAt`. The choice is made again ten times per second, so a change can take a tenth of a
   second to appear, or a little longer with a million items.
+
+## 3D globe
+
+```kotlin
+scene.showGlobe(1200)                            // the flat map bends into a globe, in 1.2 seconds
+scene.changeProjection(WebMercator, 1200)        // and unfolds again, into any projection
+```
+
+- **Everything stays on the map**: items, labels, groups, shapes, raster maps and terrain. Dragging turns
+  the globe, and `itemAt`, `shapeAt` and the drawing tools work as before.
+- **The graphics card does the bending.** It gets longitude and latitude, and a few numbers for each frame.
+  Turning the globe sends no data again. The flat map has its own shaders, so it is as fast as without a globe.
+- The earth is a smooth ball, seen from straight above with north up. Heights and a tilted view are not there yet.
+- With `MapRenderer`, the change runs by itself. If you draw in another way, call `scene.advanceGlobe` for each
+  frame.
 
 ## Raster maps
 

@@ -50,7 +50,11 @@ public class LineLayer(
 
 /** Collects the segments of map data. */
 private class SegmentBuilder(projection: Projection, private val grid: WorldGrid, expected: Int) :
-    EdgeSplitter(projection, shortEdgeDegrees = 0.1, maxErrorMetres = 20.0) {
+    EdgeSplitter(
+        projection, shortEdgeDegrees = 0.1, maxErrorMetres = 20.0,
+        // On the globe, a straight piece of this length is less than 20 metres off.
+        longEdgeDegrees = if (grid.isGlobe) 0.25 else LONG_EDGE_DEGREES,
+    ) {
     var segments = IntArray(maxOf(expected, 16) * 4)
         private set
     var count = 0

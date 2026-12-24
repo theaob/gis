@@ -1,6 +1,7 @@
 package aob.gis.map
 
 import kotlin.math.floor
+import kotlin.math.hypot
 
 /**
  * Works out on the processor where items are on the screen, exactly as the item shader does.
@@ -18,6 +19,9 @@ internal class ScreenPlacement(scene: MapScene, private val nowMillis: Int) {
 
     /** Pixels per grid unit. */
     val scale: Float = (1.0 / (scene.view.metresPerPixel * scene.grid.unitsPerMetre)).toFloat()
+
+    /** Places everything instead of the simple functions below, if the map shows the globe. */
+    val globe: GlobeCamera? = if (scene.view.isGlobe) GlobeCamera(scene.view) else null
     private val halfWidth = scene.view.width / 2f
     private val halfHeight = scene.view.height / 2f
 
@@ -31,6 +35,51 @@ internal class ScreenPlacement(scene: MapScene, private val nowMillis: Int) {
         return halfHeight - (difference - fractionY) * scale
     }
 
+    /** Finds a place on the grid, on the flat map or the globe. Returns false if it is on the far side. */
+    fun locatePoint(unitsX: Int, unitsY: Int): Boolean {
+        if (globe != null) return locateOnGlobe(globe, unitsX, unitsY, 0f, 0f)
+        x = pixelX(unitsX)
+        y = pixelY(unitsY)
+        return true
+    }
+
+    private fun locateOnGlobe(globe: GlobeCamera, unitsX: Int, unitsY: Int, moreX: Float, moreY: Float): Boolean {
+        val isSeen = globe.locateUnits(
+            (unitsX - centerX).toDouble() - fractionX + moreX, (unitsY - centerY).toDouble() - fractionY + moreY,
+        )
+        x = halfWidth + globe.x.toFloat()
+        y = halfHeight - globe.y.toFloat()
+        return isSeen
+    }
+
+    /** Direction of travel on the screen, right and down, after [locateHeading]. */
+    var headingX = 0f
+        private set
+    var headingY = 0f
+        private set
+
+    /** Finds the direction of an item that moves, right after [locate] or [locateRecord]. */
+    fun locateHeading(records: IntArray, record: Int) {
+        val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
+        val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])
+        val speed = hypot(velocityX, velocityY)
+        headingX = velocityX / speed
+        headingY = -velocityY / speed
+        if (globe == null) return
+        val fromX = x
+        val fromY = y
+        val seconds = MovingItems.predictedSeconds(records[record + MovingItems.TIME], nowMillis)
+        locateOnGlobe(
+            globe, records[record + MovingItems.X], records[record + MovingItems.Y],
+            velocityX * seconds + headingX * HEADING_STEP, velocityY * seconds - headingY * HEADING_STEP,
+        )
+        val length = maxOf(hypot(x - fromX, y - fromY), 1e-6f)
+        headingX = (x - fromX) / length
+        headingY = (y - fromY) / length
+        x = fromX
+        y = fromY
+    }
+
     /** Position in pixels from the top left, after [locate]. */
     var x = 0f
         private set
@@ -38,7 +87,7 @@ internal class ScreenPlacement(scene: MapScene, private val nowMillis: Int) {
         private set
 
     /**
-     * Finds a drawn item. Returns false if it is hidden, part of a group, or off the
+     * Finds a drawn item. Returns false if it is hidden, part of a group, on the far side of the globe, or off the
      * screen by more than [margin] pixels.
      */
     fun locate(item: Int, margin: Float): Boolean {
@@ -52,10 +101,24 @@ internal class ScreenPlacement(scene: MapScene, private val nowMillis: Int) {
         val seconds = MovingItems.predictedSeconds(records[record + MovingItems.TIME], nowMillis)
         val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
         val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])
+        if (globe != null) {
+            val isSeen = locateOnGlobe(
+                globe, records[record + MovingItems.X], records[record + MovingItems.Y], velocityX * seconds, velocityY * seconds,
+            )
+            return isSeen && isOnScreen(margin)
+        }
         val fromCenterX = ((records[record + MovingItems.X] - centerX).toFloat() - fractionX + velocityX * seconds) * scale
         val fromCenterY = ((records[record + MovingItems.Y] - centerY).toFloat() - fractionY + velocityY * seconds) * scale
         x = halfWidth + fromCenterX
         y = halfHeight - fromCenterY
-        return x >= -margin && x <= 2 * halfWidth + margin && y >= -margin && y <= 2 * halfHeight + margin
+        return isOnScreen(margin)
+    }
+
+    private fun isOnScreen(margin: Float) =
+        x >= -margin && x <= 2 * halfWidth + margin && y >= -margin && y <= 2 * halfHeight + margin
+
+    private companion object {
+        /** A thousandth of a radian in grid units: far enough to see a direction, and still straight. */
+        const val HEADING_STEP = 683_565f
     }
 }
