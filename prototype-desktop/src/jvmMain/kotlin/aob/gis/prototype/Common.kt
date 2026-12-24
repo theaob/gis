@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 
 internal const val WINDOW_WIDTH = 1280
 internal const val WINDOW_HEIGHT = 800
-internal const val HELP = "keys 1 to 6 change the projection, 0 shows the whole map, W switches the 3D globe, S switches symbols, H heading lines, L labels (where they fit, all, none), G groups, B the next background, T terrain, " +
+internal const val HELP = "M measures the speed, keys 1 to 6 change the projection, 0 shows the whole map, W switches the 3D globe, S switches symbols, H heading lines, L labels (where they fit, all, none), G groups, B the next background, T terrain, " +
     "D draws shapes (next tool), Enter ends one, Escape cancels, Delete removes, Z and Y undo and redo, X adds examples, " +
     "+ and - the number of items, . and , their update rate"
 

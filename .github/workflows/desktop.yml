@@ -1,0 +1,105 @@
+name: Desktop programs
+
+# Makes both desktop versions for each system, starts them once, and puts them in a draft release,
+# which only people who can write to the repository see.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [prototype-desktop/**, .github/workflows/desktop.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, name: mac-apple-chip }
+          - { runner: windows-latest, name: windows }
+          - { runner: ubuntu-latest, name: linux }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      APPS: prototype-desktop/build/apps
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :prototype-desktop:apps
+      # A runner has no real graphics card, so the numbers mean nothing. This only shows that the programs work.
+      - name: Try the Mac programs
+        if: runner.os == 'macOS'
+        run: |
+          for version in Skia OpenGL; do
+            app="$APPS/AoB GIS $version.app"
+            codesign --verify --deep --strict "$app" && echo "$version is signed"
+            "$app/Contents/MacOS/AoB GIS $version" --benchmark --quick > "$version.txt" 2>&1 &
+            program=$!
+            for second in $(seq 120); do kill -0 $program 2>/dev/null || break; sleep 1; done
+            kill -0 $program 2>/dev/null && { sample $program 1 | head -60; kill -9 $program; }
+            cat "$version.txt"
+          done
+          grep -q "^8  " Skia.txt && grep -q "^8  " OpenGL.txt
+      - name: Try the Linux programs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
+          for version in Skia OpenGL; do
+            timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APPS/AoB GIS $version/bin/AoB GIS $version" --benchmark --quick 2>&1 | tee "$version.txt"
+          done
+          grep -q "^8  " Skia.txt && grep -q "^8  " OpenGL.txt
+      - name: Try the Windows programs
+        if: runner.os == 'Windows'
+        run: |
+          for version in Skia OpenGL; do
+            timeout 180 "$APPS/AoB GIS $version/AoB GIS $version.exe" --benchmark --quick 2>&1 | tee "$version.txt" || true
+          done
+          ls "$USERPROFILE/AoB GIS measurements" && cat "$USERPROFILE/AoB GIS measurements/"* || true
+          grep -q "^8  " Skia.txt
+      - name: Pack
+        run: |
+          mkdir -p packed && cd "$APPS"
+          out="$GITHUB_WORKSPACE/packed/aob-gis-desktop-${{ matrix.name }}"
+          case "$RUNNER_OS" in
+            macOS) mkdir "AoB GIS" && mv *.app "AoB GIS" && ditto -c -k --keepParent "AoB GIS" "$out.zip" ;;
+            Windows) 7z a -bso0 "$out.zip" "AoB GIS OpenGL" "AoB GIS Skia" ;;
+            Linux) tar czf "$out.tar.gz" "AoB GIS OpenGL" "AoB GIS Skia" ;;
+          esac
+          ls -l "$GITHUB_WORKSPACE/packed"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aob-gis-desktop-${{ matrix.name }}
+          path: packed/*
+
+  draft:
+    needs: build
+    # A pull request from a copy of the repository may not write here.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packed
+          merge-multiple: true
+      - run: |
+          gh release view desktop-test > /dev/null 2>&1 || gh release create desktop-test --draft --prerelease \
+            --title "Desktop test versions" --notes "OpenGL and Skia versions of the demo, to measure on real graphics cards."
+          gh release upload desktop-test packed/* --clobber

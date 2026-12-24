@@ -5,13 +5,20 @@ import org.lwjgl.glfw.GLFW.*
 import org.lwjgl.glfw.GLFWErrorCallback
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL33C.GL_RENDERER
+import org.lwjgl.opengl.GL33C.GL_VERSION
 import org.lwjgl.opengl.GL33C.glGetString
 import org.lwjgl.system.MemoryStack
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Desktop route 1: direct OpenGL in a GLFW window. */
-fun main(args: Array<String>) {
+fun main(args: Array<String>) = showingProblems(VERSION, args) {
+    // Only draws letters and symbols into pictures here. Its windows would wait for the thread that GLFW uses.
+    System.setProperty("java.awt.headless", "true")
+    run(args)
+}
+
+private fun run(args: Array<String>) {
     GLFWErrorCallback.createPrint(System.err).set()
     check(glfwInit()) { "GLFW could not start" }
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3)
@@ -19,6 +26,8 @@ fun main(args: Array<String>) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE)
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE)
     glfwWindowHint(GLFW_SAMPLES, 4)
+    // The same size as the Skia version on screens with large text.
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE)
     val window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS, OpenGL: $HELP", 0, 0)
     check(window != 0L) { "No window with OpenGL 3.3 could be opened" }
     glfwMakeContextCurrent(window)
@@ -29,14 +38,29 @@ fun main(args: Array<String>) {
     val demo = createDemo(width, height, pixelRatio(window))
     val renderer = MapRenderer(OpenGlDevice(), demo.scene, Demo.BACKGROUND)
     val clock = Clock()
-    listenToInput(window, demo, clock)
+    var benchmark: Benchmark? = null
+    fun startMeasuring() {
+        if (benchmark != null) return
+        glfwRestoreWindow(window)
+        val scale = if (pixelsPerUnit(window) > 1) 1f else pixelRatio(window)
+        glfwSetWindowSize(window, (MEASURED_WIDTH * scale).roundToInt(), (MEASURED_HEIGHT * scale).roundToInt())
+        // Without waiting for the screen, the time between two frames is the time that a frame takes.
+        glfwSwapInterval(0)
+        benchmark = startBenchmark(demo, VERSION, "${glGetString(GL_RENDERER)}, OpenGL ${glGetString(GL_VERSION)}", args)
+    }
+    fun stopMeasuring() {
+        benchmark?.cancel()
+        benchmark = null
+        glfwSwapInterval(1)
+    }
+    listenToInput(window, demo, clock, { benchmark != null }, ::startMeasuring, ::stopMeasuring)
     demo.openFile(args)
 
-    val surface = "Desktop OpenGL (${glGetString(GL_RENDERER)})"
-    val benchmark = if ("--benchmark" in args) Benchmark(demo, surface) else null
+    if (measuresAtOnce(args)) startMeasuring()
     var lastFrame = clock.millis()
     var lastTitle = 0.0
-    while (!glfwWindowShouldClose(window) && benchmark?.report == null) {
+    while (!glfwWindowShouldClose(window)) {
+        val running = benchmark
         val started = clock.millis()
         val interval = started - lastFrame
         lastFrame = started
@@ -45,24 +69,34 @@ fun main(args: Array<String>) {
         demo.background.update()
         demo.drawing.update()
         demo.terrain.update()
-        if (benchmark != null) benchmark.frameStarted(started, interval) else demo.stats.intervals.add(interval)
+        if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
         demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
         renderer.draw(started.toInt(), demo.itemSize(pixelRatio(window)), demo.iconScale())
         val work = clock.millis() - started
-        if (benchmark != null) benchmark.frameFinished(work) else demo.stats.work.add(work)
+        if (running != null) running.frameFinished(work) else demo.stats.work.add(work)
         glfwSwapBuffers(window)
         glfwPollEvents()
-        if (benchmark == null && started - lastTitle > 1000) {
+        val report = running?.report
+        if (report != null) {
+            println(report)
+            if (measuresAtOnce(args)) break
+            stopMeasuring()
+            showReport(VERSION, report)
+        } else if (started - lastTitle > 1000 && running != null) {
+            lastTitle = started
+            glfwSetWindowTitle(window, "AoB GIS, OpenGL. ${running.progress}. Leave the window in front. Escape stops.")
+        } else if (started - lastTitle > 1000 && demo.stats.intervals.size > 0) {
             lastTitle = started
             val rate = (1000 / demo.stats.intervals.percentile(0.5)).roundToInt()
             glfwSetWindowTitle(window, "AoB GIS, OpenGL, ${demo.describe()}, $rate fps: $HELP")
             demo.stats.clear()
         }
     }
-    benchmark?.report?.let(::println)
     glfwDestroyWindow(window)
     glfwTerminate()
 }
+
+private const val VERSION = "OpenGL"
 
 private val DRAWING_KEYS = mapOf(
     GLFW_KEY_D to DrawingKey.NEXT_TOOL, GLFW_KEY_ENTER to DrawingKey.FINISH, GLFW_KEY_ESCAPE to DrawingKey.CANCEL,
@@ -70,7 +104,9 @@ private val DRAWING_KEYS = mapOf(
     GLFW_KEY_Y to DrawingKey.REDO, GLFW_KEY_X to DrawingKey.EXAMPLES,
 )
 
-private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
+private fun listenToInput(
+    window: Long, demo: Demo, clock: Clock, isMeasuring: () -> Boolean, startMeasuring: () -> Unit, stopMeasuring: () -> Unit,
+) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
     var lastX = 0.0
@@ -81,24 +117,30 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
         val x = lastX * scale
         val y = lastY * scale
         when {
+            isMeasuring() -> Unit
             button == GLFW_MOUSE_BUTTON_LEFT -> if (action == GLFW_PRESS) pointer.press(x, y) else pointer.release()
             action == GLFW_PRESS -> pointer.rightClick(x, y, clock.millis().toInt())
         }
     }
     glfwSetCursorPosCallback(window) { _, x, y ->
         val scale = pixelsPerUnit(window)
-        pointer.move((x - lastX) * scale, (y - lastY) * scale)
-        pointer.hover(x * scale, y * scale)
+        if (!isMeasuring()) {
+            pointer.move((x - lastX) * scale, (y - lastY) * scale)
+            pointer.hover(x * scale, y * scale)
+        }
         lastX = x
         lastY = y
     }
     glfwSetScrollCallback(window) { _, _, scroll ->
         val scale = pixelsPerUnit(window)
-        view.zoom(1.2.pow(scroll), lastX * scale, lastY * scale)
+        if (!isMeasuring()) view.zoom(1.2.pow(scroll), lastX * scale, lastY * scale)
     }
-    glfwSetCharCallback(window) { _, character -> demo.debugKey(character.toChar()) }
+    glfwSetCharCallback(window) { _, character -> if (!isMeasuring()) demo.debugKey(character.toChar()) }
     glfwSetKeyCallback(window) { _, key, _, action, _ ->
-        if (action == GLFW_PRESS) {
+        if (isMeasuring()) {
+            if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) stopMeasuring()
+        } else if (action == GLFW_PRESS) {
+            if (key == GLFW_KEY_M) startMeasuring()
             if (key == GLFW_KEY_0) view.showAll()
             if (key == GLFW_KEY_W) demo.showsGlobe = !demo.showsGlobe
             if (key == GLFW_KEY_B) demo.nextBackground(pixelRatio(window))

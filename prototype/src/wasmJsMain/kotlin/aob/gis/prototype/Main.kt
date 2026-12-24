@@ -282,6 +282,10 @@ fun startBenchmark(name: String) {
 @JsExport
 fun benchmarkReport(): String = lastReport
 
+/** The step that the benchmark is at, for people. */
+@JsExport
+fun benchmarkProgress(): String = benchmark?.progress.orEmpty()
+
 /** Frame rate and processor time since the last call, for display. */
 @JsExport
 fun readStats(): String {

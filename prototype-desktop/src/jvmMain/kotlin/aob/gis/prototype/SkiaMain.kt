@@ -40,6 +40,7 @@ import org.jetbrains.skia.Shader
 import org.jetbrains.skia.TextLine
 import org.jetbrains.skia.VertexMode
 import org.jetbrains.skiko.SkiaLayer
+import org.jetbrains.skiko.SkiaLayerProperties
 import org.jetbrains.skiko.SkikoRenderDelegate
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -50,6 +51,8 @@ import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.WeakHashMap
@@ -72,52 +75,123 @@ import kotlin.system.exitProcess
  * itself is left out, so a Compose app would add its own cost to these numbers.
  */
 fun main(args: Array<String>) = SwingUtilities.invokeLater {
+    showingProblems(VERSION, args) { open(args) }
+}
+
+private const val VERSION = "Skia"
+
+private fun open(args: Array<String>) {
     val frame = JFrame("AoB GIS, Skia: $HELP")
     val layer = SkiaLayer()
     val ratio = frame.graphicsConfiguration.defaultTransform.scaleX.toFloat()
     val demo = createDemo(WINDOW_WIDTH, WINDOW_HEIGHT, ratio)
     demo.openFile(args)
     val clock = Clock()
+    if (measuresAtOnce(args)) {
+        measure(demo, clock, args) { report ->
+            report?.let(::println)
+            exitProcess(0)
+        }
+        return
+    }
     val map = JPanel(BorderLayout())
     map.minimumSize = Dimension(0, 0)
     layer.attachTo(map)
-    if ("--benchmark" in args) {
-        // The benchmark measures the map alone, at the full size of the window.
-        frame.contentPane = map
-        layer.renderDelegate = SkiaPainter(demo, layer, clock, runBenchmark = true) {}
-        listenToInput(layer, demo, clock, null)
-    } else {
-        // The map would cover popups that Swing draws itself.
-        JPopupMenu.setDefaultLightWeightPopupEnabled(false)
-        ToolTipManager.sharedInstance().isLightWeightPopupEnabled = false
-        val list = ItemListPanel(demo) { clock.millis().toInt() }
-        val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, map, list).apply {
-            resizeWeight = 1.0
-            border = null
-        }
-        val divider = split.dividerSize
-        list.addComponentListener(object : ComponentAdapter() {
-            override fun componentShown(event: ComponentEvent) {
-                split.dividerSize = divider
-                split.resetToPreferredSizes()
-            }
-
-            override fun componentHidden(event: ComponentEvent) {
-                split.dividerSize = 0
-                split.revalidate()
-            }
-        })
-        val tools = MapToolBar(demo, { layer.contentScale }, list) { layer.requestFocusInWindow() }
-        frame.title = "AoB GIS, Skia"
-        frame.contentPane = JPanel(BorderLayout()).apply {
-            add(tools, BorderLayout.NORTH)
-            add(split)
-        }
-        layer.renderDelegate = SkiaPainter(demo, layer, clock, runBenchmark = false, tools::showStatus)
-        listenToInput(layer, demo, clock, list)
+    // The map would cover popups that Swing draws itself.
+    JPopupMenu.setDefaultLightWeightPopupEnabled(false)
+    ToolTipManager.sharedInstance().isLightWeightPopupEnabled = false
+    val list = ItemListPanel(demo) { clock.millis().toInt() }
+    val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, map, list).apply {
+        resizeWeight = 1.0
+        border = null
     }
+    val divider = split.dividerSize
+    list.addComponentListener(object : ComponentAdapter() {
+        override fun componentShown(event: ComponentEvent) {
+            split.dividerSize = divider
+            split.resetToPreferredSizes()
+        }
+
+        override fun componentHidden(event: ComponentEvent) {
+            split.dividerSize = 0
+            split.revalidate()
+        }
+    })
+    lateinit var painter: SkiaPainter
+    val startMeasuring = {
+        // One window at a time, so that the graphics card has nothing else to do.
+        painter.isPaused = true
+        list.isPaused = true
+        frame.isVisible = false
+        measure(demo, clock, args) { report ->
+            frame.isVisible = true
+            painter.isPaused = false
+            list.isPaused = false
+            layer.needRender()
+            layer.requestFocusInWindow()
+            if (report != null) {
+                println(report)
+                showReport(VERSION, report)
+            }
+        }
+    }
+    val tools = MapToolBar(demo, { layer.contentScale }, list, startMeasuring) { layer.requestFocusInWindow() }
+    frame.title = "AoB GIS, Skia"
+    frame.contentPane = JPanel(BorderLayout()).apply {
+        add(tools, BorderLayout.NORTH)
+        add(split)
+    }
+    painter = SkiaPainter(demo, layer, clock, tools::showStatus)
+    layer.renderDelegate = painter
+    listenToInput(layer, demo, clock, list, startMeasuring)
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
     frame.setSize(WINDOW_WIDTH, WINDOW_HEIGHT)
+    frame.isVisible = true
+    layer.requestFocusInWindow()
+}
+
+/**
+ * Measures the map alone in a window of its own, whose size and drawing don't depend on the screen.
+ *
+ * @param onDone gets the report, or null if the user closed the window or pressed Escape.
+ */
+private fun measure(demo: Demo, clock: Clock, args: Array<String>, onDone: (String?) -> Unit) {
+    val frame = JFrame("AoB GIS, Skia")
+    // Without waiting for the screen, the time between two frames is the time that a frame takes.
+    val layer = SkiaLayer(properties = SkiaLayerProperties(isVsyncEnabled = false, isVsyncFramelimitFallbackEnabled = false))
+    val map = JPanel(BorderLayout())
+    map.preferredSize = Dimension(MEASURED_WIDTH, MEASURED_HEIGHT)
+    layer.attachTo(map)
+    val painter = SkiaPainter(demo, layer, clock) {}
+    fun close(report: String?) {
+        if (painter.isPaused) return
+        painter.isPaused = true
+        painter.benchmark?.cancel()
+        // The layer is still drawing when the last frame reports.
+        SwingUtilities.invokeLater {
+            layer.dispose()
+            frame.dispose()
+            onDone(report)
+        }
+    }
+    painter.startBenchmark = { startBenchmark(demo, VERSION, "${layer.renderApi}, ${layer.renderInfo}", args) }
+    painter.onProgress = { running ->
+        frame.title = "AoB GIS, Skia. ${running.progress}. Leave the window in front. Escape stops."
+        running.report?.let(::close)
+    }
+    layer.renderDelegate = painter
+    layer.addKeyListener(object : KeyAdapter() {
+        override fun keyPressed(event: KeyEvent) {
+            if (event.keyCode == KeyEvent.VK_ESCAPE) close(null)
+        }
+    })
+    frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+    frame.addWindowListener(object : WindowAdapter() {
+        override fun windowClosing(event: WindowEvent) = close(null)
+    })
+    frame.contentPane = map
+    frame.pack()
+    frame.setLocationRelativeTo(null)
     frame.isVisible = true
     layer.requestFocusInWindow()
 }
@@ -126,7 +200,6 @@ private class SkiaPainter(
     private val demo: Demo,
     private val layer: SkiaLayer,
     private val clock: Clock,
-    private val runBenchmark: Boolean,
     private val showStatus: (String) -> Unit,
 ) : SkikoRenderDelegate {
     private val mesh = MeshBuilder(demo.scene)
@@ -148,11 +221,25 @@ private class SkiaPainter(
     }
     private val groupPaint = Paint().apply { isAntiAlias = true }
     private val typeface = FontMgr.default.matchFamilyStyle(null, FontStyle.NORMAL)
-    private var benchmark: Benchmark? = null
+    /** Set it to measure from the first frame on. By then the layer knows its graphics card. */
+    var startBenchmark: (() -> Benchmark)? = null
+    var benchmark: Benchmark? = null
+        private set
+    var onProgress: (Benchmark) -> Unit = {}
+    private var lastProgress = ""
+
+    /** Stops the drawing. Call `needRender` on the layer to go on. */
+    var isPaused = false
+        set(value) {
+            field = value
+            // Icons that another window took from the map in the meantime are missing here.
+            if (!value) itemPaint.shader = null
+        }
     private var lastFrame = Double.NaN
     private var lastStatus = 0.0
 
     override fun onRender(canvas: Canvas, width: Int, height: Int, nanoTime: Long) {
+        if (isPaused) return
         val started = clock.millis()
         val interval = started - lastFrame
         lastFrame = started
@@ -161,7 +248,7 @@ private class SkiaPainter(
         demo.background.update()
         demo.drawing.update()
         demo.terrain.update()
-        if (runBenchmark && benchmark == null) benchmark = Benchmark(demo, "Desktop Skia (${layer.renderApi})")
+        if (benchmark == null) benchmark = startBenchmark?.invoke()
         val running = benchmark
         if (running != null) {
             running.frameStarted(started, interval)
@@ -193,9 +280,9 @@ private class SkiaPainter(
         val work = clock.millis() - started
         if (running != null) {
             running.frameFinished(work)
-            running.report?.let {
-                println(it)
-                exitProcess(0)
+            if (running.report != null || running.progress != lastProgress) {
+                lastProgress = running.progress
+                onProgress(running)
             }
         } else {
             demo.stats.work.add(work)
@@ -401,7 +488,7 @@ private val DRAWING_KEYS = mapOf(
     KeyEvent.VK_Y to DrawingKey.REDO, KeyEvent.VK_X to DrawingKey.EXAMPLES,
 )
 
-private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: ItemListPanel?) {
+private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: ItemListPanel, startMeasuring: () -> Unit) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
     val mouse = object : MouseAdapter() {
@@ -422,7 +509,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: Item
         }
 
         override fun mouseClicked(event: MouseEvent) {
-            if (list == null || !SwingUtilities.isLeftMouseButton(event)) return
+            if (!SwingUtilities.isLeftMouseButton(event)) return
             val scale = layer.contentScale
             val item = demo.itemAt(event.x * scale, event.y * scale, clock.millis().toInt())
             if (item >= 0) list.pick(item, event)
@@ -454,6 +541,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: Item
         override fun keyTyped(event: KeyEvent) = demo.debugKey(event.keyChar)
 
         override fun keyPressed(event: KeyEvent) {
+            if (event.keyCode == KeyEvent.VK_M) startMeasuring()
             if (event.keyCode == KeyEvent.VK_0) view.showAll()
             if (event.keyCode == KeyEvent.VK_W) demo.showsGlobe = !demo.showsGlobe
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)

@@ -128,10 +128,15 @@ class Demo(
 
     val showsSymbols: Boolean get() = symbols != null
 
+    /** Where the pictures of the symbols come from, once they have been shown. */
+    var symbolSource: SymbolSource? = null
+        private set
+
     /** Draws the items as MIL-STD-2525D symbols. */
     fun showSymbols(source: SymbolSource) {
         val symbols = SymbolIcons(source, icons, (SYMBOL_SIZE * pixelRatio).roundToInt())
         this.symbols = symbols
+        symbolSource = source
         for (item in 0 until items.capacity) setSymbol(item, symbols)
     }
 
@@ -183,6 +188,14 @@ class Demo(
         scene.changeProjection(PROJECTIONS[index].second(view))
         // Someone who looks at the whole map wants to see the whole of the next one too.
         if (wasZoomedOut) view.showAll()
+    }
+
+    /** Shows a flat map at once, without unfolding the globe. */
+    fun showFlat(index: Int) {
+        val millis = globeMillis
+        globeMillis = 0
+        changeProjection(index)
+        globeMillis = millis
     }
 
     /** Shows nearby items as one marker, or every item again. */

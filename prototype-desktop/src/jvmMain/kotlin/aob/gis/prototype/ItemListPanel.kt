@@ -240,7 +240,11 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         messageUntil = System.currentTimeMillis() + 4000
     }
 
+    /** While the map is measured, the list must not take time from it. */
+    var isPaused = false
+
     private fun tick() {
+        if (isPaused) return
         val now = System.currentTimeMillis()
         val isHeld = now - lastPointer < 1000 && table.rowCount > 0
         if (isStale || (now - lastRefresh >= 500 && !isHeld)) refresh()

@@ -114,19 +114,38 @@ class PrototypeTest {
     }
 
     @Test
-    fun theBenchmarkRunsToTheEnd() {
+    fun theBenchmarkRunsToTheEndAndPutsTheMapBack() {
         val demo = Demo(land, itemCount = 100, width = 800, height = 600)
-        val benchmark = Benchmark(demo, "Test")
+        demo.changeProjection(1)
+        val benchmark = Benchmark(demo, "Test", items = 200, manyItems = 300)
+        val steps = HashSet<String>()
         var now = 0.0
-        while (benchmark.report == null && now < 60_000) {
+        while (benchmark.report == null && now < 120_000) {
             now += 16.0
             benchmark.frameStarted(now, 16.0)
             demo.feed.advance(now)
+            demo.scene.advanceGlobe(now.toInt())
             benchmark.frameFinished(2.0)
+            steps += benchmark.progress
         }
         val report = assertNotNull(benchmark.report)
-        assertContains(report, "Whole world: ")
-        assertContains(report, "median 16.0 ms")
-        assertContains(report, "Projection change: ")
+        assertEquals(8, steps.size)
+        assertContains(report, "1  200 arrows, whole world")
+        assertContains(report, "8  300 symbols, moving the map")
+        assertContains(report, "One projection change: ")
+        assertContains(report, Regex("16\\.0 +16\\.0 +16\\.0 +2\\.0 +yes"))
+        assertEquals(100, demo.itemCount)
+        assertEquals(1, demo.projection)
+        assertFalse(demo.showsGlobe)
+    }
+
+    @Test
+    fun aCancelledBenchmarkPutsTheMapBackToo() {
+        val demo = Demo(land, itemCount = 100, width = 800, height = 600)
+        val benchmark = Benchmark(demo, "Test", items = 200)
+        benchmark.frameStarted(0.0, 16.0)
+        assertEquals(200, demo.itemCount)
+        benchmark.cancel()
+        assertEquals(100, demo.itemCount)
     }
 }
