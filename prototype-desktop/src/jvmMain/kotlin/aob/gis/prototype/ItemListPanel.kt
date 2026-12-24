@@ -81,7 +81,6 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         maximumSize = Dimension(Int.MAX_VALUE, preferredSize.height)
     }
     private val centerButton = button("Centre", "Centre the map on the highlighted items") { center(list.centerPicked(nowMillis())) }
-    private val allButton = button("Highlight all", "Highlight all items in the list") { list.selection.pickAll() }
     private val noneButton = button("Clear", "Clear highlights") { list.selection.clear() }
     private val unfilterButton = button("✕", "Clear search and filters") {
         search.text = ""
@@ -109,9 +108,7 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
             background = PANEL
             add(search)
             val columnsButton = button("Columns") { showChooser(it) }
-            for (button in listOf(
-                filterButton, unfilterButton, columnsButton, centerButton, allButton, noneButton,
-            )) {
+            for (button in listOf(filterButton, unfilterButton, columnsButton, centerButton, noneButton)) {
                 add(Box.createHorizontalStrut(4))
                 add(button)
             }
@@ -212,7 +209,6 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
             event.keyCode == KeyEvent.VK_ENTER ->
                 if (list.selection.current >= 0) center(list.center(list.selection.current, nowMillis()))
             event.keyCode == KeyEvent.VK_ESCAPE -> list.selection.clear()
-            event.keyCode == KeyEvent.VK_A && event.isMenuShortcut -> list.selection.pickAll()
             else -> return
         }
         event.consume()
@@ -301,7 +297,6 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         }
         centerButton.isEnabled = picked > 0
         noneButton.isEnabled = picked > 0
-        allButton.isEnabled = table.rowCount > 0
         unfilterButton.isVisible = table.isFiltered
         // The filters can be out of sight, so the button and the titles tell which ones are on.
         val count = table.visibleColumns.count { table.filter(it) != null }

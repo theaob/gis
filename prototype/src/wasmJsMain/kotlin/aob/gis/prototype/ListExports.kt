@@ -105,9 +105,6 @@ fun firstPickedRow(): Int = list.selection.firstRow()
 fun currentItem(): Int = list.selection.current
 
 @JsExport
-fun pickAllItems(): Unit = list.selection.pickAll()
-
-@JsExport
 fun clearPicked(): Unit = list.selection.clear()
 
 @JsExport
