@@ -1,5 +1,7 @@
 package aob.gis.prototype
 
+import aob.gis.epsg.EpsgRegister
+import aob.gis.epsg.load
 import aob.gis.map.AwtLabelFont
 import aob.gis.raster.ByteSource
 import aob.gis.raster.FileSource
@@ -23,6 +25,7 @@ internal fun createDemo(width: Int, height: Int, pixelRatio: Float): Demo {
             it.showSymbols(source)
             it.tactical.source = source
             it.showsHeadings = true
+            it.coordinates.loadRegister = { EpsgRegister.load() }
             it.services.headers = mapOf("User-Agent" to "AoB-GIS-prototype (https://github.com/theaob/gis)")
         }
 }

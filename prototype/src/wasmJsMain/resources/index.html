@@ -90,6 +90,7 @@
 <link rel="stylesheet" href="list.css">
 <link rel="stylesheet" href="layers.css">
 <link rel="stylesheet" href="features.css">
+<link rel="stylesheet" href="coordinates.css">
 </head>
 <body>
 <header>
@@ -101,6 +102,7 @@
     <label class="tool" data-tip="Terrain"><svg aria-hidden="true"><use href="icons.svg#terrain"/></svg><select id="terrain" aria-label="Terrain" disabled></select></label>
     <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF or DTED" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
     <button id="featuresButton" class="tool" data-tip="Data from a server: WFS" aria-label="Data from a server: WFS" aria-pressed="false" aria-controls="features" disabled><svg aria-hidden="true"><use href="icons.svg#features"/></svg></button>
+    <button id="coordinatesButton" class="tool" data-tip="Coordinates: MGRS, UTM and national grids" aria-label="Coordinates: MGRS, UTM and national grids" aria-pressed="false" aria-controls="coordinates" disabled><svg aria-hidden="true"><use href="icons.svg#coordinates"/></svg></button>
     <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
   </div>
   <div class="tool-group" role="group" aria-label="Items">
@@ -134,6 +136,7 @@
     <p id="hint" hidden>Drag a label to move it. Double click puts it back.</p>
     <p id="problem" role="alert" hidden></p>
     <section id="features" aria-label="Data from a server" hidden></section>
+    <section id="coordinates" aria-label="Coordinates" hidden></section>
     <section id="layers" aria-label="Layers" hidden></section>
     <section id="debug" aria-label="Debug" hidden>
       <h2>Debug</h2>
@@ -175,6 +178,7 @@
 <script type="module">
   import { setupDrawing } from "./drawing.mjs";
   import { setupMeasuring } from "./measuring.mjs";
+  import { createCoordinates } from "./coordinates.mjs";
   import { createFeatures } from "./features.mjs";
   import { createLayers } from "./layers.mjs";
   import { createList } from "./list.mjs";
@@ -248,7 +252,9 @@
       const chosen = [...file.files], heights = chosen.filter(({ name }) => /\.dt[0-9]$/i.test(name));
       if (heights.length) openTerrain(heights.map(file => [file.name, file]), false);
       const other = chosen.find(file => !heights.includes(file));
-      if (other) map.openFile(other.name, other);
+      // A GeoTIFF can be in any coordinate system. Without the register, only the usual ones work.
+      if (other && /\.g?tiff?$/i.test(other.name)) coordinates.load().catch(() => {}).then(() => map.openFile(other.name, other));
+      else if (other) map.openFile(other.name, other);
       // Allows the same file to be chosen again.
       file.value = "";
     };
@@ -325,7 +331,12 @@
         background.value = index;
       }
       // Opening a file can change the projection, if the current one can't show its place.
-      if (projection.value !== String(map.projectionIndex())) projection.value = map.projectionIndex();
+      if (projection.value !== String(map.projectionIndex())) {
+        // A national grid gets a place in the list for as long as it is shown.
+        if (projection.options.length > names.length) projection.remove(names.length);
+        if (map.projectionIndex() < 0) projection.add(new Option("Chosen coordinate system", map.projectionIndex()));
+        projection.value = map.projectionIndex();
+      }
       // Choosing a projection ends the globe too.
       if (isPressed(globe) !== map.isGlobe()) setPressed(globe, map.isGlobe());
       const credit = [map.backgroundCredit(), map.terrainCredit()].filter(text => text).join(" · ");
@@ -445,6 +456,7 @@
       startCounting();
     };
 
+    const coordinates = createCoordinates(map, canvas, element("coordinates"), element("coordinatesButton"));
     const features = createFeatures(map, element("features"), element("featuresButton"), element("feature"));
     const layers = createLayers(map, element("layers"), element("layersButton"));
     const list = createList(map, element("list"), element("listButton"));
@@ -490,7 +502,12 @@
     let lastPointer = "mouse";
     canvas.addEventListener("contextmenu", event => {
       const tool = activeTool();
-      if (!tool) return;
+      if (!tool) {
+        if (!coordinates.isOpen || running) return;
+        event.preventDefault();
+        map.markPosition(event.offsetX * ratio, event.offsetY * ratio);
+        return;
+      }
       event.preventDefault();
       const at = [event.offsetX * ratio, event.offsetY * ratio];
       if (lastPointer === "touch") map.removePoint(...at);
@@ -521,6 +538,7 @@
       map.cancelLabelDrag();
       dragged = -1;
     }
+    canvas.onpointerleave = () => map.coordinatesPointAt(NaN, NaN);
     canvas.onpointercancel = event => {
       pointers.delete(event.pointerId);
       endDrag();
@@ -560,6 +578,7 @@
     };
     canvas.onpointermove = event => {
       map.pointAt(event.offsetX * ratio, event.offsetY * ratio);
+      map.coordinatesPointAt(event.offsetX * ratio, event.offsetY * ratio);
       const last = pointers.get(event.pointerId);
       if (running) return;
       const tool = activeTool();
@@ -611,6 +630,7 @@
       list.pause(true);
       layers.pause(true);
       features.pause(true);
+      coordinates.pause(true);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = true;
       toolButtons.forEach(button => button.disabled = true);
       debugInputs.forEach(input => input.disabled = true);
@@ -625,6 +645,7 @@
       list.pause(false);
       layers.pause(false);
       features.pause(false);
+      coordinates.pause(false);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = false;
       toolButtons.forEach(button => button.disabled = false);
       debugInputs.forEach(input => input.disabled = false);
@@ -659,6 +680,7 @@
       showTerrain();
       layers.update(time);
       features.update();
+      coordinates.update();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();

@@ -140,16 +140,24 @@ public class GeoTiffSource private constructor(
          * Reads the description of the file. The pixels are read when the map needs them.
          *
          * @param projection what the file's coordinates mean, for a file that does not say it in a
-         *   way that [Epsg] knows. With [Equirectangular] they are degrees.
+         *   way that [systems] knows. With [Equirectangular] they are degrees.
+         * @param systems finds the coordinate system that the file names. [Epsg] knows a few. The epsg module has
+         *   thousands, also on other datums.
          */
-        public suspend fun open(file: ByteSource, projection: Projection? = null): GeoTiffSource {
+        public suspend fun open(
+            file: ByteSource, projection: Projection? = null, systems: GeoTiffSystems = GeoTiffSystems.BASIC,
+        ): GeoTiffSource {
             enterFileThread()
             val tiff = TiffFile.open(BufferedSource(file, CHUNK_BYTES))
             val main = tiff.directories[0]
             main.problem()?.let { throw RasterException("The GeoTIFF can't be shown, because its picture $it") }
             val keys = geoKeys(main)
-            val used = projection ?: projectionOf(keys)
-            val area = area(main, isPoint = keys[1025] == 2, unit = if (used === Equirectangular) Equirectangular.METRES_PER_DEGREE else 1.0)
+            val fileArea = area(main, isPoint = keys[1025] == 2)
+            val system = projection?.let(GeoTiffSystem::of) ?: systemOf(keys, systems, fileArea)
+            val used = system.projection
+            val area = Bounds(
+                fileArea.minX * system.metres, fileArea.minY * system.metres, fileArea.maxX * system.metres, fileArea.maxY * system.metres,
+            )
             val levels = listOf(main) + tiff.directories.drop(1)
                 .filter { it.isReduced && !it.isMask && it.problem() == null && it.width < main.width }
                 .sortedByDescending { it.width }
@@ -181,13 +189,13 @@ public class GeoTiffSource private constructor(
             return keys
         }
 
-        private fun projectionOf(keys: Map<Int, Int>): Projection {
+        private fun systemOf(keys: Map<Int, Int>, systems: GeoTiffSystems, area: Bounds): GeoTiffSystem {
             val code = (if (keys[1024] == 2) keys[2048] else keys[3072])
                 ?: throw RasterException("The TIFF file does not say where on the map it belongs")
-            return Epsg.projection(code) ?: throw RasterException("The GeoTIFF uses EPSG:$code, which is not supported")
+            return systems.find(code, (area.minX + area.maxX) / 2, (area.minY + area.maxY) / 2) ?: throw RasterException("The GeoTIFF uses EPSG:$code, which is not supported")
         }
 
-        private fun area(main: TiffFile.Directory, isPoint: Boolean, unit: Double): Bounds {
+        private fun area(main: TiffFile.Directory, isPoint: Boolean): Bounds {
             val scale = main.numbers(33550)
             val tie = main.numbers(33922)
             val matrix = main.numbers(34264)
@@ -217,9 +225,34 @@ public class GeoTiffSource private constructor(
                 left -= pixelX / 2
                 top += pixelY / 2
             }
-            return Bounds(
-                left * unit, (top - main.height * pixelY) * unit, (left + main.width * pixelX) * unit, top * unit,
-            )
+            return Bounds(left, top - main.height * pixelY, left + main.width * pixelX, top)
         }
+    }
+}
+
+/** What the coordinates in a GeoTIFF mean. */
+public class GeoTiffSystem(
+    public val projection: Projection,
+    /** Projected metres for one unit of the file, which is a degree, a metre or a foot. */
+    public val metres: Double = 1.0,
+) {
+    internal companion object {
+        fun of(projection: Projection) =
+            GeoTiffSystem(projection, if (projection === Equirectangular) Equirectangular.METRES_PER_DEGREE else 1.0)
+    }
+}
+
+/** Finds the coordinate system that a GeoTIFF names. */
+public fun interface GeoTiffSystems {
+    /**
+     * @param epsg number in the EPSG register.
+     * @param x the middle of the picture in the units of the file, for systems that differ from place to place.
+     * @return null if the system is not known.
+     */
+    public fun find(epsg: Int, x: Double, y: Double): GeoTiffSystem?
+
+    public companion object {
+        /** The systems of [Epsg]. */
+        public val BASIC: GeoTiffSystems = GeoTiffSystems { epsg, _, _ -> Epsg.projection(epsg)?.let(GeoTiffSystem::of) }
     }
 }

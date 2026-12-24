@@ -6,6 +6,7 @@ import aob.gis.map.TileGrid
 import aob.gis.map.TileSource
 import aob.gis.raster.ByteSource
 import aob.gis.raster.GeoTiffSource
+import aob.gis.raster.GeoTiffSystems
 import aob.gis.raster.MbTilesSource
 import aob.gis.raster.WmsSource
 import aob.gis.raster.XyzSource
@@ -15,7 +16,12 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 
 /** The map picture under the coastlines: one from the internet, one from a file, or none. */
-class Background(private val scene: MapScene, private val showWholeWorld: () -> Unit) {
+class Background(
+    private val scene: MapScene,
+    /** Coordinate systems of map files. */
+    private val systems: GeoTiffSystems,
+    private val showWholeWorld: () -> Unit,
+) {
     var name = NAMES[0]
         private set
     private var layer: RasterLayer? = null
@@ -45,7 +51,7 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
         fileProblem = ""
         val open: suspend () -> TileSource = {
             val start = if (file.size < 2) "" else file.read(0, 2).decodeToString()
-            if (start == "II" || start == "MM") GeoTiffSource.open(file) else MbTilesSource.open(file)
+            if (start == "II" || start == "MM") GeoTiffSource.open(file, systems = systems) else MbTilesSource.open(file)
         }
         open.startCoroutine(Continuation(EmptyCoroutineContext) { opened = name to it })
     }

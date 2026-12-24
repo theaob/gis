@@ -49,6 +49,9 @@ public class CoordinateSystem internal constructor(private val register: EpsgReg
     /** Size of its unit: in metres, or for a geographic system in degrees. */
     public val unit: Double = if (isGeographic) values[0] else fields[5].toDouble()
 
+    /** True if it is longitude and latitude in degrees from Greenwich. A few old systems count from another place. */
+    public val countsDegreesFromGreenwich: Boolean get() = isGeographic && unit == 1.0 && datum.primeMeridian == 0.0
+
     /** Short name of the unit. */
     public val unitName: String = when {
         isGeographic -> if (unit == 1.0) "°" else if (abs(unit - 0.9) < 1e-9) "gon" else "units"
@@ -101,6 +104,12 @@ public class CoordinateSystem internal constructor(private val register: EpsgReg
      * country, take [shiftAt] of a place there. That matters for a system such as ED50, which has another one in each country.
      */
     public fun converter(shift: DatumChange? = middleShift()): CoordinateConverter = CoordinateConverter(this, shift)
+
+    /** A converter for the surroundings of a place, which is given in this system, east first. */
+    public fun converterNear(x: Double, y: Double): CoordinateConverter {
+        val (longitude, latitude) = converter(null).toWgs84(x, y)
+        return converter(shiftAt(longitude, latitude))
+    }
 
     private fun middleShift() = shiftAt((area.minX + area.maxX) / 2, (area.minY + area.maxY) / 2)
 

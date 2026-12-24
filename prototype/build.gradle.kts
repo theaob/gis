@@ -25,10 +25,16 @@ kotlin {
             api(project(":symbols"))
             api(project(":table"))
             api(project(":wfs"))
+            api(project(":epsg"))
             implementation(project(":formats"))
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
     }
+}
+
+// The EPSG register, which the page loads when someone needs it.
+tasks.named<ProcessResources>("wasmJsProcessResources") {
+    from(project(":epsg").file("src/commonMain/resources/epsg.txt"))
 }

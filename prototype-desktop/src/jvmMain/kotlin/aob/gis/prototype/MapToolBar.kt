@@ -34,6 +34,7 @@ internal class MapToolBar(
     private val debug: JComponent,
     private val layers: JComponent,
     private val features: JComponent,
+    private val coordinates: JComponent,
     private val startMeasuring: () -> Unit,
     private val focusMap: () -> Unit,
 ) : JPanel() {
@@ -62,6 +63,9 @@ internal class MapToolBar(
         })
         main.add(button("open", "Open map file: MBTiles, GeoTIFF or DTED") { openFile() })
         main.add(toggle("features", "Data from a server: WFS (F)", { features.isVisible }) { features.isVisible = !features.isVisible })
+        main.add(toggle("coordinates", "Coordinates: MGRS, UTM and national grids (P)", { coordinates.isVisible }) {
+            coordinates.isVisible = !coordinates.isVisible
+        })
         main.addGap()
         main.add(toggle("symbols", "Military symbols (S)", { demo.showsSymbols }) { demo.switchSymbols() })
         main.add(toggle("headings", "Heading lines (H)", { demo.showsHeadings }) { demo.showsHeadings = !demo.showsHeadings })
