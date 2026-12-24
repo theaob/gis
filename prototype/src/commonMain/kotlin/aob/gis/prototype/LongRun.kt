@@ -1,6 +1,7 @@
 package aob.gis.prototype
 
 import aob.gis.drawing.DrawingTool
+import aob.gis.drawing.ShapeEditor
 import aob.gis.map.AreaTool
 import aob.gis.table.Filter
 import kotlin.math.PI
@@ -163,19 +164,19 @@ class LongRun(
             demo.use(null)
         },
         Step(42.0) { demo.drawing.addExamples() },
-        Step(46.0) {
-            val editor = demo.drawing.editor
-            for (id in demo.drawing.layer.ids.toList()) editor.remove(id)
+        Step(45.0) {
+            removeAll(demo.drawing.editor)
+            demo.tactical.addExamples()
         },
         Step(48.0) {
+            removeAll(demo.tactical.editor)
             demo.use(demo.measuring)
             demo.measuring.choose(DrawingTool.LINE)
             for ((x, y) in listOf(0.2f to 0.3f, 0.5f to 0.6f, 0.8f to 0.4f)) click(demo.measuring, x, y)
             demo.measuring.key(ToolKey.FINISH)
         },
         Step(52.0) {
-            val editor = demo.measuring.editor
-            for (id in demo.measuring.tool.layer.ids.toList()) editor.remove(id)
+            removeAll(demo.measuring.editor)
             demo.use(null)
         },
         Step(54.0) {
@@ -231,6 +232,8 @@ class LongRun(
             in 91.0..<98.0 -> if (view.isGlobe) view.lookAt(-180 + 360 * (second - 91) / 7, 20.0)
         }
     }
+
+    private fun removeAll(editor: ShapeEditor) = editor.layer.ids.toList().forEach { editor.remove(it) }
 
     private fun click(tool: MapTool, x: Float, y: Float) = drag(tool, x, y, x, y)
 

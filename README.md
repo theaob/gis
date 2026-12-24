@@ -65,7 +65,7 @@ the desktop program, or run `./gradlew :prototype-desktop:longTest`. It opens th
 in Edge or Chrome, and tests both at the same time.
 
 - 100,000 military symbols get a new position every second. A simulated operator goes through the same
-  two minutes again and again: moving the map, labels, drawing, measuring, selecting, terrain, grouping, projections, the globe
+  two minutes again and again: moving the map, labels, drawing, tactical graphics, measuring, selecting, terrain, grouping, projections, the globe
   and the item list. At the end of each round the memory is cleaned up and measured.
 - Leave both windows open and don't minimize them. Other windows may cover them. The test keeps the
   computer awake. Time in which the map could not draw does not count.

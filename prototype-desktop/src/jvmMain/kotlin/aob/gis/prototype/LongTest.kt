@@ -77,6 +77,7 @@ internal class LongTest private constructor(private val args: Array<String>) {
         } catch (problem: IOException) {
             System.err.println("The report could not be saved: ${problem.message}")
         }
+        if (exits && !isFinished) println("$name: ${report.lines()[1]}")
         if (!isFinished || !waiting.remove(name)) return
         println("$report\n\nSaved as $file\n")
         System.out.flush()

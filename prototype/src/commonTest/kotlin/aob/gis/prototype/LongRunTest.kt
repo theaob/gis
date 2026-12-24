@@ -43,6 +43,7 @@ class LongRunTest {
             assertNull(demo.scene.clustering)
             assertNull(demo.activeTool)
             assertEquals(0, demo.drawing.layer.size)
+            assertEquals(0, demo.tactical.layer.size)
             assertEquals(0, demo.measuring.tool.layer.size)
             assertEquals(0, demo.list.selection.size)
             assertFalse(demo.list.table.isFiltered)
