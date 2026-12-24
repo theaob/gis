@@ -14,3 +14,14 @@ cp -R "$web/terrain" build/site/demo/
 symbols=vendors/@armyc2.c5isr.renderer/mil-sym-ts-web
 mkdir -p "build/site/demo/$symbols"
 cp "$web/$symbols/C5Ren.mjs" "$web/$symbols/LICENSE" "build/site/demo/$symbols/"
+
+# Browsers keep each file for ten minutes, so after a release they could run a new page with old code.
+# A version in every address, made from the contents of all files, lets a page load only what belongs to it.
+cd build/site
+version=$(find . -type f | LC_ALL=C sort | xargs cat | git hash-object --stdin | cut -c1-12)
+pages="index.html $(find demo -maxdepth 1 -name '*.html' -o -maxdepth 1 -name '*.mjs')"
+for file in $(find demo -name terrain -prune -o -type f ! -name '*.html' ! -name LICENSE -print); do
+  name=$(basename "$file" | sed 's/\./\\./g')
+  sed -i.bak -E "s~([\"'\`/])$name([\"'\`#])~\1$(basename "$file")?v=$version\2~g" $pages
+done
+find . -name '*.bak' -exec rm {} +
