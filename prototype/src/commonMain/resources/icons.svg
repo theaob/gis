@@ -13,6 +13,10 @@
   <symbol id="group" viewBox="0 0 22 22"><path d="M11 3a3 3 0 1 0 .1 0zM6 12a3 3 0 1 0 .1 0zM16 12a3 3 0 1 0 .1 0z"/></symbol>
   <symbol id="draw" viewBox="0 0 22 22"><path d="M3 19l1-5L15 3l4 4L8 18zM12 6l4 4"/></symbol>
   <symbol id="measure" viewBox="0 0 22 22"><path d="M2.5 15L15 2.5l4.5 4.5L7 19.5zM6 11.5l2 2M9 8.5l3 3M12 5.5l2 2"/></symbol>
+  <symbol id="select-area" viewBox="0 0 22 22"><path d="M3 7V3h4M12 3h4v4M3 12v4h4M10 10l9 3.5-4 1.5-1.5 4z"/></symbol>
+  <symbol id="select-new" viewBox="0 0 22 22"><path d="M4 4h14v14H4z"/></symbol>
+  <symbol id="select-add" viewBox="0 0 22 22"><path d="M13 9V3H3v10h6M9 9h10v10H9zM14 11.5v5M11.5 14h5"/></symbol>
+  <symbol id="select-remove" viewBox="0 0 22 22"><path d="M13 9V3H3v10h6M9 9h10v10H9zM11.5 14h5"/></symbol>
   <symbol id="list" viewBox="0 0 22 22"><path d="M8 5h11M8 11h11M8 17h11M3.5 5h.1M3.5 11h.1M3.5 17h.1"/></symbol>
   <symbol id="debug" viewBox="0 0 22 22"><path d="M3 7h9M17 7h2M14.5 4.5v5M3 15h2M10 15h9M7.5 12.5v5"/></symbol>
   <symbol id="benchmark" viewBox="0 0 22 22"><path d="M11 6a6.5 6.5 0 1 0 .1 0zM11 12.5V9.5M8.5 3h5M11 3v3"/></symbol>

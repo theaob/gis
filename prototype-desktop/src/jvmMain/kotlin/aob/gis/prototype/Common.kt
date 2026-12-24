@@ -90,6 +90,11 @@ internal class PointerInput(private val demo: Demo) {
         y += deltaY
         demo.activeTool?.move(x.toFloat(), y.toFloat())
         if (!dragging || isTools) return
+        // A click of a tool must not move the map.
+        if (demo.activeTool != null && isClick) {
+            if (hypot(x - pressX, y - pressY) < CLICK_PIXELS * demo.pixelRatio) return
+            isClick = false
+        }
         val labels = demo.labels
         if (labels != null && labels.draggedItem >= 0) {
             if (isClick && hypot(x - pressX, y - pressY) < CLICK_PIXELS) return

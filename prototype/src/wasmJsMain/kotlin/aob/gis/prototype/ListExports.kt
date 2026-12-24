@@ -97,6 +97,10 @@ fun pickItem(item: Int, toggle: Boolean, extend: Boolean): Unit = list.selection
 @JsExport
 fun stepPicked(rows: Int, extend: Boolean): Int = list.selection.step(rows, extend)
 
+/** The first row with a picked item, or -1. */
+@JsExport
+fun firstPickedRow(): Int = list.selection.firstRow()
+
 @JsExport
 fun currentItem(): Int = list.selection.current
 

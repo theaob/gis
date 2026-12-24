@@ -1,6 +1,7 @@
 package aob.gis.prototype
 
 import aob.gis.map.MapRenderer
+import aob.gis.table.PickMode
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL33C.GL_RENDERER
 import org.lwjgl.opengl.GL33C.GL_VERSION
@@ -291,6 +292,7 @@ private class MapCanvas(
             demo.stats.intervals.add(interval)
         }
         demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
+        demo.nowMillis = started.toInt()
         checkNotNull(renderer).draw(started.toInt(), demo.itemSize(pixelRatio), demo.iconScale())
         val work = clock.millis() - started
         if (running != null) running.frameFinished(work) else demo.stats.work.add(work)
@@ -350,6 +352,7 @@ private val TOOL_KEYS = mapOf(
 private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, startMeasuring: () -> Unit) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
+    demo.selecting.onPick = list::showPicked
     val mouse = object : MouseAdapter() {
         private var lastX = 0
         private var lastY = 0
@@ -375,7 +378,15 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             if (item >= 0) list.pick(item, event)
         }
 
-        override fun mouseReleased(event: MouseEvent) = pointer.release()
+        override fun mouseReleased(event: MouseEvent) {
+            demo.selecting.heldMode = when {
+                event.isAltDown -> PickMode.REMOVE
+                event.isShiftDown || event.isControlDown || event.isMetaDown -> PickMode.ADD
+                else -> null
+            }
+            pointer.release()
+            demo.selecting.heldMode = null
+        }
 
         override fun mouseDragged(event: MouseEvent) {
             val scale = map.pixelRatio.toDouble()
@@ -416,6 +427,9 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             }
             if (event.keyCode == KeyEvent.VK_R) {
                 if (demo.measuring.isActive) demo.measuring.nextMode() else demo.use(demo.measuring)
+            }
+            if (event.keyCode == KeyEvent.VK_A) {
+                if (demo.selecting.isActive) demo.selecting.nextTool() else demo.use(demo.selecting)
             }
             if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, map.pixelRatio)
