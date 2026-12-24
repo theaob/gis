@@ -62,7 +62,7 @@ public enum class DrawingTool {
  *
  * Pass on the pointer in pixels: [pointerDown], [pointerMove] and [pointerUp]. If [pointerDown]
  * returns false, the editor has no use for a drag, and the app can move the map with it. A press
- * that doesn't move is a click.
+ * that doesn't move is a click. Pass a right click to [secondClick], and let Escape call [cancel].
  *
  * It must run on the thread that draws. Changes that an app makes to the layer by itself are not
  * part of the history. Use [add], [change] and [remove] of the editor for those that should be.
@@ -260,13 +260,40 @@ public class ShapeEditor(
     /** Gives up the current press, for example when a second finger starts to zoom the map. */
     public fun pointerCancel() {
         if (!isDown) return
-        isDown = false
+        dropPress()
+        if (tool in DRAG_TOOLS) cancel() else refresh()
+    }
+
+    /** Forgets the press, and puts a shape back that it has dragged. Returns true if there was one. */
+    private fun dropPress(): Boolean {
         val before = beforeDrag
-        if (hasMoved && before != null && layer[selected] != null) layer[selected] = before
+        val hasDragged = isDown && hasMoved && before != null && (heldHandle != null || isMovingShape) && layer[selected] != null
+        if (hasDragged) layer[selected] = checkNotNull(before)
+        isDown = false
         heldHandle = null
         isMovingShape = false
         beforeDrag = null
-        if (tool in DRAG_TOOLS) cancel() else refresh()
+        return hasDragged
+    }
+
+    /**
+     * What a right click does. It ends an unfinished shape with the points so far, or drops it if they are
+     * too few. The place of the click is not one of them. In [SELECT][DrawingTool.SELECT], it removes the
+     * point of the selected shape under it, like [removePointAt].
+     *
+     * Returns false if a drawing tool is chosen but nothing is drawn yet. An app can then put the tool away.
+     */
+    public fun secondClick(pixelX: Float, pixelY: Float): Boolean {
+        if (isDrawing) {
+            val isOnlyPressed = tool in DRAG_TOOLS && !hasMoved
+            dropPress()
+            if (isOnlyPressed || finish() < 0) cancel()
+            return true
+        }
+        dropPress()
+        if (tool != DrawingTool.SELECT) return false
+        removePointAt(pixelX, pixelY)
+        return true
     }
 
     private fun click(pixelX: Float, pixelY: Float) {
@@ -314,13 +341,14 @@ public class ShapeEditor(
         return id
     }
 
-    /** Drops an unfinished shape. */
-    public fun cancel() {
-        val wasDrawing = isDrawing
+    /** Drops an unfinished shape, or puts one back that is being dragged. Returns false if there was neither. */
+    public fun cancel(): Boolean {
+        val hasCancelled = dropPress() || isDrawing
         sketch.clear()
         hasHover = false
         refresh()
-        if (wasDrawing) onChange()
+        if (hasCancelled) onChange()
+        return hasCancelled
     }
 
     /** Selects a shape, or none with -1. */

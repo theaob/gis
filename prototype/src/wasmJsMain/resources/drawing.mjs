@@ -17,10 +17,10 @@ const TOOLS = [
 const HINTS = {
   SELECT: "Click a shape to change it. Drag its points, or drag the shape to move it. Right-click a point to remove it.",
   POINT: "Click where the point goes.",
-  LINE: "Click for each point. Click the last one again to finish.",
-  ARROW: "Click for each point. Click the last one again to finish.",
-  POLYGON: "Click for each corner. Click the first one to close the area.",
-  CORRIDOR: "Click for each point. Click the last one again to finish.",
+  LINE: "Click for each point. Right-click or click the last one again to finish, Esc cancels.",
+  ARROW: "Click for each point. Right-click or click the last one again to finish, Esc cancels.",
+  POLYGON: "Click for each corner. Right-click or click the first one to finish, Esc cancels.",
+  CORRIDOR: "Click for each point. Right-click or click the last one again to finish, Esc cancels.",
   RECTANGLE: "Drag from corner to corner.",
   CIRCLE: "Drag from the centre to the edge.",
   ELLIPSE: "Drag from the centre outwards.",
@@ -138,21 +138,20 @@ export function setupDrawing(map, canvas, button, parent, ratio) {
   }
 
   addEventListener("keydown", event => {
-    if (!active || event.target.matches?.("input:not([type=range], [type=color]), select")) return;
+    if (!active || event.target.matches?.("input:not([type=range], [type=color])")) return;
+    // A list keeps the keyboard after a choice, but has no use for Escape.
+    if (event.key !== "Escape" && event.target.matches?.("select")) return;
     const key = event.key.toLowerCase(), command = event.ctrlKey || event.metaKey;
     if (command && key === "z") event.shiftKey ? map.redoDrawing() : map.undoDrawing();
     else if (command && key === "y") map.redoDrawing();
     else if (key === "enter" && state.isDrawing) map.finishDrawing();
-    else if (key === "escape") map.cancelDrawing();
+    else if (key === "escape") {
+      if (!map.cancelDrawing()) setActive(false);
+    }
     else if (key === "delete" || key === "backspace") map.removeDrawing();
     else return;
     event.preventDefault();
     shown = -1;
-  });
-  canvas.addEventListener("contextmenu", event => {
-    if (!active) return;
-    event.preventDefault();
-    map.removeDrawingPoint(event.offsetX * ratio(), event.offsetY * ratio());
   });
 
   function update() {

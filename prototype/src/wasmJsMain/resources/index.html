@@ -483,7 +483,21 @@
     let dragged = -1, hasDragged = false;
     // The timer of a click that may still become a double click.
     let waiting = 0;
+    // Some browsers send a contextmenu event for a long press, too.
+    let lastPointer = "mouse";
+    canvas.addEventListener("contextmenu", event => {
+      const tool = activeTool();
+      if (!tool) return;
+      event.preventDefault();
+      const at = [event.offsetX * ratio, event.offsetY * ratio];
+      if (lastPointer === "touch") map.removePoint(...at);
+      else map.secondClick(...at);
+      if (!map.hasActiveTool()) use(null);
+    });
     canvas.onpointerdown = event => {
+      lastPointer = event.pointerType;
+      // A right click must not count as a click of the tool as well. The contextmenu event handles it.
+      if (event.button === 2 && activeTool()) return;
       canvas.setPointerCapture(event.pointerId);
       press = pointers.size ? null : [event.offsetX, event.offsetY];
       pointers.set(event.pointerId, [event.offsetX, event.offsetY]);
@@ -511,7 +525,7 @@
       isTools = false;
     };
     canvas.onpointerup = event => {
-      pointers.delete(event.pointerId);
+      if (!pointers.delete(event.pointerId)) return;
       const tool = activeTool();
       if (tool) {
         tool.up(event);

@@ -1,5 +1,7 @@
 package aob.gis.prototype
 
+import aob.gis.drawing.DrawingTool
+import aob.gis.drawing.ShapeEditor
 import aob.gis.map.MovingItems
 import aob.gis.table.ChoiceColumn
 import aob.gis.table.PickMode
@@ -141,6 +143,40 @@ class PrototypeTest {
         assertNull(demo.activeTool)
         assertNull(demo.scene.areaSelector)
         assertEquals(1, selection.size, "the items stay highlighted")
+    }
+
+    @Test
+    fun rightClickAndEscapeWorkTheSameForMeasuringAndDrawing() {
+        val demo = Demo(land, itemCount = 10, width = 800, height = 600)
+        fun check(tool: MapTool, editor: ShapeEditor) {
+            fun start() {
+                demo.use(tool)
+                editor.tool = DrawingTool.LINE
+                for (x in listOf(200f, 400f)) {
+                    tool.down(x, 300f, 8f)
+                    tool.up(x, 300f)
+                }
+                assertTrue(editor.isDrawing)
+            }
+            start()
+            demo.press(ToolKey.CANCEL)
+            assertEquals(0, editor.layer.size)
+            assertTrue(tool.isActive, "the first Escape only drops the line")
+            demo.press(ToolKey.CANCEL)
+            assertFalse(tool.isActive)
+
+            start()
+            assertTrue(demo.secondClick(600f, 300f))
+            assertEquals(1, editor.layer.size)
+            assertTrue(tool.isActive)
+            editor.tool = DrawingTool.LINE
+            demo.secondClick(600f, 300f)
+            assertFalse(tool.isActive)
+            assertEquals(1, editor.layer.size, "it stays on the map")
+        }
+        check(demo.drawing, demo.drawing.editor)
+        check(demo.measuring, demo.measuring.editor)
+        assertFalse(demo.secondClick(600f, 300f), "no tool is active")
     }
 
     @Test

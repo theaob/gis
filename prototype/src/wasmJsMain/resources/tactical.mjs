@@ -143,7 +143,9 @@ export function setupTactical(map, canvas, button, parent, ratio) {
   }
 
   addEventListener("keydown", event => {
-    if (!active || event.target.matches?.("input:not([type=checkbox]), select")) return;
+    if (!active || event.target.matches?.("input:not([type=checkbox])")) return;
+    // A list keeps the keyboard after a choice, but has no use for Escape.
+    if (event.key !== "Escape" && event.target.matches?.("select")) return;
     const key = event.key.toLowerCase(), command = event.ctrlKey || event.metaKey;
     if (command && key === "z") map.tacticalKey(event.shiftKey ? "REDO" : "UNDO");
     else if (command && key === "y") map.tacticalKey("REDO");
@@ -153,11 +155,6 @@ export function setupTactical(map, canvas, button, parent, ratio) {
     } else if (key === "delete" || key === "backspace") map.tacticalKey("REMOVE");
     else return;
     event.preventDefault();
-  });
-  canvas.addEventListener("contextmenu", event => {
-    if (!active) return;
-    event.preventDefault();
-    map.removeTacticalPoint(...at(event));
   });
 
   /** The texts depend on the graphic, so their fields change with it. */

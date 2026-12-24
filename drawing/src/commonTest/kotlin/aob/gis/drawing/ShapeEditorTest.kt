@@ -90,6 +90,72 @@ class ShapeEditorTest {
     }
 
     @Test
+    fun aRightClickKeepsAnUnfinishedShapeWithoutItsOwnPlace() {
+        editor.tool = DrawingTool.LINE
+        assertFalse(editor.secondClick(300f, 300f), "nothing is drawn yet")
+        click(400, 300)
+        assertTrue(editor.secondClick(700f, 700f))
+        assertFalse(editor.isDrawing)
+        assertEquals(0, layer.size, "one point is not a line")
+        assertEquals(DrawingTool.LINE, editor.tool)
+        click(400, 300)
+        click(500, 300)
+        editor.pointerMove(700f, 700f)
+        assertTrue(editor.secondClick(700f, 700f))
+        assertEquals(4, only<LineForm>().points.size)
+        assertTrue(editor.secondClick(700f, 700f), "a miss does not end the selection")
+        assertEquals(layer.ids[0], editor.selected)
+    }
+
+    @Test
+    fun aRightClickDuringAPressLeavesNoClickBehind() {
+        editor.tool = DrawingTool.LINE
+        editor.keepTool = true
+        click(400, 300)
+        click(500, 300)
+        editor.pointerDown(600f, 300f)
+        editor.secondClick(600f, 300f)
+        editor.pointerUp(600f, 300f)
+        assertEquals(4, only<LineForm>().points.size)
+        assertFalse(editor.isDrawing)
+        layer.clear()
+
+        editor.tool = DrawingTool.FREEHAND_LINE
+        editor.pointerDown(600f, 300f)
+        assertTrue(editor.secondClick(600f, 300f))
+        editor.pointerUp(600f, 300f)
+        assertEquals(0, layer.size)
+        editor.tool = DrawingTool.RECTANGLE
+        editor.pointerDown(300f, 200f)
+        editor.pointerMove(500f, 400f)
+        assertTrue(editor.secondClick(500f, 400f))
+        editor.pointerUp(500f, 400f)
+        only<RectangleForm>()
+    }
+
+    @Test
+    fun cancelDropsTheShapeOrPutsItBack() {
+        editor.tool = DrawingTool.POLYGON
+        assertFalse(editor.cancel())
+        click(400, 300)
+        click(600, 300)
+        click(600, 500)
+        assertTrue(editor.cancel())
+        assertEquals(0, layer.size)
+
+        editor.tool = DrawingTool.RECTANGLE
+        drag(300, 200, 400, 300, 700, 500)
+        val before = layer[layer.ids[0]]
+        editor.pointerDown(500f, 350f)
+        editor.pointerMove(600f, 450f)
+        assertTrue(layer[layer.ids[0]] != before)
+        assertTrue(editor.cancel())
+        editor.pointerMove(650f, 450f)
+        editor.pointerUp(650f, 450f)
+        assertEquals(before, layer[layer.ids[0]])
+    }
+
+    @Test
     fun draggedFormsStartAndEndUnderThePointer() {
         editor.tool = DrawingTool.RECTANGLE
         assertTrue(drag(300, 200, 400, 300, 700, 500))

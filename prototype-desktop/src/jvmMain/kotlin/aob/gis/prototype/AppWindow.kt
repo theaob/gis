@@ -376,7 +376,7 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             val scale = map.pixelRatio.toDouble()
             if (SwingUtilities.isLeftMouseButton(event)) {
                 pointer.press(event.x * scale, event.y * scale)
-            } else {
+            } else if (SwingUtilities.isRightMouseButton(event)) {
                 pointer.rightClick(event.x * scale, event.y * scale, clock.millis().toInt())
             }
         }

@@ -64,19 +64,16 @@ class Drawing(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) 
     override fun up(x: Float, y: Float): Unit = editor.pointerUp(x, y)
     override fun cancelPointer(): Unit = editor.pointerCancel()
 
-    override fun secondClick(x: Float, y: Float) {
+    override fun secondClick(x: Float, y: Float): Boolean = editor.secondClick(x, y)
+
+    override fun removePoint(x: Float, y: Float) {
         editor.removePointAt(x, y)
     }
 
     override fun key(key: ToolKey): Boolean {
         when (key) {
             ToolKey.FINISH -> editor.finish()
-            // First the unfinished shape, then the tool, then drawing itself.
-            ToolKey.CANCEL -> when {
-                editor.isDrawing -> editor.cancel()
-                editor.tool != DrawingTool.SELECT -> editor.tool = DrawingTool.SELECT
-                else -> return false
-            }
+            ToolKey.CANCEL -> return editor.cancel()
             ToolKey.REMOVE -> editor.remove(editor.selected)
             ToolKey.UNDO -> editor.undo()
             ToolKey.REDO -> editor.redo()

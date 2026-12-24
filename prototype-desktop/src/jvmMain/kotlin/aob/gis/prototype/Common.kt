@@ -121,7 +121,7 @@ internal class PointerInput(private val demo: Demo) {
     }
 
     fun rightClick(x: Double, y: Double, nowMillis: Int) {
-        demo.activeTool?.let { return it.secondClick(x.toFloat(), y.toFloat()) }
+        if (demo.secondClick(x.toFloat(), y.toFloat())) return
         val labels = demo.labels ?: return
         val item = demo.itemAt(x.toFloat(), y.toFloat(), nowMillis)
         if (item >= 0) labels.setEnabled(item, !labels.isEnabled(item))

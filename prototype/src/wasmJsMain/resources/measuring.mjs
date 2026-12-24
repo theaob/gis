@@ -1,8 +1,8 @@
 // The panel for measuring distances and areas. The measuring itself happens in the drawing module.
 
 const MODES = [
-  ["LINE", "Distance", "Click for each point. Click the last one again to finish."],
-  ["POLYGON", "Area", "Click for each corner. Click the first one to close the area."],
+  ["LINE", "Distance", "Click for each point. Right-click or click the last one again to finish, Esc cancels."],
+  ["POLYGON", "Area", "Click for each corner. Right-click or click the first one to finish, Esc cancels."],
   ["SELECT", "Change", "Click a measurement, then drag its points. Right-click a point to remove it."],
 ];
 
@@ -63,7 +63,9 @@ export function setupMeasuring(map, canvas, button, parent, ratio) {
   }
 
   addEventListener("keydown", event => {
-    if (!active || event.target.matches?.("input:not([type=range], [type=color]), select")) return;
+    if (!active || event.target.matches?.("input:not([type=range], [type=color])")) return;
+    // A list keeps the keyboard after a choice, but has no use for Escape.
+    if (event.key !== "Escape" && event.target.matches?.("select")) return;
     const key = event.key.toLowerCase(), command = event.ctrlKey || event.metaKey;
     if (command && key === "z") map.measuringKey(event.shiftKey ? "REDO" : "UNDO");
     else if (command && key === "y") map.measuringKey("REDO");
@@ -73,11 +75,6 @@ export function setupMeasuring(map, canvas, button, parent, ratio) {
     } else if (key === "delete" || key === "backspace") map.measuringKey("REMOVE");
     else return;
     event.preventDefault();
-  });
-  canvas.addEventListener("contextmenu", event => {
-    if (!active) return;
-    event.preventDefault();
-    map.removeMeasuringPoint(...at(event));
   });
 
   function update() {

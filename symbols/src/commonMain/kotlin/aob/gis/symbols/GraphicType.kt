@@ -46,8 +46,8 @@ public class GraphicType internal constructor(
 
     /** Says which point goes where. */
     public val hint: String get() = HINTS[rule] ?: when (sketch) {
-        SymbolSketch.AREA -> "Click around the area. Click the first point to close it."
-        SymbolSketch.CORRIDOR -> "Click along the middle of the corridor. Its width can be dragged afterwards."
+        SymbolSketch.AREA -> "Click around the area. Right-click or click the first point to finish."
+        SymbolSketch.CORRIDOR -> "Click along the middle of the corridor. Right-click or click the last point again to finish. Its width can be dragged afterwards."
         SymbolSketch.RECTANGLE -> "Drag from corner to corner. It can be turned afterwards."
         SymbolSketch.CIRCLE -> "Drag from the centre to the edge."
         SymbolSketch.ELLIPSE -> "Drag from the centre to a corner of the box around it."
@@ -55,7 +55,7 @@ public class GraphicType internal constructor(
         SymbolSketch.LINE -> when (maxPoints) {
             2 -> "Click the two ends."
             in 3..8 -> "Click $maxPoints points."
-            else -> "Click along the line. Click the last point again to finish."
+            else -> "Click along the line. Right-click or click the last point again to finish."
         }
     }
 
@@ -110,7 +110,7 @@ public class GraphicType internal constructor(
             118 to "Click the tip and the end of the first arrow, then the tip and the end of the second.",
             121 to VERTEX, 303 to VERTEX,
             126 to "Click around the inner zone, then around the outer zone with as many points. " +
-                "Click the last point again to finish.",
+                "Right-click or click the last point again to finish.",
             212 to OPENING, 322 to OPENING,
             305 to "Click the origin, then the direction.",
             309 to ARROW, 320 to ARROW, 325 to ARROW, 328 to ARROW,
@@ -121,8 +121,8 @@ public class GraphicType internal constructor(
             324 to HOOK,
             326 to "Click the corner, then the tips of the two arrows. Or click tip, end, end and tip of two arrows.",
             327 to "Click the centre of the circle, the tip of the arrow, then the side of the bend.",
-            501 to "Click the tip of the arrow, then back along the axis. The last point sets the width. Click it again to finish.",
-            502 to "Click the tip of the arrow, then back along the axis. The last point sets the width. Click it again to finish.",
+            501 to "Click the tip of the arrow, then back along the axis. The last point sets the width. Right-click or click it again to finish.",
+            502 to "Click the tip of the arrow, then back along the axis. The last point sets the width. Right-click or click it again to finish.",
         )
     }
 }

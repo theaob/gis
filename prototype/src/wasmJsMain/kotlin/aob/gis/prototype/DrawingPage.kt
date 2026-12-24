@@ -40,9 +40,6 @@ fun drawingUp(x: Double, y: Double): Unit = drawing.editor.pointerUp(x.toFloat()
 fun drawingCancelPointer(): Unit = drawing.editor.pointerCancel()
 
 @JsExport
-fun removeDrawingPoint(x: Double, y: Double): Boolean = drawing.editor.removePointAt(x.toFloat(), y.toFloat())
-
-@JsExport
 fun chooseDrawingTool(name: String) {
     drawing.editor.tool = DrawingTool.valueOf(name)
 }
@@ -52,10 +49,9 @@ fun finishDrawing() {
     drawing.editor.finish()
 }
 
+/** Returns false if there is nothing to cancel. */
 @JsExport
-fun cancelDrawing() {
-    if (drawing.editor.isDrawing) drawing.editor.cancel() else drawing.editor.tool = DrawingTool.SELECT
-}
+fun cancelDrawing(): Boolean = drawing.key(ToolKey.CANCEL)
 
 @JsExport
 fun undoDrawing(): Unit = drawing.editor.undo()

@@ -29,8 +29,11 @@ interface MapTool {
     /** The press turned into something else, such as a pinch. */
     fun cancelPointer()
 
-    /** A right click. */
-    fun secondClick(x: Float, y: Float) = Unit
+    /** A right click. Returns false if there is nothing left to do for it, and [Demo.secondClick] ends the tool. */
+    fun secondClick(x: Float, y: Float): Boolean = true
+
+    /** A long press with a finger, which is too easy to do by accident to end anything. */
+    fun removePoint(x: Float, y: Float) = Unit
 
     /** Returns false if the key does nothing now. [Demo.press] ends the tool if that key was [ToolKey.CANCEL]. */
     fun key(key: ToolKey): Boolean
