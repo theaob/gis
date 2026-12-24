@@ -43,9 +43,6 @@ fun measuringUp(x: Double, y: Double): Unit = measuring.up(x.toFloat(), y.toFloa
 @JsExport
 fun measuringCancelPointer(): Unit = measuring.cancelPointer()
 
-@JsExport
-fun removeMeasuringPoint(x: Double, y: Double): Unit = measuring.secondClick(x.toFloat(), y.toFloat())
-
 /** @param name of a [ToolKey]. Returns false if it does nothing now. */
 @JsExport
 fun measuringKey(name: String): Boolean = measuring.key(ToolKey.valueOf(name))

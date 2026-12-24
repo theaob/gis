@@ -116,11 +116,14 @@ files, several at once. On the desktop, T also changes the terrain, and `-Pfile=
 in a folder.
 
 **Draw shapes** opens the drawing tools, with undo. In the browser they also have colours, and **Save**
-and **Open** for GeoJSON files. On the desktop, D goes through the tools, Enter ends a line or an area, Escape cancels, Delete removes
-the selected shape, Z and Y undo and redo, and X adds examples.
+and **Open** for GeoJSON files. On the desktop, D goes through the tools, Delete removes the selected shape, Z and Y undo and redo, and X adds examples.
+
+While drawing or measuring, a right click or Enter finishes and keeps what you have so far, and Escape drops it.
+Once nothing is unfinished, Escape puts the tool away, and so does a right click while a drawing or measuring mode is chosen.
+A right click on a point of the selected shape removes that point. Tactical graphics work the same way.
 
 **Measure** shows distances, bearings and areas next to the lines, in metric, nautical or imperial units. Click
-for each point, and click the last one again to finish. Measurements stay on the map, and their points can be
+for each point, and right-click or click the last one again to finish. Measurements stay on the map, and their points can be
 dragged afterwards. On the desktop, R goes from distance to area and to changing, and the keys for drawing work
 here too.
 

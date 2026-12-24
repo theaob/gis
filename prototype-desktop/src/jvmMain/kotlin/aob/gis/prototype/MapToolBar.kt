@@ -290,8 +290,8 @@ internal class MapToolBar(
 
     private companion object {
         val MEASURING_MODES = listOf(
-            Triple(DrawingTool.LINE, "line", "Distance"),
-            Triple(DrawingTool.POLYGON, "polygon", "Area"),
+            Triple(DrawingTool.LINE, "line", "Distance: right-click finishes, Escape cancels"),
+            Triple(DrawingTool.POLYGON, "polygon", "Area: right-click finishes, Escape cancels"),
             Triple(DrawingTool.SELECT, "select", "Change a measurement"),
         )
 

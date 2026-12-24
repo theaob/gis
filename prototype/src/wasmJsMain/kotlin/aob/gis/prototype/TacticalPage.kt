@@ -76,9 +76,6 @@ fun tacticalUp(x: Double, y: Double): Unit = tactical.up(x.toFloat(), y.toFloat(
 @JsExport
 fun tacticalCancelPointer(): Unit = tactical.cancelPointer()
 
-@JsExport
-fun removeTacticalPoint(x: Double, y: Double): Unit = tactical.secondClick(x.toFloat(), y.toFloat())
-
 /** @param name of a [ToolKey]. Returns false if there is nothing to cancel. */
 @JsExport
 fun tacticalKey(name: String): Boolean = tactical.key(ToolKey.valueOf(name))

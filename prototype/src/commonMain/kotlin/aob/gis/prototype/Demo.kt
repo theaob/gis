@@ -125,6 +125,13 @@ class Demo(
         if (!isUsed && key == ToolKey.CANCEL) use(null)
     }
 
+    /** Gives a right click to the active tool. Returns false if there is none. */
+    fun secondClick(x: Float, y: Float): Boolean {
+        val tool = activeTool ?: return false
+        if (!tool.secondClick(x, y)) use(null)
+        return true
+    }
+
     val background = Background(scene) { if (projection != 0) changeProjection(0) }
     val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
 

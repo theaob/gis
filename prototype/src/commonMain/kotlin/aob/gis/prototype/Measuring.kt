@@ -57,14 +57,16 @@ class Measuring(scene: MapScene, font: LabelFont?, pixelRatio: Float) : MapTool 
     override fun up(x: Float, y: Float): Unit = editor.pointerUp(x, y)
     override fun cancelPointer(): Unit = editor.pointerCancel()
 
-    override fun secondClick(x: Float, y: Float) {
+    override fun secondClick(x: Float, y: Float): Boolean = editor.secondClick(x, y)
+
+    override fun removePoint(x: Float, y: Float) {
         editor.removePointAt(x, y)
     }
 
     override fun key(key: ToolKey): Boolean {
         when (key) {
             ToolKey.FINISH -> editor.finish()
-            ToolKey.CANCEL -> if (editor.isDrawing) editor.cancel() else return false
+            ToolKey.CANCEL -> return editor.cancel()
             ToolKey.REMOVE -> editor.remove(editor.selected)
             ToolKey.UNDO -> editor.undo()
             ToolKey.REDO -> editor.redo()

@@ -225,6 +225,19 @@ fun dragLabel(x: Double, y: Double) {
 @JsExport
 fun endLabelDrag(time: Double): Boolean = demo.labels?.endDrag(time.toInt()) ?: false
 
+/** A right click for the active tool. It can end the tool, which [hasActiveTool] tells. */
+@JsExport
+fun secondClick(x: Double, y: Double): Boolean = demo.secondClick(x.toFloat(), y.toFloat())
+
+/** A long press with a finger, for the active tool. */
+@JsExport
+fun removePoint(x: Double, y: Double) {
+    demo.activeTool?.removePoint(x.toFloat(), y.toFloat())
+}
+
+@JsExport
+fun hasActiveTool(): Boolean = demo.activeTool != null
+
 /** Lets go of a label when something else begins, such as a pinch. */
 @JsExport
 fun cancelLabelDrag() {

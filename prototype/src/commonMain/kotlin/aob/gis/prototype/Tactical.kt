@@ -151,18 +151,17 @@ class Tactical(private val scene: MapScene, font: LabelFont?, pixelRatio: Float)
     override fun up(x: Float, y: Float): Unit = editor.pointerUp(x, y)
     override fun cancelPointer(): Unit = editor.pointerCancel()
 
-    override fun secondClick(x: Float, y: Float) {
+    override fun secondClick(x: Float, y: Float): Boolean = editor.secondClick(x, y).also { version++ }
+
+    override fun removePoint(x: Float, y: Float) {
         editor.removePointAt(x, y)
+        version++
     }
 
     override fun key(key: ToolKey): Boolean {
         when (key) {
             ToolKey.FINISH -> editor.finish()
-            ToolKey.CANCEL -> when {
-                editor.isDrawing -> editor.cancel()
-                editor.symbol != null -> editor.symbol = null
-                else -> return false
-            }
+            ToolKey.CANCEL -> if (!editor.cancel()) return false
             ToolKey.REMOVE -> editor.remove(editor.selected)
             ToolKey.UNDO -> editor.undo()
             ToolKey.REDO -> editor.redo()
