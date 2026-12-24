@@ -13,9 +13,10 @@ import kotlin.math.round
  * others. All of a layer is drawn with one command.
  *
  * @param font draws the texts of the shapes. Without it they have none.
- * @param aboveItems draws the shapes over the moving items instead of under them.
+ * @param aboveItems puts the layer over the moving items at first, instead of under them.
+ *   [MapScene.moveLayer] can change that.
  */
-public class ShapeLayer(private val font: LabelFont? = null, public val aboveItems: Boolean = false) {
+public class ShapeLayer(private val font: LabelFont? = null, public val aboveItems: Boolean = false) : MapLayer() {
     private class Entry(val id: Int, var shape: Shape) {
         var offset = 0
         var count = 0
@@ -50,9 +51,6 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
     /** Multiplies the sizes of all styles. Give it the pixel ratio of the screen. */
     public var pixelScale: Float = 1f
-
-    /** False hides the whole layer. */
-    public var visible: Boolean = true
 
     /** Colour and strength of the box behind texts. */
     public var textBackgroundRgb: Int = 0x0B1A24
@@ -326,7 +324,6 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
     /** The topmost shape whose line is within [radius] of a pixel, or whose filled inside contains it. */
     internal fun shapeAt(place: ScreenPlacement, pixelX: Float, pixelY: Float, radius: Float): Int {
-        if (!visible) return -1
         if (place.globe != null) return shapeOnGlobe(place, pixelX, pixelY, radius)
         for (i in entries.indices.reversed()) {
             val entry = entries[i]
@@ -414,7 +411,7 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
     internal fun buildTexts(scene: MapScene, place: ScreenPlacement) {
         quadCount = 0
-        if (font == null || !visible) return
+        if (font == null) return
         val glyphs = glyphs ?: GlyphCache(font, scene.icons).also { glyphs = it }
         val halfWidth = scene.view.width / 2f
         val halfHeight = scene.view.height / 2f

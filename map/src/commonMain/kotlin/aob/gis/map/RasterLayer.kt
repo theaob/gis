@@ -22,17 +22,20 @@ import kotlin.math.sqrt
  * Until a tile arrives, its area shows a coarser or finer one that is already there. All calls must
  * come from the thread that draws the map.
  *
+ * While the layer is not shown, it loads nothing.
+ *
  * @param opacity from 0, invisible, to 1.
  * @param cachedTiles how many pictures to keep. A tile of 256 pixels takes 256 KB. If one screen
  *   needs more than this, they are all kept.
  */
 public class RasterLayer(
     public val source: TileSource,
-    public var opacity: Float = 1f,
+    opacity: Float = 1f,
     private val cachedTiles: Int = 256,
-) {
-    /** A hidden layer loads nothing. */
-    public var isVisible: Boolean = true
+) : MapLayer() {
+    init {
+        this.opacity = opacity
+    }
 
     /**
      * How many screen pixels a pixel of the picture should cover. The default is the sharpest.
@@ -98,7 +101,7 @@ public class RasterLayer(
         pictures.clear()
         frame++
         collectLoaded(nowMillis)
-        if (!isVisible) return
+        if (!isShownAt(view.metresPerPixel)) return
         val worldGrid = worldGrid ?: return
         val visitor = Visitor(view, worldGrid)
         for (root in roots) visitor.visit(root)

@@ -16,7 +16,7 @@ public class LineLayer(
     private val geometry: GeometryBatch,
     public val rgb: Int,
     public val widthPixels: Float,
-) {
+) : MapLayer() {
     /** `x, y` of both ends of each segment, in grid units. */
     internal var segments = IntArray(0)
         private set

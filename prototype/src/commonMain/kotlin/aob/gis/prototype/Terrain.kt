@@ -57,20 +57,30 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
     /** True until files are opened for the first time. */
     val isEmpty: Boolean get() = openings == 0
 
-    val credit: String get() = if (layer?.isVisible == true) shown?.credit.orEmpty() else ""
+    val credit: String get() = if (isShown) shown?.credit.orEmpty() else ""
 
     /** What went wrong last, or an empty text. */
     val problem: String get() = fileProblem.ifEmpty { layer?.lastError?.message.orEmpty() }
 
-    var look = TerrainLook.HIDDEN
+    /** The look of the layer, also while it is hidden. */
+    private var chosen = TerrainLook.HIDDEN
+
+    /** How the terrain is drawn, or [TerrainLook.HIDDEN] if its layer is hidden, here or in the layer list. */
+    var look: TerrainLook
+        get() = if (layer?.isVisible == false) TerrainLook.HIDDEN else chosen
         set(value) {
-            field = value
+            val layer = layer
+            // A hidden layer keeps its look for when it is shown again.
+            if (layer == null || value != TerrainLook.HIDDEN) chosen = value
+            layer?.isVisible = value != TerrainLook.HIDDEN
             applyLook()
         }
 
+    private val isShown: Boolean get() = layer?.isShownAt(scene.view.metresPerPixel) == true
+
     /** Colours for heights in whole metres, from low to high. Empty if heights have no colours. */
     val legend: List<Pair<Int, Int>>
-        get() = if (layer?.isVisible != true) emptyList() else shown?.source?.style?.colors.orEmpty()
+        get() = if (!isShown) emptyList() else shown?.source?.style?.colors.orEmpty()
             // Nothing on Earth reaches the last colour.
             .filter { it.first < 9000 }.map { it.first.roundToInt() to it.second }
 
@@ -128,7 +138,7 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
     /** Asks for one height at a time, so that a fast pointer can't pile up questions. */
     private fun askHeight() {
         val source = shown?.source
-        if (source == null || layer?.isVisible != true || pointerX.isNaN()) {
+        if (source == null || !isShown || pointerX.isNaN()) {
             heightText = ""
             askedLongitude = Double.NaN
             return
@@ -149,10 +159,17 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
     }
 
     private fun show(next: Opened) {
-        layer?.let(scene::removeRaster)
+        val old = layer
+        val new = RasterLayer(next.source)
+        new.name = "Terrain"
+        if (old == null) scene.addRaster(new) else scene.replaceRaster(old, new)
+        // Someone who opens files wants to see them, unless they hid the terrain in the meantime.
+        new.resetSettings()
+        new.isVisible = look != TerrainLook.HIDDEN
+        if (chosen == TerrainLook.HIDDEN) chosen = TerrainLook.RELIEF
+        layer = new
         shown = next
         askedLongitude = Double.NaN
-        layer = RasterLayer(next.source).also(scene::addRaster)
         applyLook()
         val grid = next.source.grid
         if (!scene.view.showArea(grid.area, grid.projection)) {
@@ -164,8 +181,7 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
     private fun applyLook() {
         val layer = layer ?: return
         val shown = shown ?: return
-        layer.isVisible = look != TerrainLook.HIDDEN
-        val style = when (look) {
+        val style = when (chosen) {
             TerrainLook.HIDDEN -> return
             TerrainLook.RELIEF -> HeightStyle.RELIEF
             TerrainLook.GRAY -> shown.gray ?: return measure(shown)

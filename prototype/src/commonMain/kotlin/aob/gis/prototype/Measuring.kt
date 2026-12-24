@@ -8,7 +8,7 @@ import aob.gis.map.MapScene
 
 /** Measures distances, bearings and areas on the map of the demo. */
 class Measuring(scene: MapScene, font: LabelFont?, pixelRatio: Float) : MapTool {
-    val tool = MeasureTool(scene, font, pixelRatio)
+    val tool = MeasureTool(scene, font, pixelRatio).also { it.layer.name = "Measurements" }
     val editor get() = tool.editor
 
     override var isActive = false
@@ -21,6 +21,8 @@ class Measuring(scene: MapScene, font: LabelFont?, pixelRatio: Float) : MapTool 
     override fun activate(on: Boolean) {
         isActive = on
         if (on) {
+            // Nobody wants to measure with lines they can't see.
+            tool.layer.isVisible = true
             editor.tool = lastMode
         } else {
             editor.cancel()

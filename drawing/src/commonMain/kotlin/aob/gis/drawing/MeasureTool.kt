@@ -23,7 +23,7 @@ import kotlin.math.hypot
  * @param pixelScale the pixel ratio of the screen.
  */
 public class MeasureTool(private val scene: MapScene, font: LabelFont?, pixelScale: Float = 1f) {
-    /** The lines and areas. */
+    /** The lines and areas. The numbers are shown and hidden with it. */
     public val layer: ShapeLayer = ShapeLayer(aboveItems = true).also {
         it.pixelScale = pixelScale
         scene.addShapes(it)
@@ -36,6 +36,7 @@ public class MeasureTool(private val scene: MapScene, font: LabelFont?, pixelSca
 
     /** The numbers, and a dot for each point. Above the handles of the editor. */
     private val texts = ShapeLayer(font, aboveItems = true).also {
+        it.shownWith = layer
         it.pixelScale = pixelScale
         scene.addShapes(it)
     }

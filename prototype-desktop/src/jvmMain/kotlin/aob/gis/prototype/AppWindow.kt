@@ -56,9 +56,13 @@ private fun open(args: Array<String>) {
     val map = MapCanvas(demo, clock, args, waitsForScreen = true)
     val list = ItemListPanel(demo) { clock.millis().toInt() }
     val debug = DebugPanel(demo) { map.requestFocusInWindow() }
+    val layers = LayerPanel(demo.layers) { map.requestFocusInWindow() }
     val mapSide = JPanel(BorderLayout()).apply {
         minimumSize = Dimension(0, 0)
-        add(debug, BorderLayout.WEST)
+        add(JPanel(BorderLayout()).apply {
+            add(layers, BorderLayout.WEST)
+            add(debug, BorderLayout.EAST)
+        }, BorderLayout.WEST)
         add(map)
     }
     val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, mapSide, list).apply {
@@ -99,7 +103,7 @@ private fun open(args: Array<String>) {
             }
         }
     }
-    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, startMeasuring) { map.requestFocusInWindow() }
+    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, layers, startMeasuring) { map.requestFocusInWindow() }
     map.showStatus = tools::showStatus
     map.showSpeed = debug::update
     map.afterFrame = list::continueRefresh

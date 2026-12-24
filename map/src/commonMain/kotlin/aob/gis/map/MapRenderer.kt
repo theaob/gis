@@ -75,6 +75,13 @@ public class MapRenderer(
         listOf(Attribute.FLOAT2, Attribute.FLOAT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR),
         blends = true,
     )
+
+    /** Puts the picture of a group on the screen. */
+    private val groupPipeline = device.createPipeline(GROUP_VERTEX, GROUP_FRAGMENT, listOf(Attribute.INT1), blends = true)
+    private val groupBuffer = device.createBuffer(groupPipeline).also {
+        device.resizeBuffer(it, 1)
+        device.writeBuffer(it, IntArray(1), 0, 1)
+    }
     private val lineBuffers = IntArray(scene.lines.size) { device.createBuffer(flat.line) }
     private val lineVersions = IntArray(scene.lines.size)
     private val itemBuffer = device.createBuffer(flat.item)
@@ -126,13 +133,14 @@ public class MapRenderer(
      */
     public fun draw(nowMillis: Int, itemSizePixels: Float, iconScale: Float = 1f) {
         scene.advanceGlobe(nowMillis)
-        val clustering = scene.refreshItems(nowMillis, itemSizePixels, iconScale)
+        val showsItems = scene.showsItems
+        val clustering = if (showsItems) scene.refreshItems(nowMillis, itemSizePixels, iconScale) else null
         // Labels may add letters to the icons, so they come before the upload.
         scene.labels?.build(scene, nowMillis, itemSizePixels, iconScale)
         uploadShapes()
         uploadLines()
-        if (clustering == null) uploadItems() else uploadClustering(clustering)
-        val highlights = scene.highlights
+        if (clustering != null) uploadClustering(clustering) else if (showsItems) uploadItems()
+        val highlights = if (showsItems) scene.highlights else null
         if (highlights != null) {
             highlights.build(clustering)
             replaceBuffer(highlightBuffer, highlights.records, highlights.drawnCount * MovingItems.RECORD_SIZE)
@@ -164,18 +172,57 @@ public class MapRenderer(
         device.beginFrame(view.width, view.height, backgroundRgb)
         val sky = if (view.isGlobe && isEdgeInSight(view)) globe else null
         if (sky != null) drawSky(sky, isAbove = false)
-        for (layer in scene.rasters) drawRaster(layer, nowMillis)
-        for (i in scene.lines.indices) {
-            val layer = scene.lines[i]
-            floats[3] = layer.widthPixels
-            floats[8] = (layer.rgb shr 16 and 0xFF) / 255f
-            floats[9] = (layer.rgb shr 8 and 0xFF) / 255f
-            floats[10] = (layer.rgb and 0xFF) / 255f
-            floats[11] = 1f
-            device.draw(pipelines.line, lineBuffers[i], layer.segmentCount, ints, floats)
+        // The shade at the edge of the globe belongs to the ground, so it lies above the last map layer.
+        val ground = scene.layers.indexOfLast { it is RasterLayer || it is LineLayer }
+        if (sky != null && ground < 0) drawSky(sky, isAbove = true)
+        for (i in scene.layers.indices) {
+            val layer = scene.layers[i]
+            when {
+                // It also receives its tiles here, and its opacity needs no group, because tiles don't overlap.
+                layer is RasterLayer -> drawRaster(layer, nowMillis)
+                !layer.isShownAt(view.metresPerPixel) -> {}
+                layer.opacity < 1f -> {
+                    device.beginGroup()
+                    drawLayer(layer, clustering, itemSizePixels, iconScale)
+                    device.bindTexture(device.endGroup())
+                    floats[3] = layer.opacity
+                    device.draw(groupPipeline, groupBuffer, 1, ints, floats)
+                }
+                else -> drawLayer(layer, clustering, itemSizePixels, iconScale)
+            }
+            if (sky != null && i == ground) drawSky(sky, isAbove = true)
         }
-        if (sky != null) drawSky(sky, isAbove = true)
-        for (layer in scene.shapes) if (!layer.aboveItems) drawShapes(layer)
+        if (highlights != null && highlights.drawnCount > 0) {
+            // Other layers leave their own values here.
+            floats[3] = itemSizePixels
+            floats[6] = MovingItems.MAX_PREDICTION_SECONDS
+            floats[7] = highlights.scale(iconScale)
+            device.bindTexture(iconTexture)
+            device.draw(pipelines.item, highlightBuffer, highlights.drawnCount, ints, floats)
+        }
+        scene.areaSelector?.let(::drawOutline)
+    }
+
+    private fun drawLayer(layer: MapLayer, clustering: ItemClustering?, itemSizePixels: Float, iconScale: Float) {
+        when (layer) {
+            is LineLayer -> drawLines(layer)
+            is ShapeLayer -> drawShapes(layer)
+            is ItemLayer -> drawItems(clustering, itemSizePixels, iconScale)
+            is RasterLayer -> error("Raster layers are drawn by themselves")
+        }
+    }
+
+    private fun drawLines(layer: LineLayer) {
+        floats[3] = layer.widthPixels
+        floats[8] = (layer.rgb shr 16 and 0xFF) / 255f
+        floats[9] = (layer.rgb shr 8 and 0xFF) / 255f
+        floats[10] = (layer.rgb and 0xFF) / 255f
+        floats[11] = 1f
+        device.draw(pipelines.line, lineBuffers[scene.lines.indexOf(layer)], layer.segmentCount, ints, floats)
+    }
+
+    /** Draws the items with their heading lines, groups and labels. */
+    private fun drawItems(clustering: ItemClustering?, itemSizePixels: Float, iconScale: Float) {
         floats[3] = itemSizePixels
         floats[6] = MovingItems.MAX_PREDICTION_SECONDS
         floats[7] = iconScale
@@ -195,16 +242,6 @@ public class MapRenderer(
         }
         val quads = scene.labels?.quadCount ?: 0
         if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
-        for (layer in scene.shapes) if (layer.aboveItems) drawShapes(layer)
-        if (highlights != null && highlights.drawnCount > 0) {
-            // Shapes above the items leave their own values here.
-            floats[3] = itemSizePixels
-            floats[6] = MovingItems.MAX_PREDICTION_SECONDS
-            floats[7] = highlights.scale(iconScale)
-            device.bindTexture(iconTexture)
-            device.draw(pipelines.item, highlightBuffer, highlights.drawnCount, ints, floats)
-        }
-        scene.areaSelector?.let(::drawOutline)
     }
 
     private fun drawOutline(selector: AreaSelector) {
@@ -232,7 +269,6 @@ public class MapRenderer(
     private val hasEdges: Boolean get() = scene.view.projection.wrapsAround && scene.view.globeBend < 1
 
     private fun drawShapes(layer: ShapeLayer) {
-        if (!layer.visible) return
         val buffers = shapeBuffers.getValue(layer)
         val view = scene.view
         val scale = 1.0 / (view.metresPerPixel * scene.grid.unitsPerMetre)
@@ -261,6 +297,8 @@ public class MapRenderer(
         if (scene.shapes.isEmpty()) return
         val place = ScreenPlacement(scene, 0)
         for (layer in scene.shapes) {
+            // A layer that is not shown keeps its changes for later.
+            if (!layer.isShownAt(scene.view.metresPerPixel)) continue
             layer.update()
             layer.buildTexts(scene, place)
             val buffers = shapeBuffers.getOrPut(layer) {
@@ -403,6 +441,8 @@ public class MapRenderer(
          * For shapes, the size is the pixel scale, the longest prediction is a shift in grid units,
          * and the colour is the place of the centre in the fill patterns.
          *
+         * For the picture of a group, the size is the opacity.
+         *
          * For the globe, [GlobeCamera.writeUniforms] adds more.
          */
         private const val UNIFORM_FLOATS = 12
@@ -507,6 +547,20 @@ out float facing;
 #else
 #define FACE(near)
 #endif
+"""
+
+        private const val GROUP_VERTEX = """
+layout(location = 0) in int unused;
+void main() {
+    gl_Position = vec4(vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+        private const val GROUP_FRAGMENT = """
+$UNIFORMS
+uniform sampler2D image;
+out vec4 color;
+void main() { color = texelFetch(image, ivec2(gl_FragCoord.xy), 0) * floats[0].w; }
 """
 
         private const val SKY_VERTEX = """
