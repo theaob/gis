@@ -7,6 +7,8 @@ import java.awt.Color
 import java.awt.Dimension
 import java.awt.Graphics
 import java.awt.event.ActionListener
+import java.awt.event.FocusAdapter
+import java.awt.event.FocusEvent
 import javax.swing.AbstractButton
 import javax.swing.BorderFactory
 import javax.swing.Box
@@ -20,6 +22,7 @@ import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JPopupMenu
 import javax.swing.JRadioButtonMenuItem
+import javax.swing.JTextField
 import javax.swing.JToggleButton
 import javax.swing.Timer
 
@@ -81,6 +84,9 @@ internal class MapToolBar(
         main.add(toggle("select-area", "Select items in an area (A)", { demo.selecting.isActive }) {
             demo.use(if (demo.selecting.isActive) null else demo.selecting)
         })
+        main.add(toggle("sight", "Line of sight, elevation profile and viewshed (V)", { demo.sighting.isActive }) {
+            if (demo.sighting.isActive) demo.use(null) else demo.startSighting()
+        })
         main.add(status)
         main.add(Box.createHorizontalGlue())
         main.add(toggle("debug", "Debug: number of symbols (+ and -) and updates (. and ,)", { debug.isVisible }) {
@@ -94,6 +100,7 @@ internal class MapToolBar(
         addDrawingLine()
         addMeasuringLine()
         addSelectingLine()
+        addSightingLine()
         addTerrainLine()
         update()
         Timer(100) { update() }.start()
@@ -165,6 +172,75 @@ internal class MapToolBar(
             border = BorderFactory.createEmptyBorder(0, 10, 0, 10)
             updates += { text = "%,d highlighted".format(demo.list.selection.size) }
         })
+    }
+
+    private fun addSightingLine() {
+        val sighting = demo.sighting
+        val line = toolLine(sighting)
+        fun mode(icon: String, name: String, mode: SightMode) =
+            line.add(toggle(icon, name, { sighting.mode == mode }) { sighting.mode = mode })
+        mode("sight-line", "Line of sight: click the observer, then the target", SightMode.LINE)
+        mode("profile", "Elevation profile: click for each point, right-click finishes", SightMode.PROFILE)
+        mode("viewshed", "Viewshed: click where the observer is", SightMode.VIEWSHED)
+        line.addGap()
+        val heights = { sighting.mode != SightMode.PROFILE }
+        line.addNumber("Observer above ground, m", { sighting.observerHeight }, heights) { sighting.observerHeight = it }
+        line.addNumber("Target above ground, m", { sighting.targetHeight }, heights) { sighting.targetHeight = it }
+        line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode == SightMode.VIEWSHED }) { sighting.radius = it * 1000 }
+        line.add(menu("radar", "Seen by", { listOf("Eye or camera", "Radar") }, { if (sighting.isRadar) 1 else 0 }) { sighting.isRadar = it == 1 })
+        line.addGap()
+        line.add(button("undo", "Undo (Z)", { sighting.canUndo }) { sighting.key(ToolKey.UNDO) })
+        line.add(button("redo", "Redo (Y)", { sighting.canRedo }) { sighting.key(ToolKey.REDO) })
+        line.add(button("clear", "Clear (Delete)", { !sighting.isEmpty }) { sighting.clear() })
+        line.add(JLabel().apply {
+            foreground = TEXT
+            border = BorderFactory.createEmptyBorder(0, 10, 0, 10)
+            minimumSize = Dimension(0, 0)
+            updates += {
+                text = sighting.result.replace("\n", ". ")
+                toolTipText = text.ifEmpty { null }
+            }
+        })
+        line.add(Box.createHorizontalGlue())
+    }
+
+    /** A field for a number, with its name before it. */
+    private fun JPanel.addNumber(name: String, current: () -> Double, isUsed: () -> Boolean, apply: (Double) -> Unit) {
+        val label = JLabel(name).apply {
+            foreground = MUTED
+            border = BorderFactory.createEmptyBorder(0, 6, 0, 6)
+        }
+        val field = JTextField(5).apply {
+            background = FIELD
+            foreground = TEXT
+            caretColor = TEXT
+            border = BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), BorderFactory.createEmptyBorder(4, 6, 4, 6))
+            maximumSize = Dimension(preferredSize.width, 32)
+            minimumSize = maximumSize
+            getAccessibleContext().accessibleName = name
+        }
+        fun show() {
+            val value = current()
+            field.text = if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+        }
+        fun set() {
+            field.text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it != current() }?.let(apply)
+            show()
+        }
+        field.addActionListener {
+            set()
+            focusMap()
+        }
+        field.addFocusListener(object : FocusAdapter() {
+            override fun focusLost(event: FocusEvent) = set()
+        })
+        show()
+        add(label)
+        add(field)
+        updates += {
+            label.isVisible = isUsed()
+            field.isVisible = isUsed()
+        }
     }
 
     /** What is under the pointer and what the colours mean, while there is terrain on the map. */
@@ -328,6 +404,7 @@ internal class MapToolBar(
         /** In the order of [LabelMode]. */
         val LABEL_MODES = listOf("Hidden", "Where they fit", "All")
         val BACKGROUND = Color(0x122835)
+        val FIELD = Color(0x0B1A24)
         val LINE = Color(0x37596B)
         val TEXT = Color(0xE4EFF4)
         val MUTED = Color(0xB4CBD6)

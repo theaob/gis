@@ -125,6 +125,9 @@ class Terrain(
             applyLook()
         }
 
+    /** The heights of the open files, also while the layer is hidden. */
+    val source: DtedSource? get() = shown?.source
+
     private val isShown: Boolean get() = layer?.isShownAt(scene.view.metresPerPixel) == true
 
     /** What the colours of the terrain mean, or null if they have no meaning. */
@@ -283,9 +286,9 @@ class Terrain(
         new.shapes.name = "Contour lines"
         new.interval = CONTOUR_INTERVALS[chosenContours]
         new.style = contourStyle()
-        // Under everything that people draw.
+        // Under the moving items and everything that people draw.
         if (old == null) {
-            scene.addShapes(new.shapes, 0)
+            scene.addShapes(new.shapes)
         } else {
             val place = scene.layers.indexOf(old.shapes)
             scene.removeShapes(old.shapes)

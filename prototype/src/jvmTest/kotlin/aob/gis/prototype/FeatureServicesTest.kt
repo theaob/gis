@@ -54,7 +54,7 @@ class FeatureServicesTest {
         services.add(areas)
         val layer = assertNotNull(services.layer(areas))
         fun names() = demo.layers.layers.map { it.name }
-        assertEquals(listOf("Measurements", "Tactical graphics", "Drawings", "Moving items", "Areas", "Coastlines", "Grid"), names())
+        assertEquals(listOf("Measurements", "Tactical graphics", "Drawings", "Line of sight", "Moving items", "Areas", "Coastlines", "Grid"), names())
         waitUntil { layer.featureCount > 0 && !layer.isLoading }
         val added = assertNotNull(demo.layers.added[layer.shapes])
         assertEquals("1 feature here", added.note())
@@ -62,7 +62,7 @@ class FeatureServicesTest {
         // The same data from a new connection is another layer, with its own name.
         connect()
         services.add(services.service!!.types[0])
-        assertEquals(listOf("Measurements", "Tactical graphics", "Drawings", "Moving items", "Areas (2)", "Areas", "Coastlines", "Grid"), names())
+        assertEquals(listOf("Measurements", "Tactical graphics", "Drawings", "Line of sight", "Moving items", "Areas (2)", "Areas", "Coastlines", "Grid"), names())
 
         added.remove()
         assertFalse(layer.shapes in demo.scene.layers)

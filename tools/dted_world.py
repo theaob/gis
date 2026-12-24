@@ -9,6 +9,7 @@ The first step loads about 90 GB, keeps 760 MB of them in the working folder, an
 Usage: python3 dted_world.py <working folder> <target folder>. Needs numpy, rasterio and requests.
 """
 import re
+import shutil
 import sys
 import threading
 import time
@@ -74,16 +75,14 @@ def degree(south, west):
 
 
 def square(south, west):
-    """The heights with both edges, from the north west, or None without land."""
+    """The heights with both edges, from the north west, or None if all of them are 0."""
     columns = 3600 // spacing(south)
     result = numpy.zeros((DEGREES * 120 + 1, DEGREES * columns + 1), "int16")
-    has_land = False
     for y in range(DEGREES):
         for x in range(DEGREES + 1):
             part = degree(south + y, west + x)
             if part is None:
                 continue
-            has_land |= x < DEGREES
             top = (DEGREES - 1 - y) * 120
             width = columns if x < DEGREES else 1
             result[top:top + 120, x * columns:x * columns + width] = part[:, :width]
@@ -93,7 +92,7 @@ def square(south, west):
     edge = numpy.concatenate([numpy.zeros(below) if part is None else part[0] for part in parts])
     places = numpy.arange(result.shape[1]) * below / columns
     result[-1] = numpy.interp(places, numpy.arange(edge.size), edge).round()
-    return result if has_land else None
+    return result if result.any() else None
 
 
 def smaller(heights, factor):
@@ -156,6 +155,7 @@ if __name__ == "__main__":
         for number, _ in enumerate(pool.map(download, names, chunksize=4), 1):
             if number % 1000 == 0:
                 print(f"{number} of {len(names)}", flush=True)
+    shutil.rmtree(target, ignore_errors=True)
     for factor in FACTORS[:2]:
         (target / str(factor)).mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor() as pool:

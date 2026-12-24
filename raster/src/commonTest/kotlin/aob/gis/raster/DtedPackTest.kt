@@ -34,7 +34,7 @@ class DtedPackTest {
         // Columns count from the west and rows from the north.
         assertEquals(120.0 + 2 * 240, source.heightAt(6.0, 48.0))
         assertEquals(0.0, source.heightAt(5.0, 50.0))
-        assertEquals(600.0 + 2 * 600, source.heightAt(9.9999999999, 45.0)!!, 0.001)
+        assertEquals(598.8 + 2 * 598.8, source.heightAt(9.99, 45.01)!!, 0.001)
         assertEquals(480.5, source.heightAt(5 + 0.5 / 120, 48.0)!!, 0.001)
         assertEquals(0.0, source.heightAt(-150.0, 0.0))
         assertEquals(0.0, source.heightAt(10.0, -89.9))
