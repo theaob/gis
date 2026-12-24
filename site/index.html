@@ -100,6 +100,7 @@
     </div>
     <div class="controls">
       <div id="projections" role="group" aria-label="Map projection"></div>
+      <button id="globe" aria-pressed="false" disabled>3D globe</button>
       <button id="in" aria-label="Zoom in" disabled>+</button>
       <button id="out" aria-label="Zoom out" disabled>−</button>
       <button id="pause" disabled>Pause</button>
@@ -111,7 +112,7 @@
     <div class="wrap">
       <h2>Small and quick, measured</h2>
       <dl>
-        <div><dt>for the whole browser prototype, compressed, Kotlin runtime included. Map data is extra, and so are the optional military symbols, 1.5 MB.</dt><dd>243 KB</dd></div>
+        <div><dt>for the whole browser prototype, compressed, Kotlin runtime included. Map data is extra, and so are the optional military symbols, 1.5 MB.</dt><dd>260 KB</dd></div>
         <div><dt>to draw a frame with 1 million moving items in the browser, on an Apple M4. 60 frames per second allow 16.7 ms.</dt><dd>5.6 ms</dd></div>
         <div><dt>of memory for each 2D point, against 45 in JTS</dt><dd>16.7 bytes</dd></div>
         <div><dt>or more the speed of Spatial K 0.8.0 at reading GeoJSON on the desktop, and 6.1× or more in the browser engine</dt><dd>4.1×</dd></div>
@@ -124,7 +125,7 @@
     <h2>How it keeps up</h2>
     <div class="how">
       <div><h3>The graphics card moves the items</h3><p>An update stores a position and a speed. The shader works out where each item is between updates, so an item without news costs nothing.</p></div>
-      <div><h3>The projection belongs to the view</h3><p>Positions stay in longitude and latitude. Switch between Web Mercator, UTM, polar stereographic, Lambert cylindrical and geographic, and every item and line follows in the next frame.</p></div>
+      <div><h3>The projection belongs to the view</h3><p>Positions stay in longitude and latitude. Switch between Web Mercator, UTM, polar stereographic, Lambert cylindrical and geographic, and every item and line follows in the next frame. One more button bends the flat map into a 3D globe.</p></div>
       <div><h3>One renderer, thin platforms</h3><p>OpenGL and WebGL share the same shaders and renderer. A new platform implements about 100 lines.</p></div>
     </div>
   </section>
@@ -132,7 +133,7 @@
   <section class="band plan" id="plan">
     <h2>What works now, and what comes next</h2>
     <ol>
-      <li><b>0.1</b><div>Geometry, projections, GeoJSON, WKB and WKT, a spatial index, DTED terrain, shape drawing, and the map on this page</div><span>Prototype, now</span></li>
+      <li><b>0.1</b><div>Geometry, projections, GeoJSON, WKB and WKT, a spatial index, DTED terrain, shape drawing, a 3D globe, and the map on this page</div><span>Prototype, now</span></li>
       <li><b>0.2</b><div>Live map with military symbols, distance measurement, area selection, WMS and basic WFS</div><span>Planned</span></li>
       <li><b>0.3</b><div>Line of sight and viewshed on DTED terrain</div><span>Planned</span></li>
       <li><b>0.4</b><div>Operational analysis</div><span>Planned</span></li>
@@ -190,13 +191,16 @@ cd gis
 
     // Drawing stops while the map is paused or scrolled out of view. A change still draws one frame.
     let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (paused) map.reduceMotion();
     let visible = true, lost = false, request = 0;
+    // The change between the flat map and the globe goes on while the map is paused.
+    let changesUntil = 0;
     function draw(time) {
       request = 0;
       if (lost) return;
       resize();
       map.frame(time, canvas.width, canvas.height, ratio);
-      if (!paused && visible) redraw();
+      if (visible && (!paused || performance.now() < changesUntil)) redraw();
     }
     function redraw() {
       if (!request) request = requestAnimationFrame(draw);
@@ -217,13 +221,23 @@ cd gis
       button.onclick = () => {
         map.changeProjection(index);
         mark(index);
-        redraw();
+        change();
       };
       element("projections").append(button);
       return button;
     });
     const mark = index => buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === index));
     mark(0);
+    const globe = element("globe");
+    function change() {
+      globe.setAttribute("aria-pressed", map.isGlobe());
+      changesUntil = performance.now() + 2000;
+      redraw();
+    }
+    globe.onclick = () => {
+      map.showGlobe(!map.isGlobe());
+      change();
+    };
 
     function label() {
       pause.textContent = paused ? "Play" : "Pause";
@@ -240,7 +254,7 @@ cd gis
     };
     element("in").onclick = zoom(1.6);
     element("out").onclick = zoom(1 / 1.6);
-    for (const id of ["in", "out", "pause"]) element(id).disabled = false;
+    for (const id of ["globe", "in", "out", "pause"]) element(id).disabled = false;
 
     // The wheel and vertical swipes keep scrolling the page. Dragging moves the map.
     let last = null;

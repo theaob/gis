@@ -1,6 +1,8 @@
 package aob.gis.map
 
 import aob.gis.projection.Projection
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.hypot
 
 /**
@@ -100,11 +102,60 @@ public class MapScene(
      *
      * The call returns when everything is projected again. Until then the last frame stays on the
      * screen, and because updates come in on the same thread, none can be lost.
+     *
+     * @param unfoldMillis if the map shows the globe, how long it takes to become flat. A globe that is
+     *   whole on the screen becomes a whole map.
      */
-    public fun changeProjection(projection: Projection) {
+    public fun changeProjection(projection: Projection, unfoldMillis: Int = 0) {
+        if (view.isGlobe && unfoldMillis > 0) {
+            val (x, y, scale) = view.placeOnFlat(projection, whole = view.isZoomedOut)
+            view.unfoldInto(projection)
+            globeChange = GlobeChange(view, view.globeBend, 0.0, unfoldMillis, x, y, scale).also { it.next = projection }
+            return
+        }
+        globeChange = null
         view.changeProjection(projection)
         grid = WorldGrid(projection)
         projectAll()
+    }
+
+    /** The change between flat and round that is under way, if there is one. */
+    private var globeChange: GlobeChange? = null
+
+    /** True if the map shows the globe or is about to, and false while it becomes flat. */
+    public val showsGlobe: Boolean get() = view.isGlobe && globeChange?.next == null
+
+    /**
+     * Shows the world as a globe, seen from straight above the middle of the screen. The flat map bends
+     * into it with the next frames. [changeProjection] goes back to a flat map.
+     *
+     * Everything on the map stays on it. A smooth ball stands for the earth, without heights.
+     *
+     * @param bendMillis how long the change takes. 0 shows the globe at once.
+     */
+    public fun showGlobe(bendMillis: Int = 0) {
+        if (showsGlobe) return
+        val isWhole = view.isZoomedOut
+        if (!view.isGlobe) {
+            view.enterGlobe()
+            grid = WorldGrid(view.projection, isGlobe = true)
+            projectAll()
+        }
+        val scale = if (isWhole) view.wholeGlobeScale else minOf(view.metresPerPixel, view.wholeGlobeScale)
+        val change = GlobeChange(view, view.globeBend, 1.0, bendMillis, view.centerX, view.centerY, scale)
+        globeChange = change
+        if (bendMillis <= 0) advanceGlobe(0)
+    }
+
+    /**
+     * Moves a change between flat and round on to this time. [MapRenderer.draw] does this. Call it at the
+     * start of each frame if the map is drawn in another way.
+     */
+    public fun advanceGlobe(nowMillis: Int) {
+        val change = globeChange ?: return
+        if (!change.advance(nowMillis)) return
+        globeChange = null
+        change.next?.let(::changeProjection)
     }
 
     /**
@@ -176,13 +227,16 @@ public class MapScene(
             maxY = maxOf(maxY, y)
         }
         if (!found) return false
+        val middleY = originY + (minY + maxY) / 2
+        // On the globe, a degree of longitude is shorter away from the equator.
+        val share = if (view.isGlobe) cos(middleY * 2 * PI / WorldGrid.RANGE) else 1.0
         val needed = maxOf(
-            (maxX - minX) / maxOf(view.width - 2 * marginPixels, 1),
+            (maxX - minX) * share / maxOf(view.width - 2 * marginPixels, 1),
             (maxY - minY) / maxOf(view.height - 2 * marginPixels, 1),
         ) / grid.unitsPerMetre
         view.show(
             grid.toMetresX(originX + (minX + maxX) / 2),
-            grid.toMetresY(originY + (minY + maxY) / 2),
+            grid.toMetresY(middleY),
             maxOf(needed, minOf(view.metresPerPixel, maxMetresPerPixel)),
         )
         return true

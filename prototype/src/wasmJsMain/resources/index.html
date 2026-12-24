@@ -93,6 +93,7 @@
   <h1>AoB GIS</h1>
   <div class="tool-group" role="group" aria-label="Map">
     <label class="tool" data-tip="Projection"><svg aria-hidden="true"><use href="icons.svg#projection"/></svg><select id="projection" aria-label="Projection" disabled></select></label>
+    <button id="globe" class="tool" data-tip="3D globe" aria-label="3D globe" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#globe"/></svg></button>
     <label class="tool" data-tip="Background"><svg aria-hidden="true"><use href="icons.svg#background"/></svg><select id="background" aria-label="Background" disabled></select></label>
     <label class="tool" data-tip="Terrain"><svg aria-hidden="true"><use href="icons.svg#terrain"/></svg><select id="terrain" aria-label="Terrain" disabled></select></label>
     <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF or DTED" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
@@ -214,6 +215,10 @@
     projection.append(...names.map((name, index) => new Option(name, index)));
     projection.onchange = () => map.changeProjection(Number(projection.value));
     projection.disabled = false;
+    const globe = element("globe");
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) map.reduceMotion();
+    globe.onclick = () => map.showGlobe(!map.isGlobe());
+    globe.disabled = false;
 
     const background = element("background"), file = element("file");
     const backgrounds = map.backgroundNames().split("\n");
@@ -300,6 +305,8 @@
       }
       // Opening a file can change the projection, if the current one can't show its place.
       if (projection.value !== String(map.projectionIndex())) projection.value = map.projectionIndex();
+      // Choosing a projection ends the globe too.
+      if (isPressed(globe) !== map.isGlobe()) setPressed(globe, map.isGlobe());
       const credit = [map.backgroundCredit(), map.terrainCredit()].filter(text => text).join(" · ");
       const problem = [failure, map.backgroundProblem(), map.terrainProblem(), sampleProblem, symbolProblem].filter(text => text).join("\n");
       // Map files can contain markup in their credit, so only its text is shown.
@@ -548,7 +555,7 @@
       list.pause(true);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
       debugInputs.forEach(input => input.disabled = true);
-      projection.disabled = background.disabled = terrain.disabled = element("open").disabled = true;
+      projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = true;
       element("report").hidden = true;
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
       const card = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
@@ -559,7 +566,7 @@
       list.pause(false);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
       debugInputs.forEach(input => input.disabled = false);
-      projection.disabled = background.disabled = terrain.disabled = element("open").disabled = false;
+      projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = false;
       element("reportText").textContent = report;
       element("report").hidden = false;
     }

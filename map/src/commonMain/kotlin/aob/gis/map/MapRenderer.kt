@@ -1,6 +1,7 @@
 package aob.gis.map
 
 import kotlin.math.floor
+import kotlin.math.hypot
 
 /** Draws a [MapScene] on a graphics card. Create it, and call it, with the device ready to use. */
 public class MapRenderer(
@@ -8,55 +9,75 @@ public class MapRenderer(
     private val scene: MapScene,
     private val backgroundRgb: Int,
 ) {
-    private val rasterPipeline = device.createPipeline(
-        RASTER_VERTEX,
-        RASTER_FRAGMENT,
-        listOf(
-            Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.FLOAT2, Attribute.FLOAT2,
-        ),
-        blends = true,
-    )
-    private val linePipeline = device.createPipeline(LINE_VERTEX, LINE_FRAGMENT, listOf(Attribute.INT2, Attribute.INT2))
-    private val shapePipeline = device.createPipeline(
-        SHAPE_VERTEX,
-        SHAPE_FRAGMENT,
-        listOf(
-            Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.COLOR, Attribute.INT1,
-            Attribute.INT2,
-        ),
-        blends = true,
-    )
-    private val clusterPipeline = device.createPipeline(
-        CLUSTER_VERTEX,
-        CLUSTER_FRAGMENT,
-        listOf(
-            Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR,
-            Attribute.FLOAT2, Attribute.FLOAT2, Attribute.FLOAT2,
-        ),
-        blends = true,
-    )
-    private val itemPipeline = device.createPipeline(
-        ITEM_VERTEX,
-        ITEM_FRAGMENT,
-        listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR, Attribute.INT1),
-        blends = true,
-    )
-    private val headingPipeline = device.createPipeline(
-        HEADING_VERTEX,
-        HEADING_FRAGMENT,
-        // The same buffers as for the items.
-        listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR, Attribute.INT1),
-        blends = true,
-    )
+    /** The programs for everything that has a place on the map. There is one set for each kind of map. */
+    private class Pipelines(device: GraphicsDevice, define: String) {
+        val raster = device.createPipeline(
+            define + RASTER_VERTEX,
+            define + RASTER_FRAGMENT,
+            listOf(
+                Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.FLOAT2, Attribute.FLOAT2,
+            ),
+            blends = true,
+        )
+        val line = device.createPipeline(define + LINE_VERTEX, define + LINE_FRAGMENT, listOf(Attribute.INT2, Attribute.INT2))
+        val shape = device.createPipeline(
+            define + SHAPE_VERTEX,
+            define + SHAPE_FRAGMENT,
+            listOf(
+                Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.INT2, Attribute.COLOR, Attribute.INT1,
+                Attribute.INT2,
+            ),
+            blends = true,
+        )
+        val cluster = device.createPipeline(
+            define + CLUSTER_VERTEX,
+            CLUSTER_FRAGMENT,
+            listOf(
+                Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR,
+                Attribute.FLOAT2, Attribute.FLOAT2, Attribute.FLOAT2,
+            ),
+            blends = true,
+        )
+        val item = device.createPipeline(
+            define + ITEM_VERTEX,
+            ITEM_FRAGMENT,
+            listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR, Attribute.INT1),
+            blends = true,
+        )
+        val heading = device.createPipeline(
+            define + HEADING_VERTEX,
+            define + HEADING_FRAGMENT,
+            // The same buffers as for the items.
+            listOf(Attribute.INT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR, Attribute.INT1),
+            blends = true,
+        )
+    }
+
+    /** What only the globe needs. It is made when a globe is shown for the first time. */
+    private class GlobePipelines(device: GraphicsDevice) {
+        // The records are the same, so both sets can draw the same buffers.
+        val map = Pipelines(device, "#define GLOBE\n")
+        val sky = device.createPipeline(SKY_VERTEX, SKY_FRAGMENT, listOf(Attribute.INT1), blends = true)
+        val skyBuffer = device.createBuffer(sky).also {
+            device.resizeBuffer(it, 1)
+            device.writeBuffer(it, IntArray(1), 0, 1)
+        }
+    }
+
+    private val flat = Pipelines(device, "")
+    private var globe: GlobePipelines? = null
+
+    /** The set for this frame. */
+    private var pipelines = flat
     private val quadPipeline = device.createPipeline(
         QUAD_VERTEX,
         ITEM_FRAGMENT,
         listOf(Attribute.FLOAT2, Attribute.FLOAT2, Attribute.FLOAT2, Attribute.INT1, Attribute.COLOR),
         blends = true,
     )
-    private val lineBuffers = IntArray(scene.lines.size) { device.createBuffer(linePipeline) }
+    private val lineBuffers = IntArray(scene.lines.size) { device.createBuffer(flat.line) }
     private val lineVersions = IntArray(scene.lines.size)
-    private val itemBuffer = device.createBuffer(itemPipeline)
+    private val itemBuffer = device.createBuffer(flat.item)
     private val quadBuffer = device.createBuffer(quadPipeline)
 
     /** What the graphics card has of a layer of shapes. */
@@ -74,15 +95,19 @@ public class MapRenderer(
     private var itemsVersion = 0
 
     // Used only with clustering. The items that are not in a group have a small buffer of their own.
-    private val singleBuffer = device.createBuffer(itemPipeline)
-    private val highlightBuffer = device.createBuffer(itemPipeline)
-    private val clusterBuffer = device.createBuffer(clusterPipeline)
+    private val singleBuffer = device.createBuffer(flat.item)
+    private val highlightBuffer = device.createBuffer(flat.item)
+    private val clusterBuffer = device.createBuffer(flat.cluster)
     private val markers = ClusterMarkers()
     private var uploadedClustering: ItemClustering? = null
     private var clusteringVersion = 0
 
     private val ints = IntArray(4)
-    private val floats = FloatArray(UNIFORM_FLOATS)
+    private val flatFloats = FloatArray(UNIFORM_FLOATS)
+    private val globeFloats = FloatArray(UNIFORM_FLOATS + GlobeCamera.UNIFORM_FLOATS)
+
+    /** The array for this frame. */
+    private var floats = flatFloats
 
     init {
         // Textures and buffers of an earlier renderer are gone.
@@ -99,6 +124,7 @@ public class MapRenderer(
      * @param iconScale size of the icons, where 1 is the size of their pictures.
      */
     public fun draw(nowMillis: Int, itemSizePixels: Float, iconScale: Float = 1f) {
+        scene.advanceGlobe(nowMillis)
         val clustering = scene.refreshItems(nowMillis, itemSizePixels, iconScale)
         // Labels may add letters to the icons, so they come before the upload.
         scene.labels?.build(scene, nowMillis, itemSizePixels, iconScale)
@@ -118,6 +144,13 @@ public class MapRenderer(
         val centerX = grid.toUnitsX(view.centerX)
         val centerY = grid.toUnitsY(view.centerY)
         // The whole part is subtracted exactly, and the rest is small enough for a float.
+        pipelines = flat
+        floats = flatFloats
+        if (view.isGlobe) {
+            pipelines = (globe ?: GlobePipelines(device).also { globe = it }).map
+            floats = globeFloats
+            GlobeCamera(view).writeUniforms(floats, UNIFORM_FLOATS)
+        }
         ints[0] = floor(centerX).toLong().toInt()
         ints[1] = floor(centerY).toLong().toInt()
         ints[2] = nowMillis
@@ -128,6 +161,8 @@ public class MapRenderer(
         floats[5] = 2f / view.height
 
         device.beginFrame(view.width, view.height, backgroundRgb)
+        val sky = if (view.isGlobe && isEdgeInSight(view)) globe else null
+        if (sky != null) drawSky(sky, isAbove = false)
         for (layer in scene.rasters) drawRaster(layer, nowMillis)
         for (i in scene.lines.indices) {
             val layer = scene.lines[i]
@@ -136,8 +171,9 @@ public class MapRenderer(
             floats[9] = (layer.rgb shr 8 and 0xFF) / 255f
             floats[10] = (layer.rgb and 0xFF) / 255f
             floats[11] = 1f
-            device.draw(linePipeline, lineBuffers[i], layer.segmentCount, ints, floats)
+            device.draw(pipelines.line, lineBuffers[i], layer.segmentCount, ints, floats)
         }
+        if (sky != null) drawSky(sky, isAbove = true)
         for (layer in scene.shapes) if (!layer.aboveItems) drawShapes(layer)
         floats[3] = itemSizePixels
         floats[6] = MovingItems.MAX_PREDICTION_SECONDS
@@ -148,22 +184,38 @@ public class MapRenderer(
             floats[9] = it.widthPixels
             floats[10] = it.headPixels
             val buffer = if (clustering == null) itemBuffer else singleBuffer
-            device.draw(headingPipeline, buffer, scene.drawnCount, ints, floats)
+            device.draw(pipelines.heading, buffer, scene.drawnCount, ints, floats)
         }
         if (clustering == null) {
-            device.draw(itemPipeline, itemBuffer, scene.visibleItems.count, ints, floats)
+            device.draw(pipelines.item, itemBuffer, scene.visibleItems.count, ints, floats)
         } else {
-            device.draw(itemPipeline, singleBuffer, clustering.singleCount, ints, floats)
-            device.draw(clusterPipeline, clusterBuffer, markers.count, ints, floats)
+            device.draw(pipelines.item, singleBuffer, clustering.singleCount, ints, floats)
+            device.draw(pipelines.cluster, clusterBuffer, markers.count, ints, floats)
         }
         val quads = scene.labels?.quadCount ?: 0
         if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
         for (layer in scene.shapes) if (layer.aboveItems) drawShapes(layer)
         if (highlights != null && highlights.drawnCount > 0) {
             floats[7] = highlights.scale(iconScale)
-            device.draw(itemPipeline, highlightBuffer, highlights.drawnCount, ints, floats)
+            device.draw(pipelines.item, highlightBuffer, highlights.drawnCount, ints, floats)
         }
     }
+
+    /** False if the globe fills the screen, far from its edge. */
+    private fun isEdgeInSight(view: MapView) =
+        view.globeBend < 1 || view.globeRadius < 2 * hypot(view.width / 2.0, view.height / 2.0)
+
+    /** Draws the space around the globe, or the shade and the bright line at its edge. */
+    private fun drawSky(globe: GlobePipelines, isAbove: Boolean) {
+        floats[3] = if (isAbove) 1f else 0f
+        floats[8] = (backgroundRgb shr 16 and 0xFF) / 255f
+        floats[9] = (backgroundRgb shr 8 and 0xFF) / 255f
+        floats[10] = (backgroundRgb and 0xFF) / 255f
+        device.draw(globe.sky, globe.skyBuffer, 1, ints, floats)
+    }
+
+    /** True if the edges of a flat map can be on the screen, where things have to be drawn on both sides. */
+    private val hasEdges: Boolean get() = scene.view.projection.wrapsAround && scene.view.globeBend < 1
 
     private fun drawShapes(layer: ShapeLayer) {
         if (!layer.visible) return
@@ -176,11 +228,11 @@ public class MapRenderer(
         val repeat = PATTERN_REPEAT * layer.pixelScale
         floats[8] = (scene.grid.toUnitsX(view.centerX) * scale).mod(repeat.toDouble()).toFloat()
         floats[9] = (scene.grid.toUnitsY(view.centerY) * scale).mod(repeat.toDouble()).toFloat()
-        device.draw(shapePipeline, buffers.records, layer.recordCount, ints, floats)
+        device.draw(pipelines.shape, buffers.records, layer.recordCount, ints, floats)
         // What crosses the edge of the world also shows at the other edge.
-        if (view.projection.wrapsAround && 2 * layer.widest + view.width / scale > WorldGrid.RANGE) {
+        if (hasEdges && 2 * layer.widest + view.width / scale > WorldGrid.RANGE) {
             floats[6] = -WorldGrid.RANGE.toFloat()
-            device.draw(shapePipeline, buffers.records, layer.recordCount, ints, floats)
+            device.draw(pipelines.shape, buffers.records, layer.recordCount, ints, floats)
         }
         if (layer.quadCount == 0) return
         device.bindTexture(iconTexture)
@@ -199,7 +251,7 @@ public class MapRenderer(
             layer.buildTexts(scene, place)
             val buffers = shapeBuffers.getOrPut(layer) {
                 freeShapeBuffers.removeLastOrNull()
-                    ?: ShapeBuffers(device.createBuffer(shapePipeline), device.createBuffer(quadPipeline))
+                    ?: ShapeBuffers(device.createBuffer(flat.shape), device.createBuffer(quadPipeline))
             }
             val size = ShapeTessellator.RECORD_SIZE
             if (buffers.recordRoom != layer.records.size) {
@@ -236,11 +288,11 @@ public class MapRenderer(
             floats[9] = (shape.row - (picture.row shl levels)) * part
             floats[10] = part
             device.bindTexture(picture.texture)
-            device.draw(rasterPipeline, shape.buffer, shape.cellCount, ints, floats)
+            device.draw(pipelines.raster, shape.buffer, shape.cellCount, ints, floats)
             // On a screen as wide as the world, a cell at one edge also shows at the other edge.
-            if (scene.view.projection.wrapsAround && screenWidth + shape.cellWidth > WorldGrid.RANGE) {
+            if (hasEdges && screenWidth + shape.cellWidth > WorldGrid.RANGE) {
                 floats[3] = -WorldGrid.RANGE.toFloat()
-                device.draw(rasterPipeline, shape.buffer, shape.cellCount, ints, floats)
+                device.draw(pipelines.raster, shape.buffer, shape.cellCount, ints, floats)
             }
         }
     }
@@ -249,7 +301,7 @@ public class MapRenderer(
         if (shape.buffer >= 0 && shape.bufferVersion == shape.geometryVersion) return
         shape.buildCells(layer.source.grid, scene.view.projection, scene.grid)
         if (shape.buffer < 0) {
-            shape.buffer = scene.tileSlots.freeBuffers.removeLastOrNull() ?: device.createBuffer(rasterPipeline)
+            shape.buffer = scene.tileSlots.freeBuffers.removeLastOrNull() ?: device.createBuffer(flat.raster)
         }
         val size = shape.cellCount * RasterTile.CELL_SIZE
         device.resizeBuffer(shape.buffer, size)
@@ -336,15 +388,147 @@ public class MapRenderer(
          *
          * For shapes, the size is the pixel scale, the longest prediction is a shift in grid units,
          * and the colour is the place of the centre in the fill patterns.
+         *
+         * For the globe, [GlobeCamera.writeUniforms] adds more.
          */
         private const val UNIFORM_FLOATS = 12
 
         private const val UNIFORMS = """
 uniform ivec4 ints;
+#ifdef GLOBE
+uniform vec4 floats[6];
+#else
 uniform vec4 floats[3];
+#endif
 """
 
-        private const val RASTER_VERTEX = """
+        /** Hides the far side of the globe, in a fragment shader. */
+        private const val FACING = """
+#ifdef GLOBE
+in float facing;
+#define HIDE_FAR_SIDE if (facing < 0.0) discard;
+#else
+#define HIDE_FAR_SIDE
+#endif
+"""
+
+        /**
+         * Turns grid units from the middle of the screen into pixels from there. On a flat map that is a
+         * multiplication. For the globe, it is the same as [GlobeCamera.locate].
+         *
+         * `pixelsOf` also tells how far a place is on the near side, or below 0 on the far side.
+         */
+        private val PLACES = """
+#ifdef GLOBE
+const float RADIANS = ${GlobeCamera.RADIANS_PER_UNIT};
+// The functions of the graphics card may have too few digits for small angles.
+float sine(float x) {
+    float s = x * x;
+    return abs(x) < 0.5 ? x * (1.0 - s * (1.0 / 6.0 - s * (1.0 / 120.0 - s / 5040.0))) : sin(x);
+}
+float steep(float value) {
+    float x = clamp(value, -0.99999, 0.99999);
+    float s = x * x;
+    return abs(x) < 0.1 ? x * (1.0 + s * (1.0 / 3.0 + s * (0.2 + s / 7.0))) : 0.5 * log((1.0 + x) / (1.0 - x));
+}
+vec2 flatten(vec2 way, vec3 ball) {
+    int form = int(floats[4].x);
+    float halfNorth = sine(way.y * 0.5);
+    float sineDifference = 2.0 * cos(floats[3].x + way.y * 0.5) * halfNorth;
+    if (form == ${FlatForm.MERCATOR.ordinal}) {
+        return vec2(way.x, steep(sineDifference / max(1.0 - floats[3].y * (floats[3].y + sineDifference), 1e-6)));
+    }
+    if (form == ${FlatForm.GEOGRAPHIC.ordinal}) return way;
+    if (form == ${FlatForm.EQUAL_AREA.ordinal}) return vec2(way.x * floats[4].z, sineDifference / floats[4].z);
+    if (form == ${FlatForm.LOCAL.ordinal}) return vec2(steep(ball.x), atan(ball.y, ball.z));
+    float side = form == ${FlatForm.NORTH_POLE.ordinal} ? 1.0 : -1.0;
+    float halfAngle = 0.78539816 - side * (floats[3].x + way.y) * 0.5;
+    float halfCosine = max(cos(halfAngle), 0.05);
+    float centerCosine = max(cos(0.78539816 - side * floats[3].x * 0.5), 0.05);
+    float distance = 2.0 * sin(halfAngle) / halfCosine;
+    float halfEast = sine(way.x * 0.5);
+    float up = 2.0 * side * halfNorth / (centerCosine * halfCosine) + 2.0 * distance * halfEast * halfEast;
+    return vec2(distance * sin(way.x), side * up);
+}
+vec2 pixelsOf(vec2 units, out float near) {
+    vec2 way = units * RADIANS;
+    float cosLatitude = cos(floats[3].x + way.y);
+    float halfEast = sine(way.x * 0.5);
+    float halfNorth = sine(way.y * 0.5);
+    float back = 2.0 * cosLatitude * halfEast * halfEast;
+    vec3 ball = vec3(
+        cosLatitude * sine(way.x), sine(way.y) + floats[3].y * back, 1.0 - 2.0 * halfNorth * halfNorth - floats[3].z * back
+    );
+    near = min(ball.z - floats[4].w, floats[5].w - abs(way.x));
+    vec2 place = ball.xy;
+    if (floats[3].w < 1.0) {
+        place = mix(flatten(way, ball) * floats[4].y, place, floats[3].w);
+        place = vec2(place.x * floats[5].x - place.y * floats[5].y, place.x * floats[5].y + place.y * floats[5].x);
+    }
+    return place * floats[5].z;
+}
+// The way in pixels from a place to another one, given in units from there.
+vec2 pixelsAlong(vec2 units, vec2 way, vec2 pixels) {
+    float near;
+    return pixelsOf(units + way, near) - pixels;
+}
+vec2 directionOf(vec2 velocity, vec2 units, vec2 pixels) {
+    return normalize(pixelsAlong(units, normalize(velocity) * 683565.0, pixels) + vec2(1e-9));
+}
+#else
+vec2 pixelsOf(vec2 units, out float near) {
+    near = 1.0;
+    return units * floats[0].z;
+}
+vec2 pixelsAlong(vec2 units, vec2 way, vec2 pixels) { return way * floats[0].z; }
+vec2 directionOf(vec2 velocity, vec2 units, vec2 pixels) { return velocity / length(velocity); }
+#endif
+"""
+
+        /** For [PLACES], in the vertex shaders of lines and areas. */
+        private const val FACES = """
+#ifdef GLOBE
+out float facing;
+#define FACE(near) facing = near;
+#else
+#define FACE(near)
+#endif
+"""
+
+        private const val SKY_VERTEX = """
+layout(location = 0) in int unused;
+void main() {
+    gl_Position = vec4(vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+        /** Looks the same as the gradients that a drawing library would use, see [GlobeLook]. */
+        private const val SKY_FRAGMENT = """
+#define GLOBE
+$UNIFORMS
+out vec4 color;
+void main() {
+    float radius = floats[5].z;
+    float bend = floats[3].w;
+    float distance = length(gl_FragCoord.xy - 1.0 / floats[1].xy);
+    if (floats[0].w == 0.0) {
+        // Space begins to show only when the edge of the map has almost become a circle.
+        float outside = clamp(distance - radius + 0.5, 0.0, 1.0);
+        float glow = exp(-max(distance - radius, 0.0) / (radius * ${GlobeLook.GLOW_WIDTH}));
+        vec3 space = floats[2].rgb * ${GlobeLook.SPACE} + vec3(${GlobeLook.GLOW}) * glow;
+        color = vec4(mix(floats[2].rgb, mix(floats[2].rgb * ${GlobeLook.SEA}, space, outside), bend * bend), 1.0);
+        return;
+    }
+    float share = min(distance / radius, 1.0);
+    float slope = 1.0 - sqrt(1.0 - share * share);
+    float late = clamp(bend * 20.0 - 19.0, 0.0, 1.0);
+    float shade = ${GlobeLook.SHADE} * slope * slope * late * clamp(radius + 0.5 - distance, 0.0, 1.0);
+    float edge = clamp(1.5 - abs(distance - radius), 0.0, 1.0) * late;
+    color = vec4(vec3(${GlobeLook.EDGE}) * edge, edge + shade * (1.0 - edge));
+}
+"""
+
+        private val RASTER_VERTEX = """
 layout(location = 0) in ivec2 bottomLeft;
 layout(location = 1) in ivec2 bottomRight;
 layout(location = 2) in ivec2 topLeft;
@@ -352,6 +536,8 @@ layout(location = 3) in ivec2 topRight;
 layout(location = 4) in vec2 picture;
 layout(location = 5) in vec2 pictureSize;
 $UNIFORMS
+$PLACES
+$FACES
 out vec2 place;
 out float fromCentre;
 void main() {
@@ -366,30 +552,39 @@ void main() {
     fromCentre = units.x;
     vec2 inTile = picture + pictureSize * vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     place = floats[2].xy + inTile * floats[2].z;
-    gl_Position = vec4(units * floats[0].z * floats[1].xy, 0.0, 1.0);
+    float near;
+    gl_Position = vec4(pixelsOf(units, near) * floats[1].xy, 0.0, 1.0);
+    FACE(near)
 }
 """
 
         private const val RASTER_FRAGMENT = """
 $UNIFORMS
+$FACING
 uniform sampler2D image;
 in vec2 place;
 in float fromCentre;
 out vec4 color;
 void main() {
+    HIDE_FAR_SIDE
     // Half a world from the centre the other edge begins, which is drawn from its own copy.
     if (abs(fromCentre) > 2147483648.0) discard;
     color = texture(image, place) * floats[1].z;
 }
 """
 
-        private const val LINE_VERTEX = """
+        private val LINE_VERTEX = """
 layout(location = 0) in ivec2 start;
 layout(location = 1) in ivec2 end;
 $UNIFORMS
+$PLACES
+$FACES
 void main() {
-    vec2 a = (vec2(start - ints.xy) - floats[0].xy) * floats[0].z;
-    vec2 along = vec2(end - start) * floats[0].z;
+    vec2 units = vec2(start - ints.xy) - floats[0].xy;
+    float near;
+    vec2 a = pixelsOf(units, near);
+    vec2 along = pixelsAlong(units, vec2(end - start), a);
+    FACE(near)
     float size = length(along);
     vec2 direction = size > 0.0 ? along / size : vec2(1.0, 0.0);
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1) - 0.5);
@@ -400,8 +595,12 @@ void main() {
 
         private const val LINE_FRAGMENT = """
 $UNIFORMS
+$FACING
 out vec4 color;
-void main() { color = floats[2]; }
+void main() {
+    HIDE_FAR_SIDE
+    color = floats[2];
+}
 """
 
         /** Distance between the lines of a fill pattern, times the pixel scale. */
@@ -418,12 +617,15 @@ layout(location = 4) in vec4 shapeColor;
 layout(location = 5) in int shapeKind;
 layout(location = 6) in ivec2 widthAndDistance;
 $UNIFORMS
+$PLACES
+$FACES
 flat out vec4 vertexColor;
 flat out int kind;
 flat out vec4 ends;
 flat out vec4 neighbours;
-// Half the width, and where in a dash the line begins.
-flat out vec2 widthAndStart;
+// Half the width, where in a dash the line begins, and how long it is in dashes for each pixel. On the
+// globe, a line gets shorter towards the edge, and its dashes too.
+flat out vec3 widthAndStart;
 const float WORLD = 4294967296.0;
 vec2 unitsOf(ivec2 point) { return vec2(point - ints.xy) - floats[0].xy; }
 // On the same copy of the world as another point. Near the screen this changes nothing, so
@@ -451,22 +653,35 @@ void main() {
     kind = shapeKind;
     ends = vec4(0.0);
     neighbours = vec4(0.0);
-    widthAndStart = vec2(0.0);
+    widthAndStart = vec3(0.0);
     float scale = floats[0].z;
     int type = shapeKind & ${ShapeTessellator.TYPE_MASK};
     if (type == ${ShapeTessellator.TRIANGLE}) {
         vec2 first = unitsOf(a) + vec2(floats[1].z, 0.0);
         vec2 units = beside(gl_VertexID == 0 ? a : gl_VertexID == 1 ? b : c, a, first);
-        gl_Position = vec4(units * scale * floats[1].xy, 0.0, 1.0);
+        float near;
+        gl_Position = vec4(pixelsOf(units, near) * floats[1].xy, 0.0, 1.0);
+        FACE(near)
         return;
     }
     // As for triangles, the left end decides about the copy of the world.
     ivec2 leftEnd = b.x - a.x >= 0 ? a : b;
     vec2 first = unitsOf(leftEnd) + vec2(floats[1].z, 0.0);
-    vec2 start = beside(a, leftEnd, first) * scale;
-    vec2 end = beside(b, leftEnd, first) * scale;
+    vec2 startUnits = beside(a, leftEnd, first);
+    vec2 endUnits = beside(b, leftEnd, first);
+    float startNear;
+    float endNear;
+    vec2 start = pixelsOf(startUnits, startNear);
+    vec2 end = pixelsOf(endUnits, endNear);
+    FACE(min(startNear, endNear))
     vec2 along = end - start;
     float size = length(along);
+    float ground = size;
+#ifdef GLOBE
+    vec2 way = endUnits - startUnits;
+    ground = length(vec2(way.x * cos(floats[3].x + startUnits.y * RADIANS), way.y)) * scale;
+#endif
+    float dashes = size > 0.0 ? ground / size : 1.0;
     vec2 direction = size > 0.0 ? along / size : vec2(0.0, 1.0);
     vec2 side = vec2(-direction.y, direction.x);
     float halfWidth = max(intBitsToFloat(widthAndDistance.x) * floats[0].w, 1.0) * 0.5;
@@ -497,16 +712,16 @@ void main() {
     ends = vec4(seenStart, seenEnd);
     neighbours = ends;
     if (from == 0.0 && (shapeKind & ${ShapeTessellator.HAS_PREVIOUS}) != 0) {
-        vec2 way = beside(c, a, start / scale) * scale - start;
+        vec2 way = pixelsAlong(startUnits, beside(c, a, startUnits) - startUnits, start);
         neighbours.xy += way / max(length(way), 1e-6) * min(length(way), 4096.0);
     }
     if (to == 1.0 && (shapeKind & ${ShapeTessellator.HAS_NEXT}) != 0) {
-        vec2 way = beside(d, b, end / scale) * scale - end;
+        vec2 way = pixelsAlong(endUnits, beside(d, b, endUnits) - endUnits, end);
         neighbours.zw += way / max(length(way), 1e-6) * min(length(way), 4096.0);
     }
     int dash = shapeKind >> ${ShapeTessellator.STYLE_SHIFT} & ${ShapeTessellator.STYLE_MASK};
     float period = 2.0 * halfWidth * (dash == ${LineDash.DOTTED.ordinal} ? 2.5 : dash == ${LineDash.DASHED.ordinal} ? 6.0 : 9.0);
-    widthAndStart = vec2(halfWidth, fractionOf(widthAndDistance.y, scale / period) * period + size * from);
+    widthAndStart = vec3(halfWidth, fractionOf(widthAndDistance.y, scale / period) * period + ground * from, dashes);
     // One pixel more on every side, for the soft edge.
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
     vec2 pixels = (corner.x < 0.0 ? seenStart : seenEnd) + (direction * corner.x + side * corner.y) * (halfWidth + 1.0);
@@ -516,11 +731,12 @@ void main() {
 
         private val SHAPE_FRAGMENT = """
 $UNIFORMS
+$FACING
 flat in vec4 vertexColor;
 flat in int kind;
 flat in vec4 ends;
 flat in vec4 neighbours;
-flat in vec2 widthAndStart;
+flat in vec3 widthAndStart;
 out vec4 color;
 // Distance to the nearest of many lines.
 float lines(float at, float spacing) { return abs(mod(at, spacing) - spacing * 0.5); }
@@ -560,7 +776,7 @@ float lineCover(int dash, vec2 place) {
     if (dash != ${LineDash.SOLID.ordinal}) {
         // The parts have round ends, so they look half a width longer on both sides.
         float width = 2.0 * widthAndStart.x;
-        float at = widthAndStart.y + length(along) * part;
+        float at = widthAndStart.y + length(along) * part * widthAndStart.z;
         float gap;
         if (dash == ${LineDash.DASHED.ordinal}) {
             gap = max(abs(mod(at, 6.0 * width) - 3.0 * width) - 1.5 * width, 0.0);
@@ -575,6 +791,7 @@ float lineCover(int dash, vec2 place) {
     return clamp(widthAndStart.x + 0.5 - distance, 0.0, 1.0);
 }
 void main() {
+    HIDE_FAR_SIDE
     vec2 place = gl_FragCoord.xy - 1.0 / floats[1].xy;
     // Half a world from the centre the other edge begins, which is drawn from its own copy.
     if (abs(place.x) > 2147483648.0 * floats[0].z) discard;
@@ -597,13 +814,14 @@ ivec2 iconPart(int icon, int part) {
 vec2 iconPlace(vec2 pixel) { return pixel / vec2(textureSize(image, 0)); }
 """
 
-        private const val ITEM_VERTEX = """
+        private val ITEM_VERTEX = """
 layout(location = 0) in ivec2 position;
 layout(location = 1) in vec2 velocity;
 layout(location = 2) in int time;
 layout(location = 3) in vec4 itemColor;
 layout(location = 4) in int icon;
 $UNIFORMS
+$PLACES
 $ICONS
 flat out vec4 vertexColor;
 out vec2 place;
@@ -616,7 +834,13 @@ void main() {
         return;
     }
     float seconds = clamp(float(ints.z - time) * 0.001, 0.0, floats[1].z);
-    vec2 pixels = (vec2(position - ints.xy) - floats[0].xy + velocity * seconds) * floats[0].z;
+    vec2 units = vec2(position - ints.xy) - floats[0].xy + velocity * seconds;
+    float near;
+    vec2 pixels = pixelsOf(units, near);
+    if (near < 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
     ivec2 size = icon == 0 ? ivec2(0) : iconPart(icon, 1);
     if (size.x > 0) {
         vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * vec2(size);
@@ -629,8 +853,7 @@ void main() {
     }
     // Icon 0 is white all over.
     place = iconPlace(vec2(iconPart(0, 0)) + 4.0);
-    float speed = length(velocity);
-    vec2 up = speed > 0.0 ? velocity / speed : vec2(0.0, 1.0);
+    vec2 up = length(velocity) > 0.0 ? directionOf(velocity, units, pixels) : vec2(0.0, 1.0);
     vec2 corner = SHAPE[gl_VertexID] * floats[0].w;
     pixels += up * corner.y + vec2(up.y, -up.x) * corner.x;
     gl_Position = vec4(pixels * floats[1].xy, 0.0, 1.0);
@@ -638,13 +861,14 @@ void main() {
 """
 
         /** One rectangle per item, from its centre to the tip. The fragment shader cuts out the arrow. */
-        private const val HEADING_VERTEX = """
+        private val HEADING_VERTEX = """
 layout(location = 0) in ivec2 position;
 layout(location = 1) in vec2 velocity;
 layout(location = 2) in int time;
 layout(location = 3) in vec4 itemColor;
 layout(location = 4) in int icon;
 $UNIFORMS
+$PLACES
 $ICONS
 flat out vec4 vertexColor;
 // Pixels back from the tip, and to the side.
@@ -657,8 +881,14 @@ void main() {
     }
     vertexColor = itemColor;
     float seconds = clamp(float(ints.z - time) * 0.001, 0.0, floats[1].z);
-    vec2 pixels = (vec2(position - ints.xy) - floats[0].xy + velocity * seconds) * floats[0].z;
-    vec2 direction = velocity / speed;
+    vec2 units = vec2(position - ints.xy) - floats[0].xy + velocity * seconds;
+    float near;
+    vec2 pixels = pixelsOf(units, near);
+    if (near < 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    vec2 direction = directionOf(velocity, units, pixels);
     float edge = floats[0].w * 0.5;
     ivec2 size = icon == 0 ? ivec2(0) : iconPart(icon, 1);
     if (size.x > 0) {
@@ -728,7 +958,7 @@ void main() { color = texture(image, place) * vertexColor; }
 """
 
         // Draws a line with round ends, given in pixels from the middle of the marker.
-        private const val CLUSTER_VERTEX = """
+        private val CLUSTER_VERTEX = """
 layout(location = 0) in ivec2 position;
 layout(location = 1) in vec2 velocity;
 layout(location = 2) in int time;
@@ -737,6 +967,7 @@ layout(location = 4) in vec2 start;
 layout(location = 5) in vec2 end;
 layout(location = 6) in vec2 radiusAndTurn;
 $UNIFORMS
+$PLACES
 flat out vec4 vertexColor;
 flat out vec2 lineStart;
 flat out vec2 lineEnd;
@@ -754,8 +985,9 @@ void main() {
     corner *= radiusAndTurn.x + 1.0;
     place = ((gl_VertexID & 1) == 0 ? start : end) + direction * corner.x + vec2(-direction.y, direction.x) * corner.y;
     float seconds = clamp(float(ints.z - time) * 0.001, 0.0, floats[1].z);
-    vec2 pixels = (vec2(position - ints.xy) - floats[0].xy + velocity * seconds) * floats[0].z + place;
-    gl_Position = vec4(pixels * floats[1].xy, 0.0, 1.0);
+    float near;
+    vec2 pixels = pixelsOf(vec2(position - ints.xy) - floats[0].xy + velocity * seconds, near) + place;
+    gl_Position = near < 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(pixels * floats[1].xy, 0.0, 1.0);
 }
 """
 

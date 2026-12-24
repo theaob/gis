@@ -5,6 +5,7 @@ import aob.gis.projection.Geodesic
 import aob.gis.projection.Projection
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.math.sign
@@ -24,6 +25,8 @@ internal class ShapeTessellator(private val projection: Projection, private val 
     var widest = 0.0
         private set
 
+    /** On the globe, a longer line would leave the ground by too much. */
+    private val longEdge = if (grid.isGlobe) GLOBE_EDGE_DEGREES else EdgeSplitter.LONG_EDGE_DEGREES
     private val triangulator = Triangulator()
     private val inner = InnerPoints()
     private val outline = OutlinePoints()
@@ -115,7 +118,7 @@ internal class ShapeTessellator(private val projection: Projection, private val 
     private val middleLongitude = (projection.area.minX + projection.area.maxX) / 2
 
     /** The visible pieces of an outline. */
-    private inner class OutlinePoints : EdgeSplitter(projection, SHORT_EDGE_DEGREES, MAX_ERROR_METRES) {
+    private inner class OutlinePoints : EdgeSplitter(projection, SHORT_EDGE_DEGREES, MAX_ERROR_METRES, longEdge) {
         val points = PointList()
 
         /** First point of each piece after the first. */
@@ -171,7 +174,9 @@ internal class ShapeTessellator(private val projection: Projection, private val 
                 val y = unitsY(points.y(i))
                 if (size > 0 && x == xs[size - 1] && y == ys[size - 1]) continue
                 if (size > 0) {
-                    distance += kotlin.math.hypot((x - xs[size - 1]).toDouble(), y.toDouble() - ys[size - 1])
+                    // On the globe, dashes keep their length away from the equator.
+                    val share = if (grid.isGlobe) cos((y.toDouble() + ys[size - 1]) / 2 * GlobeCamera.RADIANS_PER_UNIT) else 1.0
+                    distance += kotlin.math.hypot((x - xs[size - 1]) * share, y.toDouble() - ys[size - 1])
                 }
                 xs[size] = x
                 ys[size] = y
@@ -299,22 +304,63 @@ internal class ShapeTessellator(private val projection: Projection, private val 
         val kind = TRIANGLE or (style.fillPattern.ordinal shl STYLE_SHIFT)
         val corners = triangulator.triangles
         for (i in 0 until triangles) {
-            var a = corners[3 * i]
-            var b = corners[3 * i + 1]
-            var c = corners[3 * i + 2]
-            // The leftmost corner comes first, because the shader picks the copy of the world by it.
-            if (local[2 * b] < local[2 * a]) a = b.also { b = a }
-            if (local[2 * c] < local[2 * a]) a = c.also { c = a }
-            widest = maxOf(widest, (maxOf(local[2 * b], local[2 * c]) - local[2 * a]) * grid.unitsPerMetre)
-            addRecord(
-                unitsX(points.x(a)), unitsY(points.y(a)), unitsX(points.x(b)), unitsY(points.y(b)),
-                unitsX(points.x(c)), unitsY(points.y(c)), 0, 0, color, kind, 0, 0,
+            val a = corners[3 * i]
+            val b = corners[3 * i + 1]
+            val c = corners[3 * i + 2]
+            addTriangle(
+                points.x(a), points.y(a), points.x(b), points.y(b), points.x(c), points.y(c), color, kind,
+                if (grid.isGlobe) MOST_SPLITS else 0,
             )
         }
     }
 
+    /**
+     * Adds a triangle, given in projected metres. On the globe, long sides are cut in the middle until
+     * they follow the ball. Triangles that share a side cut it at the same point.
+     */
+    private fun addTriangle(
+        ax: Double, ay: Double, bx: Double, by: Double, cx: Double, cy: Double, color: Int, kind: Int, splits: Int,
+    ) {
+        if (splits > 0) {
+            val ab = sideOnGlobe(ax, ay, bx, by)
+            val bc = sideOnGlobe(bx, by, cx, cy)
+            val ca = sideOnGlobe(cx, cy, ax, ay)
+            val longest = maxOf(ab, bc, ca)
+            if (longest > MAX_SIDE_METRES) {
+                when (longest) {
+                    ab -> split(ax, ay, bx, by, cx, cy, color, kind, splits)
+                    bc -> split(bx, by, cx, cy, ax, ay, color, kind, splits)
+                    else -> split(cx, cy, ax, ay, bx, by, color, kind, splits)
+                }
+                return
+            }
+        }
+        // The leftmost corner comes first, because the shader picks the copy of the world by it.
+        if (bx < ax && bx <= cx) return addTriangle(bx, by, cx, cy, ax, ay, color, kind, 0)
+        if (cx < ax) return addTriangle(cx, cy, ax, ay, bx, by, color, kind, 0)
+        widest = maxOf(widest, (maxOf(bx, cx) - ax) * grid.unitsPerMetre)
+        addRecord(unitsX(ax), unitsY(ay), unitsX(bx), unitsY(by), unitsX(cx), unitsY(cy), 0, 0, color, kind, 0, 0)
+    }
+
+    /** Cuts the side from a to b. */
+    private fun split(
+        ax: Double, ay: Double, bx: Double, by: Double, cx: Double, cy: Double, color: Int, kind: Int, splits: Int,
+    ) {
+        val x = (ax + bx) / 2
+        val y = (ay + by) / 2
+        addTriangle(ax, ay, x, y, cx, cy, color, kind, splits - 1)
+        addTriangle(x, y, bx, by, cx, cy, color, kind, splits - 1)
+    }
+
+    /** About how long a side is on the ball, and the same in both directions. */
+    private fun sideOnGlobe(ax: Double, ay: Double, bx: Double, by: Double): Double {
+        val share = cos((ay + by) / 2 / GlobeCamera.EARTH_RADIUS)
+        // Close to a pole, a short way along a parallel can still bend a lot.
+        return maxOf(abs(bx - ax) * maxOf(share, 0.1), abs(by - ay))
+    }
+
     /** The outline of an area in projected metres, with extra points where edges bend. */
-    private inner class InnerPoints : EdgeSplitter(projection, SHORT_EDGE_DEGREES, MAX_ERROR_METRES) {
+    private inner class InnerPoints : EdgeSplitter(projection, SHORT_EDGE_DEGREES, MAX_ERROR_METRES, longEdge) {
         val points = PointList()
 
         fun addRing(ring: PointList, shift: Double) {
@@ -422,6 +468,11 @@ internal class ShapeTessellator(private val projection: Projection, private val 
         private const val MAX_ERROR_METRES = 5.0
         private const val MAX_FILL_DEGREES = 120.0
         private const val GREAT_CIRCLE_STEP = 20_000.0
+        private const val GLOBE_EDGE_DEGREES = 0.15
+
+        /** Longest side of a triangle on the globe, about three degrees, and how often one may be cut. */
+        private const val MAX_SIDE_METRES = 333_000.0
+        private const val MOST_SPLITS = 16
 
         /** Red first in memory. */
         fun toColor(rgb: Int, opacity: Float): Int = ((opacity.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl 24) or

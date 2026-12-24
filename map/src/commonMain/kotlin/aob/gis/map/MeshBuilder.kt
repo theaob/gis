@@ -20,6 +20,9 @@ public interface ShapePainter {
 /**
  * Does on the processor what the shaders of [MapRenderer] do on the graphics card, for drawing
  * libraries that only accept finished shapes, such as Skia. Shapes off the screen are left out.
+ *
+ * Call [MapScene.advanceGlobe] first in each frame. The globe itself, a disc of [MapView.globeRadius]
+ * pixels, is not part of any mesh. [GlobeLook] has its colours.
  */
 public class MeshBuilder(private val scene: MapScene) {
     /** `x, y` in pixels, from the top left. The use depends on the last call. */
@@ -69,7 +72,7 @@ public class MeshBuilder(private val scene: MapScene) {
             val isArrow = icon == 0 || !icons.isReady(icon)
             val margin = if (isArrow) sizePixels else (icons.width(icon) + icons.height(icon)) * iconScale
             if (!placement.locate(item, margin)) continue
-            if (isArrow) addArrow(count++, record, placement, sizePixels) else addIcon(count++, icon, placement, iconScale)
+            if (isArrow) addArrow(count++, records, record, placement, sizePixels) else addIcon(count++, icon, placement, iconScale)
         }
         clearFrom(count)
         return count
@@ -101,9 +104,9 @@ public class MeshBuilder(private val scene: MapScene) {
             val hasPicture = icon != 0 && icons.isReady(icon)
             val margin = length + if (hasPicture) (icons.width(icon) + icons.height(icon)) * iconScale else sizePixels
             if (!placement.locate(item, margin)) continue
-            // Down is positive here, unlike on the map.
-            val x = velocityX / speed
-            val y = -velocityY / speed
+            placement.locateHeading(records, record)
+            val x = placement.headingX
+            val y = placement.headingY
             var end = length + sizePixels / 2
             if (hasPicture) {
                 val roomX = if (x > 0) icons.width(icon) - icons.centerX(icon) else icons.centerX(icon)
@@ -166,7 +169,7 @@ public class MeshBuilder(private val scene: MapScene) {
      * triangles as `x, y` in pixels, and the same corners as `x, y` in pixels of the picture.
      *
      * On a screen wider than the world, tiles at the seam reach over the edge of the world. Clip the
-     * drawing to half a world on each side of the centre.
+     * drawing to half a world on each side of the centre, unless the view shows the globe.
      *
      * The layer keeps its pictures, so the caller can keep what it makes of them by picture.
      */
@@ -182,7 +185,7 @@ public class MeshBuilder(private val scene: MapScene) {
             shape.buildCells(layer.source.grid, view.projection, scene.grid)
             val picture = layer.pictures[i]
             val image = checkNotNull(picture.image) { "The layer is also drawn by a MapRenderer" }
-            val repeats = view.projection.wrapsAround &&
+            val repeats = view.projection.wrapsAround && view.globeBend < 1 &&
                 view.width * view.metresPerPixel * scene.grid.unitsPerMetre + shape.cellWidth > WorldGrid.RANGE
             val corners = FloatArray(shape.cellCount * FLOATS)
             val imageCorners = FloatArray(shape.cellCount * FLOATS)
@@ -200,6 +203,9 @@ public class MeshBuilder(private val scene: MapScene) {
         val view = scene.view
         val scale = 1.0 / (view.metresPerPixel * scene.grid.unitsPerMetre)
         val center = ScreenPlacement(scene, 0)
+        val globe = center.globe
+        val cellX = DoubleArray(4)
+        val cellY = DoubleArray(4)
         val levels = shape.zoom - picture.zoom
         val part = 1f / (1 shl levels)
         val partX = (shape.column - (picture.column shl levels)) * part
@@ -209,23 +215,54 @@ public class MeshBuilder(private val scene: MapScene) {
         for (cell in 0 until shape.cellCount) {
             val at = cell * RasterTile.CELL_SIZE
             // The world repeats to the left and right, but not above the top and below the bottom.
-            val hidden = abs(cells[at + 1].toDouble() - center.centerY) > WorldGrid.RANGE / 2
+            var hidden = abs(cells[at + 1].toDouble() - center.centerY) > WorldGrid.RANGE / 2
             val x = (cells[at] - center.centerX) - center.fractionX + shift
             val y = (cells[at + 1] - center.centerY) - center.fractionY.toDouble()
-            for (corner in STRIP_CORNERS) {
+            for (corner in 0 until 4) {
                 val way = at + 2 * corner
-                val alongX = if (corner == 0) 0 else cells[way]
-                val alongY = if (corner == 0) 0 else cells[way + 1]
+                cellX[corner] = x + if (corner == 0) 0 else cells[way]
+                cellY[corner] = y + if (corner == 0) 0 else cells[way + 1]
+            }
+            if (globe == null) {
+                for (corner in 0 until 4) {
+                    cellX[corner] *= scale
+                    cellY[corner] *= scale
+                }
+            } else {
+                // The copy at the other edge of the map draws what is beyond half a world.
+                hidden = abs(x) > WorldGrid.RANGE / 2 || !bendCorners(globe, view.globeBend, cellX, cellY, 4)
+            }
+            for (corner in STRIP_CORNERS) {
                 val u = Float.fromBits(cells[at + RasterTile.PICTURE]) +
                     (corner and 1) * Float.fromBits(cells[at + RasterTile.PICTURE_SIZE])
                 val v = Float.fromBits(cells[at + RasterTile.PICTURE + 1]) +
                     (corner shr 1) * Float.fromBits(cells[at + RasterTile.PICTURE_SIZE + 1])
-                corners[to] = if (hidden) 0f else (view.width / 2.0 + (x + alongX) * scale).toFloat()
+                corners[to] = if (hidden) 0f else (view.width / 2.0 + cellX[corner]).toFloat()
                 imageCorners[to++] = (partX + u * part) * image.width
-                corners[to] = if (hidden) 0f else (view.height / 2.0 - (y + alongY) * scale).toFloat()
+                corners[to] = if (hidden) 0f else (view.height / 2.0 - cellY[corner]).toFloat()
                 imageCorners[to++] = (partY + v * part) * image.height
             }
         }
+    }
+
+    /**
+     * Turns corners from grid units into pixels from the middle of the globe. Corners just behind the edge
+     * of the ball move onto it, which gives it a clean outline. Returns false if there is nothing to see.
+     */
+    private fun bendCorners(globe: GlobeCamera, bend: Double, xs: DoubleArray, ys: DoubleArray, count: Int): Boolean {
+        var hidden = 0
+        for (i in 0 until count) {
+            val isSeen = globe.locateUnits(xs[i], ys[i])
+            xs[i] = globe.x
+            ys[i] = globe.y
+            if (isSeen) continue
+            hidden++
+            if (bend < 1) return false
+            val part = globe.radius / maxOf(hypot(globe.x, globe.y), 1e-6)
+            xs[i] *= part
+            ys[i] *= part
+        }
+        return hidden < count
     }
 
     /**
@@ -269,7 +306,7 @@ public class MeshBuilder(private val scene: MapScene) {
      * [buildShapeTexts] has their texts.
      *
      * On a screen wider than the world, shapes can reach over its edge. Clip the drawing to half a
-     * world on each side of the centre.
+     * world on each side of the centre, unless the view shows the globe.
      */
     public fun buildShapes(layer: ShapeLayer, painter: ShapePainter) {
         layer.update()
@@ -279,6 +316,7 @@ public class MeshBuilder(private val scene: MapScene) {
         val world = (WorldGrid.RANGE * place.scale).toFloat()
         val shapes = ShapeBatches(layer, place, painter)
         layer.forEachInSight(place, view) { from, to ->
+            if (place.globe != null) return@forEachInSight shapes.drawOnGlobe(from, to, place.globe, view)
             shapes.draw(from, to, 0f)
             if (view.projection.wrapsAround && 2 * layer.widest * place.scale + view.width > world) shapes.draw(from, to, -world)
         }
@@ -329,7 +367,7 @@ public class MeshBuilder(private val scene: MapScene) {
     }
 
     /** Collects triangles and lines that belong together. */
-    private class ShapeBatches(
+    private inner class ShapeBatches(
         private val layer: ShapeLayer, private val place: ScreenPlacement, private val painter: ShapePainter,
     ) {
         private val records = layer.records
@@ -368,6 +406,73 @@ public class MeshBuilder(private val scene: MapScene) {
                         addLine(at, shift)
                         addArrowhead(arrowLength(at))
                         painter.fill(points.copyOf(size), argb, FillPattern.SOLID)
+                    }
+                }
+            }
+        }
+
+        /** The same for the globe, where lines can end at its edge. */
+        fun drawOnGlobe(from: Int, to: Int, globe: GlobeCamera, view: MapView) {
+            val step = ShapeTessellator.RECORD_SIZE
+            val xs = DoubleArray(3)
+            val ys = DoubleArray(3)
+            var record = from
+            size = 0
+            while (record < to) {
+                val at = record * step
+                val kind = records[at + ShapeTessellator.KIND]
+                val type = kind and ShapeTessellator.TYPE_MASK
+                val style = kind shr ShapeTessellator.STYLE_SHIFT and ShapeTessellator.STYLE_MASK
+                val argb = toArgb(records[at + ShapeTessellator.COLOR])
+                val corners = if (type == ShapeTessellator.TRIANGLE) 3 else 2
+                for (corner in 0 until corners) {
+                    xs[corner] = (records[at + 2 * corner] - place.centerX).toDouble() - place.fractionX
+                    ys[corner] = (records[at + 2 * corner + 1] - place.centerY).toDouble() - place.fractionY
+                }
+                val isSeen = if (type == ShapeTessellator.TRIANGLE) {
+                    bendCorners(globe, view.globeBend, xs, ys, corners)
+                } else {
+                    (0 until corners).all { corner ->
+                        globe.locateUnits(xs[corner], ys[corner]).also {
+                            xs[corner] = globe.x
+                            ys[corner] = globe.y
+                        }
+                    }
+                }
+                record++
+                fun add(corner: Int) = add(view.width / 2f + xs[corner].toFloat(), view.height / 2f - ys[corner].toFloat())
+                when (type) {
+                    ShapeTessellator.TRIANGLE -> {
+                        if (isSeen) for (corner in 0 until 3) add(corner)
+                        if (record < to && records[record * step + ShapeTessellator.KIND] == kind) continue
+                        if (size > 0) painter.fill(points.copyOf(size), argb, FillPattern.entries[style])
+                        size = 0
+                    }
+                    ShapeTessellator.LINE -> {
+                        if (isSeen) {
+                            if (size == 0) {
+                                add(0)
+                                if (kind and ShapeTessellator.START_ARROW != 0) {
+                                    add(1)
+                                    shorten(0, 2, at)
+                                    size -= 2
+                                }
+                            }
+                            add(1)
+                        }
+                        val goesOn = isSeen && kind and ShapeTessellator.HAS_NEXT != 0 && record < to && continues(record * step)
+                        if (goesOn) continue
+                        if (isSeen && kind and ShapeTessellator.END_ARROW != 0) shorten(size - 2, size - 4, at)
+                        // A piece on the far side ends the line before it.
+                        if (size > 0) painter.line(points.copyOf(size), argb, width(at), LineDash.entries[style])
+                        size = 0
+                    }
+                    else -> if (isSeen) {
+                        add(0)
+                        add(1)
+                        addArrowhead(arrowLength(at))
+                        painter.fill(points.copyOf(size), argb, FillPattern.SOLID)
+                        size = 0
                     }
                 }
             }
@@ -433,13 +538,12 @@ public class MeshBuilder(private val scene: MapScene) {
         return buildQuads(layer.quads, layer.quadCount)
     }
 
-    private fun addArrow(index: Int, record: Int, placement: ScreenPlacement, sizePixels: Float) {
-        val records = scene.items.records
-        val velocityX = Float.fromBits(records[record + MovingItems.VELOCITY_X])
-        val velocityY = Float.fromBits(records[record + MovingItems.VELOCITY_Y])
-        val speed = sqrt(velocityX * velocityX + velocityY * velocityY)
-        val upX = if (speed > 0f) velocityX / speed * sizePixels else 0f
-        val upY = if (speed > 0f) velocityY / speed * sizePixels else sizePixels
+    private fun addArrow(index: Int, records: IntArray, record: Int, placement: ScreenPlacement, sizePixels: Float) {
+        // Zero and minus zero differ in the first bit only.
+        val moves = (records[record + MovingItems.VELOCITY_X] or records[record + MovingItems.VELOCITY_Y]) shl 1 != 0
+        if (moves) placement.locateHeading(records, record)
+        val upX = if (moves) placement.headingX * sizePixels else 0f
+        val upY = if (moves) -placement.headingY * sizePixels else sizePixels
         val tipX = placement.x + upX * 0.5f
         val tipY = placement.y - upY * 0.5f
         val notchX = placement.x - upX * 0.25f
@@ -520,6 +624,7 @@ public class MeshBuilder(private val scene: MapScene) {
         val segments = layer.segments
         val result = FloatArray(layer.segmentCount * 4)
         var size = 0
+        if (center.globe != null) return buildLinesOnGlobe(layer, center, result)
         for (segment in 0 until layer.segmentCount) {
             val at = segment * 4
             val x0 = ((segments[at] - center.centerX).toFloat() - center.fractionX) * scale
@@ -533,6 +638,43 @@ public class MeshBuilder(private val scene: MapScene) {
             result[size++] = halfHeight - y0
             result[size++] = halfWidth + x1
             result[size++] = halfHeight - y1
+        }
+        return result.copyOf(size)
+    }
+
+    private fun buildLinesOnGlobe(layer: LineLayer, place: ScreenPlacement, result: FloatArray): FloatArray {
+        val segments = layer.segments
+        val width = scene.view.width
+        val height = scene.view.height
+        val half = WorldGrid.RANGE / 2
+        var size = 0
+        var x1 = 0f
+        var y1 = 0f
+        var isSeen = false
+        for (segment in 0 until layer.segmentCount) {
+            val at = segment * 4
+            // Most pieces go on where the last one ended.
+            if (at == 0 || segments[at] != segments[at - 2] || segments[at + 1] != segments[at - 1]) {
+                isSeen = place.locatePoint(segments[at], segments[at + 1])
+                x1 = place.x
+                y1 = place.y
+            }
+            val x0 = x1
+            val y0 = y1
+            val wasSeen = isSeen
+            isSeen = place.locatePoint(segments[at + 2], segments[at + 3])
+            x1 = place.x
+            y1 = place.y
+            if (!wasSeen || !isSeen) continue
+            val outside = (x0 < 0 && x1 < 0) || (x0 > width && x1 > width) || (y0 < 0 && y1 < 0) || (y0 > height && y1 > height)
+            if (outside) continue
+            // While the map unfolds, a piece can cross its edge.
+            val crosses = scene.view.globeBend < 1 && abs((segments[at] - place.centerX).toDouble() - (segments[at + 2] - place.centerX)) > half
+            if (crosses) continue
+            result[size++] = x0
+            result[size++] = y0
+            result[size++] = x1
+            result[size++] = y1
         }
         return result.copyOf(size)
     }

@@ -157,8 +157,27 @@ class Demo(
         padding = 5 * pixelRatio, lineWidth = pixelRatio, offsetX = 26 * pixelRatio, offsetY = -44 * pixelRatio,
     )
 
+    /** How long the map takes to become a globe, or flat again. */
+    var globeMillis = 1200
+
+    /** True for the 3D globe, false for a flat map. */
+    var showsGlobe: Boolean
+        get() = scene.showsGlobe
+        set(value) {
+            if (value) scene.showGlobe(globeMillis) else if (scene.showsGlobe) changeProjection(projection)
+        }
+
+    /** What the map shows now, for people. */
+    val projectionName: String get() = if (showsGlobe) "3D globe" else scene.view.projection.name
+
+    /** Shows a flat map. The globe unfolds into it. */
     fun changeProjection(index: Int) {
         val view = scene.view
+        if (view.isGlobe) {
+            projection = index
+            scene.changeProjection(PROJECTIONS[index].second(view), globeMillis)
+            return
+        }
         val wasZoomedOut = view.isZoomedOut
         projection = index
         scene.changeProjection(PROJECTIONS[index].second(view))

@@ -1,9 +1,15 @@
 package aob.gis.map
 
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.asin
+import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.log10
 import kotlin.math.max
+import kotlin.math.sin
 
 /**
  * Groups items that are close together on the screen, and shows each group as one round marker with
@@ -150,10 +156,14 @@ public class ItemClustering(
         return -1
     }
 
-    /** Where the middle of a marker is on the screen, in pixels from the left. */
+    /**
+     * Where the middle of a marker is on the screen, in pixels from the left, or `NaN` if it is on the
+     * far side of the globe.
+     */
     public fun screenX(group: Int, nowMillis: Int): Double {
         val view = view ?: return Double.NaN
         val grid = grid ?: return Double.NaN
+        if (view.isGlobe) return onGlobe(view, grid, group, nowMillis)?.let { view.width / 2.0 + it.x } ?: Double.NaN
         val center = grid.toUnitsX(view.centerX)
         val whole = floor(center)
         val units = (groupRecords[group * MovingItems.RECORD_SIZE + MovingItems.X] - whole.toLong().toInt()) -
@@ -161,13 +171,28 @@ public class ItemClustering(
         return view.width / 2.0 + units / (view.metresPerPixel * grid.unitsPerMetre)
     }
 
-    /** Where the middle of a marker is on the screen, in pixels from the top. */
+    /** Where the middle of a marker is on the screen, in pixels from the top, or `NaN`. */
     public fun screenY(group: Int, nowMillis: Int): Double {
         val view = view ?: return Double.NaN
         val grid = grid ?: return Double.NaN
+        if (view.isGlobe) return onGlobe(view, grid, group, nowMillis)?.let { view.height / 2.0 - it.y } ?: Double.NaN
         val units = groupRecords[group * MovingItems.RECORD_SIZE + MovingItems.Y] - grid.toUnitsY(view.centerY) +
             travelled(group, MovingItems.VELOCITY_Y, nowMillis)
         return view.height / 2.0 - units / (view.metresPerPixel * grid.unitsPerMetre)
+    }
+
+    private fun onGlobe(view: MapView, grid: WorldGrid, group: Int, nowMillis: Int): GlobeCamera? {
+        val record = group * MovingItems.RECORD_SIZE
+        val center = grid.toUnitsX(view.centerX)
+        val whole = floor(center)
+        val camera = GlobeCamera(view)
+        val isSeen = camera.locateUnits(
+            (groupRecords[record + MovingItems.X] - whole.toLong().toInt()) - (center - whole) +
+                travelled(group, MovingItems.VELOCITY_X, nowMillis),
+            groupRecords[record + MovingItems.Y] - grid.toUnitsY(view.centerY) +
+                travelled(group, MovingItems.VELOCITY_Y, nowMillis),
+        )
+        return if (isSeen) camera else null
     }
 
     private fun travelled(group: Int, velocity: Int, nowMillis: Int): Double {
@@ -181,8 +206,15 @@ public class ItemClustering(
         val nextShift = if (view.metresPerPixel < minimumMetresPerPixel) NO_GROUPS else shiftFor(spacingPixels * scale)
         val centerX = grid.toUnitsX(view.centerX)
         val centerY = grid.toUnitsY(view.centerY)
-        val halfWidth = view.width / 2.0 * scale
-        val halfHeight = view.height / 2.0 * scale
+        var halfWidth = view.width / 2.0 * scale
+        var halfHeight = view.height / 2.0 * scale
+        if (view.isGlobe) {
+            val reach = view.globeReach
+            val latitude = centerY * GlobeCamera.RADIANS_PER_UNIT
+            val reachesPole = abs(latitude) + reach >= PI / 2
+            halfHeight = reach / GlobeCamera.RADIANS_PER_UNIT
+            halfWidth = (if (reachesPole) PI else asin(sin(reach) / cos(latitude))) / GlobeCamera.RADIANS_PER_UNIT
+        }
         val elapsed = nowMillis - lastRefresh
         val sameMap = grid === this.grid && view === this.view && itemCells.size == items.capacity
         val upToDate = sameMap && nextShift == shift && elapsed in 0 until refreshMillis &&
@@ -197,7 +229,9 @@ public class ItemClustering(
         lastRefresh = nowMillis
         shift = nextShift
         // Without groups, the cells still find the items that are on the screen.
-        val cellShift = if (nextShift == NO_GROUPS) shiftFor(spacingPixels * scale) else nextShift
+        var cellShift = if (nextShift == NO_GROUPS) shiftFor(spacingPixels * scale) else nextShift
+        // Close to a pole, the screen can reach around the whole world and need very many cells.
+        while (view.isGlobe && halfWidth * halfHeight / (1L shl cellShift) / (1L shl cellShift) > MOST_CELLS) cellShift++
         val cell = (1L shl cellShift).toDouble()
         val marginX = max(halfWidth * MARGIN, 2 * cell)
         val marginY = max(halfHeight * MARGIN, 2 * cell)
@@ -233,7 +267,7 @@ public class ItemClustering(
                 inOldColumn in 0 until oldColumns && inOldRow in 0 until oldRows &&
                     previousLeads[inOldRow * oldColumns + inOldColumn]
             }
-            makeGroups(cell, wraps && columns == worldColumns, nowMillis)
+            makeGroups((1L shl cellShift).toDouble(), wraps && columns == worldColumns, view.isGlobe, nowMillis)
         }
         collectSingles(items)
         version++
@@ -343,7 +377,7 @@ public class ItemClustering(
         order.sort(0, used)
     }
 
-    private fun makeGroups(cellSize: Double, joinEdges: Boolean, nowMillis: Int) {
+    private fun makeGroups(cellSize: Double, joinEdges: Boolean, isGlobe: Boolean, nowMillis: Int) {
         if (groupCounts.size < used) {
             groupRecords = IntArray(used * MovingItems.RECORD_SIZE)
             groupCounts = IntArray(used)
@@ -359,13 +393,20 @@ public class ItemClustering(
             val leadRow = lead / columns
             val group = groupCount
             var count = leadCount
+            // On the globe, cells are narrower than high away from the equator, so more of them are near.
+            val share = if (isGlobe) {
+                maxOf(cos(((firstRow + leadRow) * cellSize + leadY) * GlobeCamera.RADIANS_PER_UNIT), 1.0 / MOST_COLUMNS)
+            } else {
+                1.0
+            }
+            val reach = ceil(1 / share).toInt()
             for (color in 0 until COLORS) groupColors[group * COLORS + color] = cellColors[lead * COLORS + color]
             cellGroups[lead] = group
             cellLeads[lead] = true
 
-            forEachNeighbour(leadColumn, leadRow, joinEdges) { cell, stepX, stepY ->
+            forEachNeighbour(leadColumn, leadRow, reach, joinEdges) { cell, stepX, stepY ->
                 if (cellCounts[cell] == 0 || cellGroups[cell] != UNDECIDED) return@forEachNeighbour
-                val x = stepX * cellSize + cellSums[cell * SUMS] / cellCounts[cell] - leadX
+                val x = (stepX * cellSize + cellSums[cell * SUMS] / cellCounts[cell] - leadX) * share
                 val y = stepY * cellSize + cellSums[cell * SUMS + 1] / cellCounts[cell] - leadY
                 if (x * x + y * y >= cellSize * cellSize) return@forEachNeighbour
                 cellGroups[cell] = group
@@ -375,7 +416,7 @@ public class ItemClustering(
 
             if (count < minimumItems) {
                 cellGroups[lead] = TOO_FEW
-                forEachNeighbour(leadColumn, leadRow, joinEdges) { cell, _, _ ->
+                forEachNeighbour(leadColumn, leadRow, reach, joinEdges) { cell, _, _ ->
                     if (cellGroups[cell] == group) cellGroups[cell] = TOO_FEW
                 }
                 continue
@@ -391,17 +432,21 @@ public class ItemClustering(
         }
     }
 
-    /** @param joinEdges true if the cells go all the way around the world. */
+    /**
+     * @param reach how many cells to the left and right count as neighbours.
+     * @param joinEdges true if the cells go all the way around the world.
+     */
     private inline fun forEachNeighbour(
         column: Int,
         row: Int,
+        reach: Int,
         joinEdges: Boolean,
         action: (cell: Int, stepX: Int, stepY: Int) -> Unit,
     ) {
         for (stepY in -1..1) {
             val nextRow = row + stepY
             if (nextRow < 0 || nextRow >= rows) continue
-            for (stepX in -1..1) {
+            for (stepX in -reach..reach) {
                 if (stepX == 0 && stepY == 0) continue
                 var nextColumn = column + stepX
                 if (joinEdges) nextColumn = nextColumn and columnMask
@@ -440,6 +485,10 @@ public class ItemClustering(
 
         /** Room around the screen that is grouped too, as a share of the screen. */
         const val MARGIN = 0.25
+
+        /** Limits for the globe near a pole: a quarter of all cells, and columns that count as neighbours. */
+        const val MOST_CELLS = 50_000.0
+        const val MOST_COLUMNS = 32
 
         const val NOT_ON_SCREEN = -1
         const val ALWAYS_SINGLE = -2

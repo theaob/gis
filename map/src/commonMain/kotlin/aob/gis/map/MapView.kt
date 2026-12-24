@@ -1,14 +1,23 @@
 package aob.gis.map
 
 import aob.gis.geometry.Bounds
+import aob.gis.projection.Equirectangular
+import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.round
 import kotlin.math.sqrt
 
-/** What part of the world is on screen: a projection, a centre, a scale and a size in pixels. */
+/**
+ * What part of the world is on screen: a projection, a centre, a scale and a size in pixels.
+ *
+ * The view can also show the globe, after [MapScene.showGlobe]. The projection is then the geographic
+ * one, with longitude and latitude, and the scale is the one in the middle of the screen.
+ */
 public class MapView(projection: Projection, width: Int, height: Int) {
     public var projection: Projection = projection
         private set
@@ -27,12 +36,29 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     public var metresPerPixel: Double = 1.0
         private set
 
+    /** Set while the view shows the globe, or changes between it and a flat map. */
+    internal var globe: Globe? = null
+        private set
+
+    /** True while the view shows the globe, or changes between it and a flat map. */
+    public val isGlobe: Boolean get() = globe != null
+
+    /** How round the world is, from 0 for a flat map to 1 for the globe. */
+    public val globeBend: Double get() = globe?.bend ?: 0.0
+
+    /** Radius of the globe in pixels. Its middle is in the middle of the screen. */
+    public val globeRadius: Double get() = GlobeCamera.EARTH_RADIUS / metresPerPixel
+
     init {
         showAll()
     }
 
-    /** Zooms out until the whole area of the projection fits on the screen. */
+    /** Zooms out until the whole area of the projection fits on the screen. The globe keeps its place. */
     public fun showAll() {
+        if (globe != null) {
+            metresPerPixel = wholeScale
+            return
+        }
         val bounds = projection.bounds
         centerX = (bounds.minX + bounds.maxX) / 2
         centerY = (bounds.minY + bounds.maxY) / 2
@@ -80,8 +106,11 @@ public class MapView(projection: Projection, width: Int, height: Int) {
         val xs = points.filterIndexed { i, value -> i % 2 == 0 && !value.isNaN() }
         val ys = points.filterIndexed { i, value -> i % 2 == 1 && !value.isNaN() }
         if (xs.isEmpty()) return false
-        metresPerPixel = limitScale(maxOf((xs.max() - xs.min()) / width, (ys.max() - ys.min()) / height))
-        moveTo((xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2)
+        val middleY = (ys.min() + ys.max()) / 2
+        // On the globe, a degree of longitude is shorter away from the equator.
+        val share = if (globe == null) 1.0 else cos(middleY / GlobeCamera.EARTH_RADIUS)
+        metresPerPixel = limitScale(maxOf((xs.max() - xs.min()) * share / width, (ys.max() - ys.min()) / height))
+        moveTo((xs.min() + xs.max()) / 2, middleY)
         return true
     }
 
@@ -92,11 +121,15 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     }
 
     /** Moves the map with a pointer that travelled this many pixels, right and down. */
-    public fun pan(deltaX: Double, deltaY: Double): Unit =
-        moveTo(centerX - deltaX * metresPerPixel, centerY + deltaY * metresPerPixel)
+    public fun pan(deltaX: Double, deltaY: Double) {
+        // Near a pole a short way is many degrees, but the globe should not spin.
+        val share = if (globe == null) 1.0 else maxOf(cos(centerY / GlobeCamera.EARTH_RADIUS), 0.1)
+        moveTo(centerX - deltaX * metresPerPixel / share, centerY + deltaY * metresPerPixel)
+    }
 
     /** Zooms in ([factor] above 1) or out, keeping the place under the given pixel where it is. */
     public fun zoom(factor: Double, pixelX: Double, pixelY: Double) {
+        if (globe != null) return zoomGlobe(factor, pixelX - width / 2.0, height / 2.0 - pixelY)
         val offsetX = pixelX - width / 2.0
         val offsetY = height / 2.0 - pixelY
         val scale = limitScale(metresPerPixel / factor)
@@ -106,8 +139,29 @@ public class MapView(projection: Projection, width: Int, height: Int) {
         moveTo(x, y)
     }
 
-    /** Longitude and latitude at a pixel. */
+    private fun zoomGlobe(factor: Double, offsetX: Double, offsetY: Double) {
+        val before = GlobeCamera(this).placeAt(offsetX, offsetY, this)
+        metresPerPixel = limitScale(metresPerPixel / factor)
+        // At the edge of the ball a pixel is a long way, and holding on to a place would spin it.
+        if (before[0].isNaN() || hypot(offsetX, offsetY) > MAX_ZOOM_OFFSET * globeRadius) return
+        repeat(ZOOM_ROUNDS) {
+            val now = GlobeCamera(this).placeAt(offsetX, offsetY, this)
+            val across = before[0] - now[0]
+            moveTo(
+                centerX + (across - 360 * round(across / 360)) * Equirectangular.METRES_PER_DEGREE,
+                centerY + (before[1] - now[1]) * Equirectangular.METRES_PER_DEGREE,
+            )
+        }
+    }
+
+    /**
+     * Longitude and latitude at a pixel. Both are `NaN` beside the globe, and while the map changes
+     * between flat and round, except in the middle of the screen.
+     */
     public fun toGeographic(pixelX: Double, pixelY: Double): DoubleArray {
+        if (globe != null && (pixelX != width / 2.0 || pixelY != height / 2.0)) {
+            return GlobeCamera(this).placeAt(pixelX - width / 2.0, height / 2.0 - pixelY, this)
+        }
         val point = doubleArrayOf(
             centerX + (pixelX - width / 2.0) * metresPerPixel,
             centerY + (height / 2.0 - pixelY) * metresPerPixel,
@@ -117,14 +171,21 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     }
 
     /**
-     * The pixel at a longitude and latitude, as `x, y`, or `NaN` if the projection cannot show it.
-     * Of a world that repeats, it is the copy nearest to the middle of the screen.
+     * The pixel at a longitude and latitude, as `x, y`, or `NaN` if the projection cannot show it or
+     * it is on the far side of the globe. Of a world that repeats, it is the copy nearest to the middle of the screen.
      */
     public fun toPixel(longitude: Double, latitude: Double): DoubleArray {
         val point = doubleArrayOf(longitude, latitude)
         projection.forward(point, 0, point, 0, 1)
         var x = point[0] - centerX
         if (projection.wrapsAround) x -= round(x / projection.bounds.width) * projection.bounds.width
+        if (globe != null) {
+            val camera = GlobeCamera(this)
+            val isSeen = camera.locate(x / GlobeCamera.EARTH_RADIUS, (point[1] - centerY) / GlobeCamera.EARTH_RADIUS)
+            point[0] = if (isSeen) width / 2.0 + camera.x else Double.NaN
+            point[1] = if (isSeen) height / 2.0 - camera.y else Double.NaN
+            return point
+        }
         point[0] = width / 2.0 + x / metresPerPixel
         point[1] = height / 2.0 - (point[1] - centerY) / metresPerPixel
         return point
@@ -135,12 +196,25 @@ public class MapView(projection: Projection, width: Int, height: Int) {
      * scale. If the new projection cannot show that place, the view shows all of it instead.
      */
     internal fun changeProjection(next: Projection) {
-        val center = toGeographic(width / 2.0, height / 2.0)
-        val groundMetresPerPixel = metresPerPixel / scaleFactor(projection, center[0], center[1])
+        val center = middle()
+        val scale = groundScale
+        globe = null
         projection = next
+        showPlace(center, scale)
+    }
+
+    /** Real metres per pixel in the middle of the screen. */
+    private val groundScale: Double
+        get() {
+            if (globe != null) return metresPerPixel
+            val center = middle()
+            return metresPerPixel / scaleFactor(projection, center[0], center[1])
+        }
+
+    private fun showPlace(center: DoubleArray, groundMetresPerPixel: Double) {
         val point = DoubleArray(2)
-        next.forward(center, 0, point, 0, 1)
-        val scale = groundMetresPerPixel * scaleFactor(next, center[0], center[1])
+        projection.forward(center, 0, point, 0, 1)
+        val scale = groundMetresPerPixel * scaleFactor(projection, center[0], center[1])
         if (point[0].isNaN() || scale.isNaN()) {
             showAll()
         } else {
@@ -148,6 +222,51 @@ public class MapView(projection: Projection, width: Int, height: Int) {
             moveTo(point[0], point[1])
         }
     }
+
+    /** Turns the flat map into a globe that looks just like it, because it is not bent yet. */
+    internal fun enterGlobe() {
+        val center = middle()
+        val scale = groundScale
+        globe = Globe(0.0, projection)
+        projection = Equirectangular
+        metresPerPixel = scale
+        moveTo(center[0] * Equirectangular.METRES_PER_DEGREE, center[1] * Equirectangular.METRES_PER_DEGREE)
+    }
+
+    /** Sets the flat map that a globe unfolds into. */
+    internal fun unfoldInto(next: Projection) {
+        globe = Globe(globeBend, next)
+    }
+
+    /**
+     * Where the view of a globe will be on a flat map, as centre and scale in metres of the globe.
+     *
+     * @param whole true to show the whole flat map.
+     */
+    internal fun placeOnFlat(next: Projection, whole: Boolean): DoubleArray {
+        val flat = MapView(next, width, height)
+        if (!whole) flat.showPlace(middle(), groundScale)
+        val center = flat.middle()
+        return doubleArrayOf(
+            center[0] * Equirectangular.METRES_PER_DEGREE, center[1] * Equirectangular.METRES_PER_DEGREE, flat.groundScale,
+        )
+    }
+
+    /** Longitude and latitude in the middle of the screen. */
+    private fun middle(): DoubleArray {
+        val place = toGeographic(width / 2.0, height / 2.0)
+        val projection = projection
+        // Every longitude is right at a pole, but only one keeps the picture from turning.
+        if (projection is PolarStereographic && abs(place[1]) > 89.999) place[0] = projection.centralMeridian
+        return place
+    }
+
+    /** How far from the middle of the screen a place on the globe can be seen, in radians. */
+    internal val globeReach: Double
+        get() {
+            val part = hypot(width / 2.0, height / 2.0) / globeRadius
+            return if (globeBend < 1) minOf(2 * part, PI) else asin(minOf(part, 1.0))
+        }
 
     private fun moveTo(x: Double, y: Double) {
         val bounds = projection.bounds
@@ -162,21 +281,43 @@ public class MapView(projection: Projection, width: Int, height: Int) {
 
     /** The scale at which the whole projection fits on the screen. */
     private val wholeScale: Double
-        get() = maxOf(projection.bounds.width / width, projection.bounds.height / height)
+        get() {
+            val globe = globe ?: return maxOf(projection.bounds.width / width, projection.bounds.height / height)
+            if (globe.bend == 1.0) return wholeGlobeScale
+            // On the way, the view can be as far out as either end allows.
+            return maxOf(wholeGlobeScale, MapView(globe.flat, width, height).groundScale)
+        }
+
+    /** The scale at which the globe fits on the screen, with some space around it. */
+    internal val wholeGlobeScale: Double
+        get() = 2 * GlobeCamera.EARTH_RADIUS / (GLOBE_SHARE * minOf(width, height))
 
     private fun limitScale(scale: Double): Double = scale.coerceIn(MIN_METRES_PER_PIXEL, wholeScale)
 
-    private companion object {
-        const val MIN_METRES_PER_PIXEL = 0.05
-        const val AREA_STEPS = 8
-        const val STEP = 1e-4
-        const val MAX_SCALE_LATITUDE = 89.9
+    internal companion object {
+        private const val MIN_METRES_PER_PIXEL = 0.05
+        private const val AREA_STEPS = 8
+        private const val STEP = 1e-4
+        private const val MAX_SCALE_LATITUDE = 89.9
+
+        /** How much of the screen the whole globe takes. */
+        private const val GLOBE_SHARE = 0.88
+
+        /** Zooming holds on to places up to this share of the radius of the globe. */
+        private const val MAX_ZOOM_OFFSET = 0.9
+        private const val ZOOM_ROUNDS = 4
+
+        /** Radius of the ball that fits the ellipsoid best around a latitude. */
+        fun earthRadius(latitude: Double): Double {
+            val from = latitude.coerceIn(-MAX_SCALE_LATITUDE, MAX_SCALE_LATITUDE)
+            return sqrt(metresPerDegree(from) * metresPerDegreeEast(from) / cos(from * PI / 180)) * 180 / PI
+        }
 
         /**
          * How many projected metres stand for one real metre at a position. Where that depends on the
          * direction, it is the middle between them: the square root of how much areas grow.
          */
-        fun scaleFactor(projection: Projection, longitude: Double, latitude: Double): Double {
+        private fun scaleFactor(projection: Projection, longitude: Double, latitude: Double): Double {
             // At a pole there is no east, so measure next to it.
             val from = latitude.coerceIn(-MAX_SCALE_LATITUDE, MAX_SCALE_LATITUDE)
             // A short step towards the equator, so that it never leaves the map over a pole.
@@ -195,10 +336,10 @@ public class MapView(projection: Projection, width: Int, height: Int) {
         }
 
         /** Length of one degree of latitude on WGS 84. */
-        fun metresPerDegree(latitude: Double): Double = 111132.954 - 559.822 * cos(2 * latitude * PI / 180)
+        private fun metresPerDegree(latitude: Double): Double = 111132.954 - 559.822 * cos(2 * latitude * PI / 180)
 
         /** Length of one degree of longitude on WGS 84. */
-        fun metresPerDegreeEast(latitude: Double): Double =
+        private fun metresPerDegreeEast(latitude: Double): Double =
             111412.84 * cos(latitude * PI / 180) - 93.5 * cos(3 * latitude * PI / 180)
     }
 }

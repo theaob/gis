@@ -9,11 +9,13 @@ import kotlin.math.hypot
  *
  * @param shortEdgeDegrees edges up to this length are never split.
  * @param maxErrorMetres how far the middle of an edge may be from its true place.
+ * @param longEdgeDegrees edges longer than this are always split.
  */
 internal abstract class EdgeSplitter(
     private val projection: Projection,
     private val shortEdgeDegrees: Double,
     private val maxErrorMetres: Double,
+    private val longEdgeDegrees: Double = LONG_EDGE_DEGREES,
 ) {
     private val middle = DoubleArray(2)
 
@@ -62,7 +64,7 @@ internal abstract class EdgeSplitter(
             val x = middle[0]
             val y = middle[1]
             // A long S-shaped edge can pass through its own middle, so long edges always split.
-            val bends = length > LONG_EDGE_DEGREES || visible0 != visible1 ||
+            val bends = length > longEdgeDegrees || visible0 != visible1 ||
                 hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2) > maxErrorMetres
             if (bends) {
                 split(lon0, lat0, x0, y0, lon, lat, x, y, depth + 1)
@@ -73,8 +75,8 @@ internal abstract class EdgeSplitter(
         if (visible0 && visible1) add(x0, y0, x1, y1)
     }
 
-    private companion object {
+    companion object {
         const val LONG_EDGE_DEGREES = 5.0
-        const val MAX_DEPTH = 12
+        private const val MAX_DEPTH = 12
     }
 }
