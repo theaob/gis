@@ -69,6 +69,9 @@ internal class MapToolBar(
         })
         main.addGap()
         main.add(toggle("draw", "Draw shapes (D)", { demo.drawing.isActive }) { demo.use(if (demo.drawing.isActive) null else demo.drawing) })
+        main.add(toggle("measure", "Measure distances and areas (R)", { demo.measuring.isActive }) {
+            demo.use(if (demo.measuring.isActive) null else demo.measuring)
+        })
         main.add(toggle("select-area", "Select items in an area (A)", { demo.selecting.isActive }) {
             demo.use(if (demo.selecting.isActive) null else demo.selecting)
         })
@@ -83,6 +86,7 @@ internal class MapToolBar(
 
         add(main)
         addDrawingLine()
+        addMeasuringLine()
         addSelectingLine()
         update()
         Timer(100) { update() }.start()
@@ -102,6 +106,33 @@ internal class MapToolBar(
         drawingLine.add(button("redo", "Redo (Y)", { editor.canRedo }) { demo.drawing.key(ToolKey.REDO) })
         drawingLine.add(button("delete", "Delete the selected shape (Delete)", { editor.selected >= 0 }) { demo.drawing.key(ToolKey.REMOVE) })
         drawingLine.add(button("examples", "Add examples (X)") { demo.drawing.addExamples() })
+    }
+
+    private fun addMeasuringLine() {
+        val measuring = demo.measuring
+        val editor = measuring.editor
+        val line = toolLine(measuring)
+        for ((mode, icon, name) in MEASURING_MODES) {
+            line.add(toggle(icon, name, { editor.tool == mode }) { measuring.choose(mode) })
+        }
+        line.addGap()
+        line.add(menu("units", "Units", { Measuring.UNITS.map { it.second } }, { Measuring.UNITS.indexOfFirst { it.first == measuring.tool.units } }) {
+            measuring.tool.units = Measuring.UNITS[it].first
+        })
+        line.addGap()
+        line.add(button("undo", "Undo (Z)", { editor.canUndo }) { measuring.key(ToolKey.UNDO) })
+        line.add(button("redo", "Redo (Y)", { editor.canRedo }) { measuring.key(ToolKey.REDO) })
+        line.add(button("delete", "Delete the selected measurement (Delete)", { editor.selected >= 0 }) { measuring.key(ToolKey.REMOVE) })
+        line.add(button("clear", "Clear all measurements", { measuring.tool.layer.size > 0 }) { measuring.tool.clear() })
+        // The status line of the main toolbar can be too narrow for it.
+        val result = JLabel().apply {
+            foreground = TEXT
+            border = BorderFactory.createEmptyBorder(0, 10, 0, 10)
+            minimumSize = Dimension(0, 0)
+        }
+        line.add(result)
+        updates += { result.text = measuring.result.replace("\n", ", ") }
+        line.add(Box.createHorizontalGlue())
     }
 
     private fun addSelectingLine() {
@@ -253,6 +284,12 @@ internal class MapToolBar(
     }
 
     private companion object {
+        val MEASURING_MODES = listOf(
+            Triple(DrawingTool.LINE, "line", "Distance"),
+            Triple(DrawingTool.POLYGON, "polygon", "Area"),
+            Triple(DrawingTool.SELECT, "select", "Change a measurement"),
+        )
+
         /** In the order of [LabelMode]. */
         val LABEL_MODES = listOf("Hidden", "Where they fit", "All")
         val BACKGROUND = Color(0x122835)

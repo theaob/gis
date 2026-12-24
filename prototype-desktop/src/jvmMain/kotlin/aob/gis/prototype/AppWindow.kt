@@ -429,6 +429,9 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
                 demo.use(demo.drawing)
                 demo.drawing.nextTool()
             }
+            if (event.keyCode == KeyEvent.VK_R) {
+                if (demo.measuring.isActive) demo.measuring.nextMode() else demo.use(demo.measuring)
+            }
             if (event.keyCode == KeyEvent.VK_A) {
                 if (demo.selecting.isActive) demo.selecting.nextTool() else demo.use(demo.selecting)
             }

@@ -93,6 +93,11 @@ in a folder.
 and **Open** for GeoJSON files. On the desktop, D goes through the tools, Enter ends a line or an area, Escape cancels, Delete removes
 the selected shape, Z and Y undo and redo, and X adds examples.
 
+**Measure** shows distances, bearings and areas next to the lines, in metric, nautical or imperial units. Click
+for each point, and click the last one again to finish. Measurements stay on the map, and their points can be
+dragged afterwards. On the desktop, R goes from distance to area and to changing, and the keys for drawing work
+here too.
+
 **Select items in an area** highlights items on the map and in the list. Drag a box or a circle, or click the
 corners of a polygon. Shift adds to what is highlighted, and Alt takes away. On the desktop, A starts it and goes
 through the kinds of area, and Enter closes a polygon.
@@ -112,11 +117,11 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances and directions | 55 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances, directions and areas | 60 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 310 KB |
-| `drawing` | Drawing and editing shapes by pointer, and saving them as GeoJSON. Optional | 45 KB |
+| `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 62 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -258,6 +263,28 @@ ShapeJson.read(text).forEach(editor::add)
 - Click or drag to draw. A selected shape has handles to move, resize and turn it, and to add points.
 - Files are GeoJSON with the simplestyle colours. Other programs show circles, sectors and corridors
   too, as polygons, and AoB GIS reads them back as what they were.
+
+## Measuring
+
+```kotlin
+Geodesic.between(29.0, 41.0, 32.9, 39.9).distance            // metres, and bearing in degrees
+Geodesic.area(doubleArrayOf(29.0, 41.0, 32.9, 39.9, 27.1, 38.4))   // square metres
+Measurement.of(shape.form).length                            // of any shape, also legs and area
+
+val measuring = MeasureTool(scene, AwtLabelFont(font))       // in the browser: CanvasLabelFont
+measuring.editor.tool = DrawingTool.POLYGON                  // LINE for distances, SELECT to change
+measuring.units = MeasureUnits.NAUTICAL
+measuring.update()                                           // before each frame
+```
+
+- **The projection makes no difference.** Everything is worked out on the WGS 84 ellipsoid, along the
+  shortest way over the earth, and tested against GeographicLib. Distances are right to a millimetre, and areas
+  to about a square metre or a billionth, whichever is more. Between places on nearly opposite sides of the
+  earth, a distance is only right to 0.6 %.
+- A bearing is the direction at the start of a line, clockwise from true north. On a long line it changes on the way.
+- Heights don't count: a distance over mountains is as long as over the sea.
+- An outline that crosses itself has no area. Of the two parts of the earth that an outline divides, the smaller one counts.
+- `MeasureTool` uses a `ShapeEditor`, so it gets the pointer, undo and the handles in the same way as drawing.
 
 ## Military symbols
 

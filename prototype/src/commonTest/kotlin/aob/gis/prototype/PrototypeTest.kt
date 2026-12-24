@@ -192,15 +192,15 @@ class PrototypeTest {
         val demo = Demo(land, itemCount = 10, width = 800, height = 600)
         val list = demo.layers
         fun names() = list.layers.map { it.name }
-        assertEquals(listOf("Drawings", "Moving items", "Coastlines", "Grid"), names())
+        assertEquals(listOf("Measurements", "Drawings", "Moving items", "Coastlines", "Grid"), names())
         val handles = demo.scene.layers.last()
         assertEquals("", handles.name)
         val items = demo.scene.itemLayer
         list.move(items, 0)
-        assertEquals(listOf("Moving items", "Drawings", "Coastlines", "Grid"), names())
+        assertEquals(listOf("Moving items", "Measurements", "Drawings", "Coastlines", "Grid"), names())
         assertEquals(handles, demo.scene.layers.last(), "the handles stay on top")
-        list.move(items, 3)
-        assertEquals(listOf("Drawings", "Coastlines", "Grid", "Moving items"), names())
+        list.move(items, 4)
+        assertEquals(listOf("Measurements", "Drawings", "Coastlines", "Grid", "Moving items"), names())
         assertEquals(items, list.layer(list.number(items)))
     }
 
@@ -235,7 +235,7 @@ class PrototypeTest {
         demo.background.choose(satellite + 1, 1f)
         assertEquals("Streets (background)", list.layers[1].name)
         assertEquals(0.4f, list.layers[1].opacity)
-        assertEquals(5, list.layers.size)
+        assertEquals(6, list.layers.size)
         val credit = demo.background.attribution
         assertTrue(credit.isNotEmpty())
         list.layers[1].isVisible = false

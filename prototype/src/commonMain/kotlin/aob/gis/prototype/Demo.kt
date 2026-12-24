@@ -97,10 +97,11 @@ class Demo(
     var nowMillis = 0
 
     val drawing = Drawing(scene, labelFont, pixelRatio)
+    val measuring = Measuring(scene, labelFont, pixelRatio)
     val selecting = Selecting(this, pixelRatio)
 
     /** Everything that can take the pointer from the map. */
-    val tools: List<MapTool> = listOf(drawing, selecting)
+    val tools: List<MapTool> = listOf(drawing, measuring, selecting)
     val activeTool: MapTool? get() = tools.firstOrNull { it.isActive }
 
     /** Gives the pointer to one tool, or back to the map with null. */

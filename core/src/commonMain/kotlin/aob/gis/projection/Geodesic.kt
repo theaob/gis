@@ -1,9 +1,11 @@
 package aob.gis.projection
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan
 import kotlin.math.atan2
+import kotlin.math.atanh
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -84,7 +86,13 @@ public object Geodesic {
         fromLatitude: Double,
         toLongitude: Double,
         toLatitude: Double,
+    ): GeodesicLine = solve(fromLongitude, fromLatitude, toLongitude, toLatitude, null)
+
+    /** @param sphere gets the difference of longitude on the auxiliary sphere, in radians. */
+    private fun solve(
+        fromLongitude: Double, fromLatitude: Double, toLongitude: Double, toLatitude: Double, sphere: DoubleArray?,
     ): GeodesicLine {
+        sphere?.set(0, 0.0)
         if (fromLatitude == toLatitude && fromLongitude == toLongitude) return GeodesicLine(0.0, 0.0)
         val difference = normalizeLongitude(normalizeLongitude(toLongitude) - normalizeLongitude(fromLongitude)) *
             DEGREES_TO_RADIANS
@@ -110,13 +118,110 @@ public object Geodesic {
             val next = difference + longitudeCorrection(sinAlpha, cos2Alpha, sigma, sinSigma, cosSigma, cos2Middle)
             val done = abs(next - lambda) < 1e-12
             lambda = next
-            if (abs(lambda) > kotlin.math.PI) break
+            if (abs(lambda) > PI) break
             if (!done) continue
+            sphere?.set(0, lambda)
             val square = cos2Alpha * SECOND_ECCENTRICITY_2
             val length = B * seriesA(square) * (sigma - correction(seriesB(square), sinSigma, cosSigma, cos2Middle))
             return GeodesicLine(length, bearing(sinU1, cosU1, sinU2, cosU2, lambda))
         }
+        sphere?.set(0, difference)
         return onSphere(fromLatitude, toLatitude, difference)
+    }
+
+    /**
+     * Square metres inside a ring of `longitude, latitude` pairs whose sides are the shortest ways
+     * between its points. The last point need not repeat the first, and the direction does not
+     * matter. Of the two parts that a ring divides the earth into, it is the smaller one.
+     *
+     * Where a ring crosses itself, parts that run the other way round count as negative.
+     */
+    public fun area(ring: DoubleArray): Double {
+        require(ring.size % 2 == 0) { "Points are pairs of longitude and latitude" }
+        val points = ring.size / 2
+        if (points < 3) return 0.0
+        smallArea(ring)?.let { return abs(it) }
+        val sphere = DoubleArray(1)
+        var sum = 0.0
+        var turned = 0.0
+        for (i in 0 until points) {
+            val next = (i + 1) % points
+            val longitude1 = ring[2 * i]
+            val latitude1 = ring[2 * i + 1]
+            val longitude2 = ring[2 * next]
+            val latitude2 = ring[2 * next + 1]
+            val way = solve(longitude1, latitude1, longitude2, latitude2, sphere)
+            sum += areaToEquator(latitude1, latitude2, way.bearing, sphere[0])
+            turned += normalizeLongitude(normalizeLongitude(longitude2) - normalizeLongitude(longitude1))
+        }
+        // Around a pole, the sum is the area between the ring and the equator.
+        if (abs(turned) > 180.0) sum = HALF_EARTH - abs(sum)
+        val area = abs(sum)
+        return minOf(area, 2.0 * HALF_EARTH - area)
+    }
+
+    /**
+     * The area of a ring no farther than [SMALL] from its first point, or null. So close, the earth
+     * is flat to eight digits, while the difference of large areas would lose square metres.
+     */
+    private fun smallArea(ring: DoubleArray): Double? {
+        // Rules out almost every larger ring without working out a distance.
+        for (i in 1 until ring.size step 2) if (abs(ring[i] - ring[1]) > 0.01) return null
+        var sum = 0.0
+        var lastX = 0.0
+        var lastY = 0.0
+        for (i in 2 until ring.size step 2) {
+            val way = between(ring[0], ring[1], ring[i], ring[i + 1])
+            if (way.distance > SMALL) return null
+            val x = way.distance * sin(way.bearing * DEGREES_TO_RADIANS)
+            val y = way.distance * cos(way.bearing * DEGREES_TO_RADIANS)
+            sum += lastX * y - x * lastY
+            lastX = x
+            lastY = y
+        }
+        return sum / 2.0
+    }
+
+    /**
+     * The signed area between a line and the equator. On a sphere it is the excess of a four-sided
+     * figure (Karney 2013, equation 60). The rest, which the flattening adds, is small and smooth, so
+     * a few places along the line are enough to sum it up.
+     */
+    private fun areaToEquator(latitude1: Double, latitude2: Double, bearing: Double, omega: Double): Double {
+        if (omega == 0.0) return 0.0
+        val beta1 = atan((1.0 - Wgs84.F) * tan(latitude1 * DEGREES_TO_RADIANS))
+        val beta2 = atan((1.0 - Wgs84.F) * tan(latitude2 * DEGREES_TO_RADIANS))
+        val t1 = tan(beta1 / 2.0)
+        val t2 = tan(beta2 / 2.0)
+        val excess = 2.0 * atan2(sin(omega / 2.0) * (t1 + t2), cos(omega / 2.0) * (1.0 + t1 * t2))
+
+        val alpha1 = bearing * DEGREES_TO_RADIANS
+        val sinAlpha0 = sin(alpha1) * cos(beta1)
+        val cosAlpha0 = hypot(cos(alpha1), sin(alpha1) * sin(beta1))
+        val sigma1 = atan2(sin(beta1), cos(alpha1) * cos(beta1))
+        val length = atan2(
+            hypot(cos(beta2) * sin(omega), cos(beta1) * sin(beta2) - sin(beta1) * cos(beta2) * cos(omega)),
+            sin(beta1) * sin(beta2) + cos(beta1) * cos(beta2) * cos(omega),
+        )
+        var rest = 0.0
+        for (i in NODES.indices) {
+            for (side in -1..1 step 2) {
+                rest += WEIGHTS[i] * flatteningTerm(cosAlpha0 * sin(sigma1 + length * (1.0 + side * NODES[i]) / 2.0))
+            }
+        }
+        return AUTHALIC_2 * excess + sinAlpha0 * rest * length / 2.0
+    }
+
+    /** What an ellipsoid has more than a sphere of the same area, by the sine of the reduced latitude. */
+    private fun flatteningTerm(sine: Double): Double {
+        // At a pole the term has a limit, which this comes close enough to.
+        val cosine2 = maxOf(1.0 - sine * sine, 1e-6)
+        val sinBeta = if (sine < 0) -sqrt(1.0 - cosine2) else sqrt(1.0 - cosine2)
+        val root = sqrt(1.0 - Wgs84.E2 * cosine2)
+        // The sine of the geographic latitude.
+        val sinPhi = sinBeta / root
+        val ellipsoid = B * B / 2.0 * (sinPhi / (1.0 - Wgs84.E2 * sinPhi * sinPhi) + atanh(Wgs84.E * sinPhi) / Wgs84.E)
+        return (ellipsoid * root - AUTHALIC_2 * sinBeta) / cosine2
     }
 
     private fun onSphere(latitude1: Double, latitude2: Double, difference: Double): GeodesicLine {
@@ -159,4 +264,13 @@ public object Geodesic {
     }
 
     private const val MAX_ROUNDS = 100
+    private const val SMALL = 1000.0
+
+    /** Square of the radius of the sphere with the same area. */
+    private val AUTHALIC_2 = Wgs84.A * Wgs84.A / 2.0 + B * B / 2.0 * atanh(Wgs84.E) / Wgs84.E
+    private val HALF_EARTH = 2.0 * PI * AUTHALIC_2
+
+    // Gauss-Legendre with 16 places, from the middle of a line to both sides.
+    private val NODES = doubleArrayOf(0.09501250983763744, 0.2816035507792589, 0.45801677765722737, 0.6178762444026438, 0.755404408355003, 0.8656312023878318, 0.9445750230732326, 0.9894009349916499)
+    private val WEIGHTS = doubleArrayOf(0.18945061045506864, 0.18260341504492364, 0.16915651939500265, 0.1495959888165767, 0.12462897125553407, 0.0951585116824926, 0.062253523938647456, 0.027152459411754176)
 }
