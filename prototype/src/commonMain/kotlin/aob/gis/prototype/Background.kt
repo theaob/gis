@@ -1,11 +1,9 @@
 package aob.gis.prototype
 
-import aob.gis.geometry.Bounds
 import aob.gis.map.MapScene
 import aob.gis.map.RasterLayer
 import aob.gis.map.TileGrid
 import aob.gis.map.TileSource
-import aob.gis.projection.Equirectangular
 import aob.gis.raster.ByteSource
 import aob.gis.raster.GeoTiffSource
 import aob.gis.raster.MbTilesSource
@@ -78,17 +76,13 @@ class Background(private val scene: MapScene, private val showWholeWorld: () -> 
 
         private val CHOICES: List<Pair<String, (() -> TileSource)?>> = listOf(
             "None" to null,
-            // Degrees instead of Web Mercator, because that includes the poles.
+            "Blue Marble" to ::includedBlueMarble,
+            // The same picture from the internet, down to 500 m per pixel.
             "Satellite" to {
-                val degree = Equirectangular.METRES_PER_DEGREE
                 XyzSource(
                     "https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/BlueMarble_ShadedRelief_Bathymetry/" +
                         "default/500m/{z}/{y}/{x}.jpeg",
-                    TileGrid(
-                        Equirectangular, left = -180 * degree, top = 90 * degree, rootSize = 288 * degree,
-                        tileSize = 512, minZoom = 0, maxZoom = 7,
-                        area = Bounds(-180 * degree, -90 * degree, 180 * degree, 90 * degree),
-                    ),
+                    BlueMarble.grid(maxZoom = 7),
                     NASA,
                 )
             },
