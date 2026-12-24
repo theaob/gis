@@ -25,6 +25,8 @@
   <symbol id="sight-line" viewBox="0 0 22 22"><path d="M3 12a2 2 0 1 0 .1 0zM5 13L18 5M17 3a2 2 0 1 0 .1 0zM8 19l4-5 3 3 2-2 3 4"/></symbol>
   <symbol id="profile" viewBox="0 0 22 22"><path d="M3 3v16h16M6 15l4-6 3 3 5-7"/></symbol>
   <symbol id="viewshed" viewBox="0 0 22 22"><path d="M11 18L4 6a14 14 0 0 1 14 0zM7.5 12a7 7 0 0 1 7 0"/></symbol>
+  <symbol id="antenna" viewBox="0 0 22 22"><path d="M4 4a9.5 9.5 0 0 0 13 13zM10.5 10.5L16 5M16.5 2.5a1.5 1.5 0 1 0 .1 0zM7 15.5L5 19.5h8L11.5 18"/></symbol>
+  <symbol id="rotating" viewBox="0 0 22 22"><path d="M18.5 11a7.5 7.5 0 1 1-2.5-5.6M16.5 1.5v4.2h-4.2M11 10.9h.1"/></symbol>
   <symbol id="radar" viewBox="0 0 22 22"><path d="M5 17a8.5 8.5 0 0 1 0-12M17 5a8.5 8.5 0 0 1 0 12M8 14a4.2 4.2 0 0 1 0-6M14 8a4.2 4.2 0 0 1 0 6M11 11h.1"/></symbol>
   <symbol id="layers" viewBox="0 0 22 22"><path d="M11 3l8 4-8 4-8-4zM3 11l8 4 8-4M3 15l8 4 8-4"/></symbol>
   <symbol id="list" viewBox="0 0 22 22"><path d="M8 5h11M8 11h11M8 17h11M3.5 5h.1M3.5 11h.1M3.5 17h.1"/></symbol>

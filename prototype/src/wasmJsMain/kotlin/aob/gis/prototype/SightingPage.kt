@@ -37,6 +37,15 @@ fun chooseSightingRadar(on: Boolean) {
     sighting.isRadar = on
 }
 
+/** Whether the antenna stands still, and degrees: from north, from side to side, and above the horizontal. */
+@JsExport
+fun chooseSightingBeam(isFixed: Boolean, bearing: Double, width: Double, lowest: Double, highest: Double) {
+    sighting.isFixed = isFixed
+    sighting.bearing = bearing
+    sighting.beamWidth = width
+    sighting.limitAngles(lowest, highest)
+}
+
 /** Shows a place of the profile on the map. @param place one of the chart, or -1 for none. */
 @JsExport
 fun markSighting(place: Int) {

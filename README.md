@@ -141,7 +141,9 @@ through the kinds of area, and Enter closes a polygon.
 
 **Line of sight** works on the terrain that is open. Click an observer and a target to find out if one can see
 the other, and what is in the way. **Profile** shows the heights along a route. **Viewshed** colours the land
-around an observer: green can be seen, dark is hidden. The heights of the observer and the target are in metres
+around an observer: green can be seen, dark is hidden. **Antenna** does the same for an antenna on the ground. A rotating
+one covers the whole circle, and a fixed one a sector with a direction and a width. Both can have a lowest and a highest
+beam angle, which leaves a hole above the antenna. Drag the end of the dashed line to turn a fixed antenna. The heights of the observer and the target are in metres
 above the ground. Points can be dragged afterwards. On the desktop, V goes from one to the next, and the keys for
 undo work here too.
 
@@ -166,7 +168,7 @@ python3 -m http.server -d build/site
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight and viewsheds. Optional | 336 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 342 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -375,11 +377,21 @@ val viewshed = Viewshed.of(terrain, 7.5, 46.5, observerHeight = 2.0, radius = 20
 viewshed.sight(7.6, 46.55, targetHeight = 10.0)
 viewshed.area(Sight.VISIBLE, targetHeight = 10.0)            // square metres
 scene.addRaster(RasterLayer(viewshed.picture(targetHeight = 10.0)))
+
+// What an antenna covers: any viewshed, limited to its beam
+val radar = Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 50_000.0, Refraction.RADAR)!!
+val rotating = radar.within(AntennaBeam.rotating(lowest = 0.0, highest = 40.0))
+val fixed = radar.within(AntennaBeam.fixed(bearing = 120.0, width = 60.0))
+fixed.area(Sight.VISIBLE, targetHeight = 300.0)
 ```
 
 - The curve of the earth counts, and so does the air, which bends light and radar around it.
   `Refraction.LIGHT` uses the same number as GDAL, `Refraction.RADAR` the usual 4/3 of the earth's radius.
 - A viewshed keeps the height that is needed at each place. A new target height needs no new calculation.
+- `within` only limits what is known already, so turning an antenna needs no new calculation either. Beside the beam
+  the answer is `UNKNOWN`, as outside the radius. Above and below the beam it is `HIDDEN`.
+- An `AntennaBeam` has sharp edges. Power, gain, side lobes and reflections don't count, so this is what an antenna can
+  see and not how strong the signal is.
 - Compared with GDAL 3.12 at three places in the Alps, with a radius of 20 km on level 1 terrain, 98.7 to 99.8 %
   of all places get the same answer. Lines of sight worked out one by one agree with 98.5 to 99.9 %.
   The differences lie on the edges between visible and hidden.

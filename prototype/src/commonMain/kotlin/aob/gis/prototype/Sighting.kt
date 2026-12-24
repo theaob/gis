@@ -7,10 +7,12 @@ import aob.gis.map.LineForm
 import aob.gis.map.MapScene
 import aob.gis.map.PointForm
 import aob.gis.map.RasterLayer
+import aob.gis.map.SectorForm
 import aob.gis.map.Shape
 import aob.gis.map.ShapeLayer
 import aob.gis.map.ShapeStyle
 import aob.gis.projection.Geodesic
+import aob.gis.raster.AntennaBeam
 import aob.gis.raster.DtedSource
 import aob.gis.raster.LineOfSight
 import aob.gis.raster.Refraction
@@ -26,7 +28,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** What [Sighting] finds out about the terrain. */
-enum class SightMode { LINE, PROFILE, VIEWSHED }
+enum class SightMode { LINE, PROFILE, VIEWSHED, ANTENNA }
 
 /** Shows on the terrain what can be seen from a place, and the heights along a line. */
 class Sighting(private val scene: MapScene, private val terrain: Terrain, private val pixelRatio: Float) : MapTool {
@@ -38,11 +40,18 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         /** False while the line still follows the pointer. */
         val isFinished: Boolean = true,
         val observer: List<Double>? = null,
+        /** Whether an antenna stands there. */
+        val isAntenna: Boolean = false,
+        /** Where a fixed antenna looks, in degrees from north. */
+        val bearing: Double = 0.0,
     )
 
-    private class ViewQuestion(
+    /** An antenna stands higher and sees farther than a person, so each has numbers of its own. */
+    private class Reach(var height: Double, var targetHeight: Double, var radius: Double)
+
+    private data class ViewQuestion(
         val terrain: DtedSource, val observer: List<Double>, val height: Double, val radius: Double, val isRadar: Boolean,
-        val targetHeight: Double,
+        val targetHeight: Double, val isAntenna: Boolean, val beam: AntennaBeam,
     )
 
     private class ViewAnswer(val question: ViewQuestion, val viewshed: Viewshed?, val seen: Double, val unknown: Double)
@@ -94,26 +103,72 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
             field = value
         }
 
-    /** Metres above the ground. */
-    var observerHeight = 2.0
+    private val eye = Reach(2.0, 2.0, 10_000.0)
+    private val antenna = Reach(10.0, 100.0, 30_000.0)
+
+    /** The numbers for the [mode]. */
+    private val reach get() = if (mode == SightMode.ANTENNA) antenna else eye
+
+    /** Metres above the ground of the observer or the antenna. */
+    var observerHeight: Double
+        get() = reach.height
         set(value) {
-            field = value.coerceIn(0.0, MAX_HEIGHT)
+            reach.height = value.coerceIn(0.0, MAX_HEIGHT)
             changed()
         }
-    var targetHeight = 2.0
+    var targetHeight: Double
+        get() = reach.targetHeight
         set(value) {
-            field = value.coerceIn(0.0, MAX_HEIGHT)
+            reach.targetHeight = value.coerceIn(0.0, MAX_HEIGHT)
             changed()
         }
 
-    /** Metres from the observer to the edge of the viewshed. */
-    var radius = 10_000.0
+    /** Metres from the observer or the antenna to the edge of what is worked out. */
+    var radius: Double
+        get() = reach.radius
         set(value) {
-            field = value.coerceIn(100.0, MAX_RADIUS)
+            reach.radius = value.coerceIn(100.0, MAX_RADIUS)
             changed()
         }
 
-    /** Radar waves bend more than light. */
+    /** A fixed antenna covers a sector, and a rotating one the whole circle. */
+    var isFixed = false
+        set(value) {
+            field = value
+            changed()
+        }
+
+    /** Degrees from north to the middle of the beam of a fixed antenna. */
+    var bearing: Double
+        get() = state.bearing
+        set(value) {
+            state = state.copy(bearing = value.mod(360.0))
+            changed()
+        }
+
+    /** Degrees from side to side of a fixed antenna. */
+    var beamWidth = 90.0
+        set(value) {
+            field = value.coerceIn(0.1, 360.0)
+            changed()
+        }
+
+    /** Degrees above the horizontal where the beam begins and ends. */
+    var lowestAngle = -90.0
+        private set
+    var highestAngle = 90.0
+        private set
+
+    fun limitAngles(lowest: Double, highest: Double) {
+        lowestAngle = lowest.coerceIn(-90.0, 89.9)
+        highestAngle = highest.coerceIn(lowestAngle + 0.1, 90.0)
+        changed()
+    }
+
+    private val beam get() =
+        if (isFixed) AntennaBeam.fixed(bearing, beamWidth, lowestAngle, highestAngle) else AntennaBeam.rotating(lowestAngle, highestAngle)
+
+    /** Radar waves bend more than light. For an antenna, that is always so. */
     var isRadar = false
         set(value) {
             field = value
@@ -140,7 +195,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     /** Where the pointer is while a line is not finished. */
     private var hover: List<Double>? = null
 
-    /** The point that the pointer drags: its place in the line, [OBSERVER], or -1. */
+    /** The point that the pointer drags: its place in the line, [OBSERVER], [AIM], or -1. */
     private var dragged = -1
     private var pressX = Float.NaN
     private var pressY = Float.NaN
@@ -199,6 +254,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         SightMode.LINE -> "line of sight"
         SightMode.PROFILE -> "elevation profile"
         SightMode.VIEWSHED -> "viewshed"
+        SightMode.ANTENNA -> "antenna"
     }
 
     // The pointer.
@@ -217,10 +273,10 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     override fun move(x: Float, y: Float) {
         val place = place(x, y) ?: return
         if (dragged != -1) {
-            state = if (dragged == OBSERVER) {
-                state.copy(observer = place)
-            } else {
-                state.copy(line = state.line.toMutableList().also { it[2 * dragged] = place[0]; it[2 * dragged + 1] = place[1] })
+            state = when (dragged) {
+                OBSERVER -> state.copy(observer = place)
+                AIM -> state.copy(bearing = bearingTo(place))
+                else -> state.copy(line = state.line.toMutableList().also { it[2 * dragged] = place[0]; it[2 * dragged + 1] = place[1] })
             }
             changed()
         } else if (!state.isFinished && pressX.isNaN()) {
@@ -248,7 +304,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     }
 
     private fun click(place: List<Double>, isOnLast: Boolean) {
-        if (mode == SightMode.VIEWSHED) return change(state.copy(observer = place))
+        if (isView) return change(state.copy(observer = place, isAntenna = mode == SightMode.ANTENNA))
         val isProfile = mode == SightMode.PROFILE
         when {
             state.isFinished -> change(state.copy(line = place, isProfile = isProfile, isFinished = false))
@@ -261,7 +317,26 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     /** Shows what can be seen from a place. */
     fun lookFrom(longitude: Double, latitude: Double) {
         mode = SightMode.VIEWSHED
-        change(state.copy(observer = listOf(longitude, latitude)))
+        change(state.copy(observer = listOf(longitude, latitude), isAntenna = false))
+    }
+
+    /** Whether the [mode] is about everything around one place. */
+    private val isView get() = mode == SightMode.VIEWSHED || mode == SightMode.ANTENNA
+
+    /** Whether the place on the map belongs to the [mode]. */
+    private val isOwnView get() = state.observer != null && isView && state.isAntenna == (mode == SightMode.ANTENNA)
+
+    /** Tenths of a degree are finer than anyone can point. */
+    private fun bearingTo(place: List<Double>): Double {
+        val observer = state.observer ?: return state.bearing
+        return ((Geodesic.between(observer[0], observer[1], place[0], place[1]).bearing * 10).roundToInt() / 10.0).mod(360.0)
+    }
+
+    /** The end of the beam's middle line, where the pointer can turn a fixed antenna. */
+    private fun aim(): DoubleArray? {
+        val observer = state.observer
+        if (observer == null || !state.isAntenna || !isFixed) return null
+        return DoubleArray(2).also { Geodesic.destination(observer[0], observer[1], state.bearing, antenna.radius, it) }
     }
 
     private fun place(x: Float, y: Float): List<Double>? =
@@ -273,7 +348,12 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
             val pixel = scene.view.toPixel(longitude, latitude)
             return hypot(pixel[0] - x, pixel[1] - y) <= touchRadius * pixelRatio
         }
-        if (mode == SightMode.VIEWSHED) return if (state.observer?.let { isAt(it[0], it[1]) } == true) OBSERVER else -1
+        if (isView) return when {
+            !isOwnView -> -1
+            state.observer?.let { isAt(it[0], it[1]) } == true -> OBSERVER
+            aim()?.let { isAt(it[0], it[1]) } == true -> AIM
+            else -> -1
+        }
         if (state.isProfile != (mode == SightMode.PROFILE)) return -1
         return (state.line.size / 2 - 1 downTo 0).firstOrNull { isAt(state.line[2 * it], state.line[2 * it + 1]) } ?: -1
     }
@@ -313,7 +393,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     /** Takes everything off the map. */
     fun clear() {
         cancelUnfinished()
-        if (!isEmpty) change(State())
+        if (!isEmpty) change(State(bearing = state.bearing))
     }
 
     private fun change(next: State) {
@@ -394,22 +474,22 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
             view = null
             showPicture()
         } else {
-            val old = view?.question
-            val isSame = old != null && old.terrain === source && old.observer == observer && old.height == observerHeight &&
-                old.radius == radius && old.isRadar == isRadar && old.targetHeight == targetHeight
-            if (!isSame || views.isBusy) views.ask(ViewQuestion(source, observer, observerHeight, radius, isRadar, targetHeight))
+            val isAntenna = state.isAntenna
+            val question = with(if (isAntenna) antenna else eye) {
+                ViewQuestion(source, observer, height, radius, isAntenna || isRadar, targetHeight, isAntenna, if (isAntenna) beam else AntennaBeam())
+            }
+            if (view?.question != question || views.isBusy) views.ask(question)
         }
     }
 
     private suspend fun look(question: ViewQuestion): ViewAnswer = with(question) {
         val refraction = if (isRadar) Refraction.RADAR else Refraction.LIGHT
-        // The answer before is good for every height of the target.
-        val last = view?.question
-        val isKnown = last != null && last.terrain === terrain && last.observer == observer && last.height == height &&
-            last.radius == radius && last.isRadar == isRadar
-        val before = if (isKnown) view?.viewshed else null
-        val viewshed = before ?: Viewshed.of(terrain, observer[0], observer[1], height, radius, refraction)
-        val all = PI * radius * radius
+        // The answer before is good for every height of the target, and for every beam.
+        val last = view
+        val isKnown = last?.question?.copy(targetHeight = targetHeight, beam = beam) == question
+        val before = if (isKnown) last?.viewshed else null
+        val viewshed = (before ?: Viewshed.of(terrain, observer[0], observer[1], height, radius, refraction))?.within(beam)
+        val all = PI * radius * radius * beam.width / 360
         val hidden = viewshed?.area(Sight.HIDDEN, targetHeight) ?: 0.0
         val seen = viewshed?.area(Sight.VISIBLE, targetHeight) ?: 0.0
         ViewAnswer(this, viewshed, seen, (all - seen - hidden).coerceAtLeast(0.0))
@@ -418,7 +498,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     private fun profileChanged() {
         val profile = profile
         sight = if (profile != null && profile.isStraight && !state.isProfile) {
-            profile.lineOfSight(observerHeight, targetHeight, refraction)
+            profile.lineOfSight(eye.height, eye.targetHeight, refraction)
         } else {
             null
         }
@@ -441,7 +521,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
             oldPicture = null
             return
         }
-        next.name = "Viewshed"
+        next.name = if (state.isAntenna) "Antenna coverage" else "Viewshed"
         scene.addRaster(next)
         if (last == null) return
         last.name = ""
@@ -463,7 +543,19 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         layer.clear()
         val observer = state.observer
         if (observer != null) {
-            layer.add(Shape(EllipseForm(observer[0], observer[1], radius), ShapeStyle(LINE_RGB, lineWidth = 1.5f, fillOpacity = 0f)))
+            val aim = aim()
+            val far = if (state.isAntenna) antenna.radius else eye.radius
+            val edge = if (aim == null) {
+                EllipseForm(observer[0], observer[1], far)
+            } else {
+                SectorForm(observer[0], observer[1], 0.0, far, state.bearing - beamWidth / 2, beamWidth)
+            }
+            layer.add(Shape(edge, ShapeStyle(LINE_RGB, lineWidth = 1.5f, fillOpacity = 0f)))
+            if (aim != null) {
+                val middle = LineForm(doubleArrayOf(observer[0], observer[1], aim[0], aim[1]))
+                layer.add(Shape(middle, ShapeStyle(LINE_RGB, lineWidth = 1.5f, dash = LineDash.DASHED), greatCircle = true))
+                addDot(aim[0], aim[1], LINE_RGB)
+            }
             addDot(observer[0], observer[1], LINE_RGB)
         }
         val line = line()
@@ -527,7 +619,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         return when (mode) {
             SightMode.LINE -> if (state.isProfile) "" else describeSight()
             SightMode.PROFILE -> if (state.isProfile) describeProfile() else ""
-            SightMode.VIEWSHED -> describeView()
+            SightMode.VIEWSHED, SightMode.ANTENNA -> if (isOwnView) describeView() else ""
         }
     }
 
@@ -558,12 +650,13 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     }
 
     private fun describeView(): String {
-        if (state.observer == null) return ""
-        val view = view ?: return "Working"
-        val viewshed = view.viewshed ?: return "The height of the ground is not known at the observer"
-        val all = PI * viewshed.radius * viewshed.radius
+        val name = if (state.isAntenna) "antenna" else "observer"
+        // The answer before can still be about the other kind.
+        val view = view?.takeIf { it.question.isAntenna == state.isAntenna } ?: return "Working"
+        val viewshed = view.viewshed ?: return "The height of the ground is not known at the $name"
+        val all = PI * viewshed.radius * viewshed.radius * viewshed.beam.width / 360
         fun percent(area: Double) = "${(area / all * 100).roundToInt()} %"
-        return "${percent(view.seen)} visible, ${MeasureUnits.METRIC.area(view.seen)}\nThe observer stands at ${metres(viewshed.groundHeight)}" +
+        return "${percent(view.seen)} ${if (state.isAntenna) "covered" else "visible"}, ${MeasureUnits.METRIC.area(view.seen)}\nThe $name stands at ${metres(viewshed.groundHeight)}" +
             // The edge of the circle cuts through cells, which is not worth a line.
             if (view.unknown > all * 0.02) "\nNot known for ${percent(view.unknown)}, because heights are missing" else ""
     }
@@ -591,6 +684,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     /** Everything the page shows about the tool, as JSON. */
     fun describe(): String =
         """{"mode":"${mode.name}","observer":$observerHeight,"target":$targetHeight,"radius":${radius / 1000},"radar":$isRadar,""" +
+            """"fixed":$isFixed,"bearing":$bearing,"width":$beamWidth,"lowest":$lowestAngle,"highest":$highestAngle,""" +
             """"canUndo":$canUndo,"canRedo":$canRedo,"isEmpty":$isEmpty,"isDrawing":${!state.isFinished},""" +
             """"revision":$revision,"result":"${result.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}"}"""
 
@@ -617,6 +711,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         const val LINE_RGB = 0xFFD166
 
         private const val OBSERVER = -2
+        private const val AIM = -3
         private const val CLICK_PIXELS = 5
         private const val MAX_UNDO = 100
         private const val MAX_LINE_POINTS = 500

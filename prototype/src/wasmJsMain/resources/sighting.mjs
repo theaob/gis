@@ -5,6 +5,7 @@ const MODES = [
   ["LINE", "Line of sight", "Click the observer, then the target. Drag them to look from somewhere else."],
   ["PROFILE", "Profile", "Click for each point. Right-click or click the last one again to finish, Esc cancels."],
   ["VIEWSHED", "Viewshed", "Click where the observer is. Green can be seen, dark is hidden. Drag the point to move it."],
+  ["ANTENNA", "Antenna", "Click where the antenna stands. Green is covered, dark is not. Drag the point to move it, and the end of the dashed line to turn it."],
 ];
 // In the order of Sight in the raster module.
 const GROUND = [["#3ddc97", "Visible"], ["#ff7a6b", "Hidden"], ["#b4cbd6", "Not known"]];
@@ -24,6 +25,7 @@ const STYLE = `
   #sighting .row { display: flex; flex-wrap: wrap; gap: 8px; }
   #sighting .row button { flex: 1 0 auto; padding: 0 10px; }
   #sighting .modes { gap: 0; flex-wrap: nowrap; }
+  #sighting .modes button { padding: 0 4px; font-size: 14px; }
   #sighting .modes button { margin-right: -1px; }
   #sighting label { justify-content: space-between; }
   #sighting input {
@@ -57,10 +59,15 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
       `<button data-mode="${id}">${name}</button>`).join("")}</div>
     <p class="hint"></p>
     <p class="result" role="status"></p>
-    <label data-for="LINE VIEWSHED">Observer above ground, m <input data-value="observer" type="number" min="0" step="any"></label>
-    <label data-for="LINE VIEWSHED">Target above ground, m <input data-value="target" type="number" min="0" step="any"></label>
-    <label data-for="VIEWSHED">Radius, km <input data-value="radius" type="number" min="0.1" max="500" step="any"></label>
-    <label data-for="LINE VIEWSHED">Seen by <select><option value="">Eye or camera</option><option value="radar">Radar</option></select></label>
+    <label data-for="ANTENNA">Antenna <select data-value="fixed"><option value="">Rotating, full circle</option><option value="fixed">Fixed, one sector</option></select></label>
+    <label data-for="LINE VIEWSHED ANTENNA"><span class="who"></span> <input data-value="observer" type="number" min="0" step="any"></label>
+    <label data-for="LINE VIEWSHED ANTENNA">Target above ground, m <input data-value="target" type="number" min="0" step="any"></label>
+    <label data-for="VIEWSHED ANTENNA">Radius, km <input data-value="radius" type="number" min="0.1" max="500" step="any"></label>
+    <label data-for="ANTENNA" data-fixed>Direction, ° from north <input data-value="bearing" type="number" step="any"></label>
+    <label data-for="ANTENNA" data-fixed>Beam width, ° <input data-value="width" type="number" min="0.1" max="360" step="any"></label>
+    <label data-for="ANTENNA">Lowest beam angle, ° <input data-value="lowest" type="number" min="-90" max="90" step="any"></label>
+    <label data-for="ANTENNA">Highest beam angle, ° <input data-value="highest" type="number" min="-90" max="90" step="any"></label>
+    <label data-for="LINE VIEWSHED">Seen by <select data-value="radar"><option value="">Eye or camera</option><option value="radar">Radar</option></select></label>
     <div class="row"><button data-key="UNDO">Undo</button><button data-key="REDO">Redo</button><button data-key="REMOVE">Clear</button></div>`;
   parent.append(panel);
 
@@ -76,11 +83,12 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
   const field = name => one(`[data-value=${name}]`);
   all("[data-mode]").forEach(mode => mode.onclick = () => map.chooseSightingMode(mode.dataset.mode));
   all("[data-key]").forEach(key => key.onclick = () => map.sightingKey(key.dataset.key));
-  one("select").onchange = event => map.chooseSightingRadar(event.target.value === "radar");
-  all("input").forEach(input => input.onchange = () => {
+  field("radar").onchange = event => map.chooseSightingRadar(event.target.value === "radar");
+  all("input, [data-value=fixed]").forEach(input => input.onchange = () => {
     const state = JSON.parse(map.sightingState());
     const value = name => field(name).value === "" ? state[name] : field(name).valueAsNumber;
     map.chooseSightingHeights(value("observer"), value("target"), value("radius"));
+    if (state.mode === "ANTENNA") map.chooseSightingBeam(field("fixed").value === "fixed", ...["bearing", "width", "lowest", "highest"].map(value));
     // Shows what became of a value that is too large.
     shown = "";
   });
@@ -118,11 +126,13 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
       shown = text;
       const state = JSON.parse(text);
       all("[data-mode]").forEach(mode => mode.setAttribute("aria-pressed", mode.dataset.mode === state.mode));
-      all("[data-for]").forEach(label => label.hidden = !label.dataset.for.includes(state.mode));
+      all("[data-for]").forEach(label => label.hidden = !label.dataset.for.includes(state.mode) || "fixed" in label.dataset && !state.fixed);
+      one(".who").textContent = `${state.mode === "ANTENNA" ? "Antenna" : "Observer"} above ground, m`;
       one(".hint").textContent = MODES.find(([id]) => id === state.mode)[2];
       if (one(".result").textContent !== state.result) one(".result").textContent = state.result;
-      for (const name of ["observer", "target", "radius"]) if (document.activeElement !== field(name)) field(name).value = state[name];
-      one("select").value = state.radar ? "radar" : "";
+      for (const name of ["observer", "target", "radius", "bearing", "width", "lowest", "highest"]) if (document.activeElement !== field(name)) field(name).value = state[name];
+      field("radar").value = state.radar ? "radar" : "";
+      field("fixed").value = state.fixed ? "fixed" : "";
       one("[data-key=UNDO]").disabled = !state.canUndo;
       one("[data-key=REDO]").disabled = !state.canRedo;
       one("[data-key=REMOVE]").disabled = state.isEmpty;
@@ -132,7 +142,7 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     const version = `${chart.dataset.revision} ${chart.dataset.mode} ${innerWidth} ${ratio()}`;
     if (version === drawn) return;
     drawn = version;
-    const read = chart.dataset.mode === "VIEWSHED" ? "" : map.sightingChart(600);
+    const read = ["VIEWSHED", "ANTENNA"].includes(chart.dataset.mode) ? "" : map.sightingChart(600);
     data = read ? JSON.parse(read) : null;
     if (data && !data.heights.some(height => height !== null)) data = null;
     pointed = -1;

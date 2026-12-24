@@ -21,7 +21,8 @@ import kotlin.time.TimeSource
  * a map with [picture].
  *
  * It keeps how high something must be above the ground to be seen, so one viewshed answers for every
- * height of the target.
+ * height of the target. It keeps the heights of the land too, so [within] can turn an antenna without
+ * looking at the land again.
  */
 public class Viewshed private constructor(
     /** Where the observer is. */
@@ -39,6 +40,12 @@ public class Viewshed private constructor(
     internal val reach: Int,
     /** For each cell from the north west, see [SightRays.needed]. */
     private val needed: FloatArray,
+    /** Metres above sea level of the ground in each cell. */
+    private val heights: FloatArray,
+    /** See [Refraction.drop]. */
+    private val drop: Double,
+    /** What the antenna covers. Without [within], everything. */
+    public val beam: AntennaBeam = AntennaBeam(),
 ) {
     internal val projection = AzimuthalEquidistant(longitude, latitude)
 
@@ -46,13 +53,35 @@ public class Viewshed private constructor(
     internal val size: Int get() = 2 * reach + 1
 
     /**
+     * What an antenna at the same place and height sees with this [beam]. What lies beside the beam
+     * counts as outside, as beyond the radius, and what lies above or below it is [Sight.HIDDEN].
+     *
+     * It takes no time, and the beam that this viewshed has already makes no difference.
+     */
+    public fun within(beam: AntennaBeam): Viewshed =
+        Viewshed(longitude, latitude, observerHeight, groundHeight, radius, cellSize, reach, needed, heights, drop, beam)
+
+    /**
      * Metres above the ground that something needs at a place to be seen, over the known heights. 0 if
-     * the ground itself can be seen, and null where the height is not known or outside the radius.
+     * the ground itself can be seen, and null where the height is not known, outside the radius or
+     * beside the beam. Above [beamTop], nothing is seen even so.
      */
     public fun neededHeight(longitude: Double, latitude: Double): Double? {
         val cell = cellAt(longitude, latitude)
         val value = if (cell < 0) Float.NaN else needed[cell]
-        return if (value.isNaN()) null else (if (value < 0) -1f - value else value).toDouble()
+        if (value.isNaN()) return null
+        val bottom = beam.lowSlope?.let { beamHeight(cell, it) } ?: 0.0
+        return max(bottom, (if (value < 0) -1f - value else value).toDouble())
+    }
+
+    /**
+     * Metres above the ground where the beam ends at a place, infinite without a limit. Below zero, the
+     * land rises above the beam. Null where [neededHeight] is.
+     */
+    public fun beamTop(longitude: Double, latitude: Double): Double? {
+        val cell = cellAt(longitude, latitude)
+        if (cell < 0 || needed[cell].isNaN()) return null
+        return beam.highSlope?.let { beamHeight(cell, it) } ?: Double.POSITIVE_INFINITY
     }
 
     /** Whether something can be seen that is [targetHeight] metres above the ground. */
@@ -64,6 +93,8 @@ public class Viewshed private constructor(
     internal fun sight(cell: Int, targetHeight: Float): Sight {
         val value = needed[cell]
         return when {
+            !beam.covers(cell % size - reach, reach - cell / size) -> Sight.UNKNOWN
+            !value.isNaN() && !isInBeam(cell, targetHeight) -> Sight.HIDDEN
             value >= 0f -> if (value <= targetHeight) Sight.VISIBLE else Sight.HIDDEN
             // Something on the way is not known. NaN also ends here.
             -1f - value > targetHeight -> Sight.HIDDEN
@@ -71,12 +102,26 @@ public class Viewshed private constructor(
         }
     }
 
-    /** Square metres where something of this height is [Sight.VISIBLE], [Sight.HIDDEN] or [Sight.UNKNOWN]. */
+    /** Whether the target is between the lower and the upper edge of the beam. */
+    private fun isInBeam(cell: Int, targetHeight: Float): Boolean {
+        val low = beam.lowSlope
+        val high = beam.highSlope
+        return (low == null || targetHeight >= beamHeight(cell, low) - SAME_HEIGHT) &&
+            (high == null || targetHeight <= beamHeight(cell, high) + SAME_HEIGHT)
+    }
+
+    /** Metres above the ground of a ray that leaves the antenna with this slope. */
+    private fun beamHeight(cell: Int, slope: Double): Double {
+        val distance = hypot((cell % size - reach).toDouble(), (reach - cell / size).toDouble()) * cellSize
+        return groundHeight + observerHeight + slope * distance + distance * distance * drop - heights[cell]
+    }
+
+    /** Square metres inside the radius and the sides of the beam where something of this height is [Sight.VISIBLE], [Sight.HIDDEN] or [Sight.UNKNOWN]. */
     public fun area(sight: Sight, targetHeight: Double = 0.0): Double {
         val target = targetHeight.toFloat()
         var count = 0
         for (y in -reach..reach) for (x in -reach..reach) {
-            if (isInside(x, y) && sight((y + reach) * size + x + reach, target) == sight) count++
+            if (isInside(x, y) && sight((reach - y) * size + x + reach, target) == sight) count++
         }
         return count * cellSize * cellSize
     }
@@ -85,14 +130,14 @@ public class Viewshed private constructor(
     public fun picture(targetHeight: Double = 0.0, style: ViewshedStyle = ViewshedStyle()): ViewshedPicture =
         ViewshedPicture(this, targetHeight, style)
 
-    internal fun isInside(x: Int, y: Int) = hypot(x.toDouble(), y.toDouble()) * cellSize <= radius
+    internal fun isInside(x: Int, y: Int) = beam.covers(x, y) && hypot(x.toDouble(), y.toDouble()) * cellSize <= radius
 
     private fun cellAt(longitude: Double, latitude: Double): Int {
         val way = Geodesic.between(this.longitude, this.latitude, longitude, latitude)
         if (!(way.distance <= radius)) return -1
         val x = floor(way.distance * sin(way.bearing * PI / 180) / cellSize + 0.5).toInt()
         val y = floor(way.distance * cos(way.bearing * PI / 180) / cellSize + 0.5).toInt()
-        return (reach - y) * size + reach + x
+        return if (beam.covers(x, y)) (reach - y) * size + reach + x else -1
     }
 
     public companion object {
@@ -143,7 +188,7 @@ public class Viewshed private constructor(
                 rays.trace(ray)
                 breaks.rest()
             }
-            return Viewshed(longitude, latitude, observerHeight, ground, radius, cellSize, reach, rays.needed)
+            return Viewshed(longitude, latitude, observerHeight, ground, radius, cellSize, reach, rays.needed, heights, refraction.drop)
         }
 
         /** Places all over the circle, to find the files there. */
