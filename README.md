@@ -558,9 +558,11 @@ in each frame:
 WorldWind gives each item its own drawing command. Neither the graphics driver nor the graphics card is in
 these numbers. WorldWind is a full 3D globe with terrain and tilted views, which AoB GIS does not have.
 
-On a Mac mini with an Apple M4, the browser version draws a million moving items in 5.6 ms per frame,
-with the whole world in view and one update per second for each item. With heading lines it takes
-11.9 ms, and with the labels of all items as well, 20 to 30 ms.
+On a Mac mini with an Apple M4, the browser version draws a million moving items in 4.6 ms per frame,
+with the whole world in view, military symbols and one update per second for each item. With heading
+lines it takes 8.3 ms, and with the labels of all items as well, 15 ms. These are averages at 1920 x 1032
+pixels, measured on 24 December 2026 with up to two frames under way at once. One frame alone takes
+longer from its start until it is finished: about 16 ms, or 22 ms with heading lines.
 
 ## Known limits of 0.1
 
