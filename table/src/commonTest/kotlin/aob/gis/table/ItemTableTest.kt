@@ -235,4 +235,29 @@ class ItemTableTest {
         assertEquals(0, selection.size)
         assertEquals(-1, selection.step(1), "no rows before the next refresh")
     }
+
+    @Test
+    fun manyItemsArePickedAtOnce() {
+        var changes = 0
+        val selection = ItemSelection(table) { changes++ }
+        table.sort(name)
+        rows() // 1, 4, 2, 0, 3
+        selection.click(1)
+        selection.pick(intArrayOf(3, 0, 3))
+        assertContentEquals(intArrayOf(3, 0), selection.items)
+        assertEquals(-1, selection.current)
+        assertEquals(3, selection.firstRow())
+        selection.pick(intArrayOf(0, 4), PickMode.ADD)
+        assertContentEquals(intArrayOf(3, 0, 4), selection.items)
+        assertEquals(1, selection.firstRow())
+        selection.pick(intArrayOf(3, 2), PickMode.REMOVE)
+        assertContentEquals(intArrayOf(0, 4), selection.items)
+        assertFalse(3 in selection)
+        selection.pick(intArrayOf())
+        assertEquals(0, selection.size)
+        assertEquals(-1, selection.firstRow())
+        assertEquals(5, changes)
+        assertFailsWith<IllegalArgumentException> { selection.pick(intArrayOf(1, 5)) }
+        assertEquals(0, selection.size, "nothing is picked if one item does not exist")
+    }
 }
