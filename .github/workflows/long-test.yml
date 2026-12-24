@@ -1,0 +1,60 @@
+name: Long test
+
+# Runs the map for hours with a live feed and fails if its memory grows. GitHub stops a job after 6 hours, so
+# the full test of 8 hours needs a real computer. See "Run it for 8 hours" in README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to run, at most 330
+        default: "330"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: long-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, map: desktop }
+          - { runner: ubuntu-latest, map: browser }
+          # GitHub's Windows machines have no OpenGL for the desktop map. Edge brings its own.
+          - { runner: windows-latest, map: browser }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      # These machines have no graphics card, so there are fewer symbols than in the full test.
+      OPTIONS: --long-test --exit --items=5000 --only=${{ matrix.map }} --minutes=${{ inputs.minutes }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew --console=plain :prototype-desktop:app
+      - name: Run on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
+          xvfb-run -a -s "-screen 0 1600x1000x24" "prototype-desktop/build/apps/AoB GIS/bin/AoB GIS" $OPTIONS --browser-option=--use-angle=gl --browser-option=--ignore-gpu-blocklist
+      - name: Run on Windows
+        if: runner.os == 'Windows'
+        run: |
+          "prototype-desktop/build/apps/AoB GIS/AoB GIS.exe" $OPTIONS --browser-option=--use-angle=swiftshader --browser-option=--enable-unsafe-swiftshader 2>&1 | cat
+      - name: Show the report
+        if: ${{ !cancelled() }}
+        run: |
+          for file in "$HOME/AoB GIS measurements"/*.txt; do
+            { echo '```'; cat "$file"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=${{ matrix.map }}, ${{ runner.os }}::$(tr -d '\r' < "$file" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+          done

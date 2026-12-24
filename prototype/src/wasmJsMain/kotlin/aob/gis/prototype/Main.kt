@@ -18,6 +18,7 @@ internal lateinit var demo: Demo
     private set
 private lateinit var renderer: MapRenderer
 private var benchmark: Benchmark? = null
+private var longRun: LongRun? = null
 private var lastReport = ""
 private var lastFrame = Double.NaN
 
@@ -52,6 +53,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.terrain.update()
     demo.services.update(started.toInt())
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
+    longRun?.frameStarted(interval)
     demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
     demo.nowMillis = started.toInt()
     renderer.draw(lastDraw, demo.itemSize(pixelRatio.toFloat()), demo.iconScale())
@@ -289,6 +291,27 @@ fun benchmarkReport(): String = lastReport
 /** The step that the benchmark is at, for people. */
 @JsExport
 fun benchmarkProgress(): String = benchmark?.progress.orEmpty()
+
+/** Starts the test that runs for hours. See [LongRun]. */
+@JsExport
+fun startLongRun(name: String, minutes: Double) {
+    longRun = LongRun(demo, name, minutes, demo.itemCount)
+}
+
+/** True when the page has to clean up the memory, measure it and call [addLongRunReading]. */
+@JsExport
+fun longRunWantsReading(): Boolean = longRun?.wantsReading ?: false
+
+/** Takes the memory in bytes and returns the report so far. */
+@JsExport
+fun addLongRunReading(dataBytes: Double, programBytes: Double): String {
+    val run = longRun ?: return ""
+    run.addReading(dataBytes, programBytes)
+    return run.report()
+}
+
+@JsExport
+fun longRunProgress(): String = longRun?.progress.orEmpty()
 
 /** Frame rate and processor time since the last call, for display. */
 @JsExport
