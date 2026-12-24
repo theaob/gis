@@ -327,13 +327,16 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | Item list, 100,000 items sorted by a live value, twice per second | 8.3 ms | 29 ms |
 | The same, also filtered down to 25,000 | 4.5 ms | 15 ms |
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
-| GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.3 ms (4.1×) | 5.5 ms (11.5×) |
-| GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.7×) | 44 ms (6.1×) |
+| GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.9 ms (3.3×) | 4.9 ms (12.6×) |
+| GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.8×) | 43 ms (6.5×) |
 | Projection change, 10,000 shapes, Web Mercator / UTM / polar | 135 / 100 / 202 ms | 343 / 185 / 503 ms |
 | Changing one of 10,000 shapes, before the upload | 0.1 ms | 0.3 ms |
 | Finding the shape under the pointer among 10,000 | 0.2 ms | 0.2 ms |
 | Filling a polygon with 100,000 points | 34 ms | 52 ms |
 | Memory per 2D point (JTS: 45 bytes) | 16.7 bytes | |
+
+The two GeoJSON rows were measured again on 24 December 2026. The coastlines vary a lot between runs on
+the JVM, from 2.4× to 3.4×.
 
 AoB GIS reads properties only when you ask for them, which is part of its lead on features.
 
