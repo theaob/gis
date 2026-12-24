@@ -14,7 +14,7 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Desktop (OpenGL 3.3) | `./gradlew :prototype-desktop:runDesktop` |
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
-name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 8 on the desktop, and 0 shows
+name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 9 on the desktop, and 0 shows
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
@@ -160,7 +160,7 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 127 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 131 KB |
 | `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 132 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
@@ -186,6 +186,10 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
   with standard parallels 10 degrees north and south of it. Give the parallels yourself for a national grid, for example
   `LambertConformalConic(10.0, 52.0, 35.0, 65.0, 4_000_000.0, 2_800_000.0)` for the parameters of EPSG:3034. On
   `AzimuthalEquidistant(29.0, 41.0)`, every distance and direction from that place is true, up to 15,000 km.
+- **Sea charts.** On `Mercator()` (EPSG:3395), a straight line keeps the same bearing all the way, which is the course a
+  ship steers. On `Gnomonic(-40.0, 45.0)`, a straight line is a great circle, the shortest way. It reaches 60 degrees
+  from that place, enough for one ocean. The earth is a little flattened, so the exact shortest way can lie up to 6 km
+  beside the line on a crossing of 8,700 km. Polar waters have `PolarStereographic`, and harbours UTM.
 - **The graphics card moves the items.** An update stores a position and a speed. Between updates
   the shader works out where each item is, so an item without news costs nothing.
 - **Coordinates go to the graphics card as 32-bit whole numbers**, accurate to about 1 cm anywhere
@@ -606,7 +610,7 @@ scene.clustering = null                                                      // 
 ./gradlew checkSizes                          # fails when the library or the web demo gets too large
 ```
 
-Projections are tested against PROJ to 1 mm, also all 5,222 systems of the `epsg` module and 790 datum shifts, MGRS against GEOTRANS, and WKB and WKT against JTS.
+Projections are tested against PROJ to 1 mm (the gnomonic one against its view from the centre of the earth), also all 5,222 systems of the `epsg` module and 790 datum shifts, MGRS against GEOTRANS, and WKB and WKT against JTS.
 
 Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 

@@ -6,7 +6,8 @@ import kotlin.math.abs
 
 /**
  * The true Mercator projection, for sea charts and countries at the equator. A straight line on it has
- * the same bearing everywhere. [WebMercator] is a simpler relative, which is a little off with bearings.
+ * the same bearing everywhere, so it is the way of a ship that keeps its course. [WebMercator] is a simpler
+ * relative, which is a little off with bearings. For the shortest way, there is [Gnomonic].
  *
  * It shows latitudes up to [MAX_LATITUDE] degrees.
  *

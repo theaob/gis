@@ -485,14 +485,17 @@ float steep(float value) {
     float s = x * x;
     return abs(x) < 0.1 ? x * (1.0 + s * (1.0 / 3.0 + s * (0.2 + s / 7.0))) : 0.5 * log((1.0 + x) / (1.0 - x));
 }
+bool isGnomonic() { return int(floats[4].x) == ${FlatForm.GNOMONIC.ordinal}; }
 // How much longer an arc is than its shadow, and how fast that changes with the cosine.
 float stretch(float cosine) {
+    if (isGnomonic()) return 1.0 / max(cosine, ${GlobeCamera.GNOMONIC_END});
     float down = 1.0 - cosine;
     if (down < 0.05) return 1.0 + down * (1.0 / 3.0 + down * (2.0 / 15.0 + down * (2.0 / 35.0 + down * 8.0 / 315.0)));
     float s = sqrt(max(1.0 - cosine * cosine, 1e-4));
     return atan(s, cosine) / s;
 }
 float stretchSlope(float cosine) {
+    if (isGnomonic()) return cosine < ${GlobeCamera.GNOMONIC_END} ? 0.0 : -1.0 / (cosine * cosine);
     float down = 1.0 - cosine;
     if (down < 0.05) return -(1.0 / 3.0 + down * (4.0 / 15.0 + down * (6.0 / 35.0 + down * 32.0 / 315.0)));
     return (cosine * stretch(cosine) - 1.0) / max(1.0 - cosine * cosine, 1e-4);
@@ -528,7 +531,7 @@ vec2 flatten(vec2 way, vec3 ball) {
         float halfTurn = sine(turn * 0.5);
         return floats[6].y * vec2(radius * sine(turn), 2.0 * exp(-h) * rise + 2.0 * radius * halfTurn * halfTurn);
     }
-    if (form == ${FlatForm.AZIMUTHAL.ordinal}) {
+    if (form == ${FlatForm.AZIMUTHAL.ordinal} || isGnomonic()) {
         float change = dot(floats[8].xyz, ball);
         float there = stretch(floats[8].z + change);
         float more = abs(change) < 0.02 ? stretchSlope(floats[8].z + change * 0.5) * change : there - floats[6].w;
@@ -546,7 +549,7 @@ vec2 flatten(vec2 way, vec3 ball) {
 // Below 0 for what the flat map leaves out.
 float onFlatMap(vec2 way, vec3 ball) {
     int form = int(floats[4].x);
-    if (form == ${FlatForm.AZIMUTHAL.ordinal}) return floats[8].z + dot(floats[8].xyz, ball) - floats[7].w;
+    if (form == ${FlatForm.AZIMUTHAL.ordinal} || isGnomonic()) return floats[8].z + dot(floats[8].xyz, ball) - floats[7].w;
     if (form != ${FlatForm.CONIC.ordinal}) return floats[5].w - abs(way.x);
     float east = way.x - conicTurns(way.x) + floats[7].x;
     return min(floats[5].w - abs(east), floats[7].z * (floats[3].x + way.y) + floats[7].y);

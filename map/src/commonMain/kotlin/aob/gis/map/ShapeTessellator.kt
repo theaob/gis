@@ -2,6 +2,7 @@ package aob.gis.map
 
 import aob.gis.geometry.Triangulator
 import aob.gis.projection.AzimuthalEquidistant
+import aob.gis.projection.Gnomonic
 import aob.gis.projection.Geodesic
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.PolarStereographic
@@ -338,7 +339,7 @@ internal class ShapeTessellator(private val projection: Projection, private val 
         val bounds = projection.bounds
         val area = projection.area
         when (projection) {
-            is AzimuthalEquidistant, is PolarStereographic -> {
+            is AzimuthalEquidistant, is Gnomonic, is PolarStereographic -> {
                 val radius = bounds.width / 2
                 val steps = 720
                 val ring = DoubleArray(2 * steps) {

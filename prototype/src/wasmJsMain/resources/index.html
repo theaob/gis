@@ -194,7 +194,7 @@
 
   const element = id => document.getElementById(id);
   const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
-  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic", "Lambert cylindrical", "Geographic", "Lambert conformal conic", "Azimuthal equidistant"];
+  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic", "Lambert cylindrical", "Geographic", "Lambert conformal conic", "Azimuthal equidistant", "Mercator (constant bearing)", "Gnomonic (great circles)"];
   // Add ?items=20000 to the address to try another number of items.
   const MAX_ITEMS = 2e6;
   let items = Math.max(1, Math.min(MAX_ITEMS, Number(new URLSearchParams(location.search).get("items")) || 100000));

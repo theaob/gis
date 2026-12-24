@@ -3,8 +3,10 @@ package aob.gis.map
 import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
 import aob.gis.projection.Geodesic
+import aob.gis.projection.Gnomonic
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
+import aob.gis.projection.Mercator
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
@@ -25,6 +27,7 @@ class ShapeLayerTest {
         PolarStereographic.ARCTIC, PolarStereographic.ANTARCTIC, LambertCylindrical(),
         LambertConformalConic.around(29.0, 41.0), LambertConformalConic.around(-170.0, -70.0),
         AzimuthalEquidistant(29.0, 41.0), AzimuthalEquidistant(179.0, -20.0), AzimuthalEquidistant(-100.0, 90.0),
+        Mercator(), Gnomonic(29.0, 41.0), Gnomonic(179.0, -20.0),
     )
     private val noOutline = ShapeStyle(lineWidth = 0f)
 
@@ -123,7 +126,7 @@ class ShapeLayerTest {
 
     @Test
     fun areasAtTheEdgeOfADiscOrAFanEndThere() {
-        val ending = projections.filter { it is AzimuthalEquidistant || it is PolarStereographic || it is LambertConformalConic }
+        val ending = projections.filter { it is AzimuthalEquidistant || it is Gnomonic || it is PolarStereographic || it is LambertConformalConic }
         // Around the opposite side of the earth from 29, 41, which the round map leaves out.
         checkSector(SectorForm(-151.0, -41.0, 0.0, 8_000_000.0, 0.0, 360.0), "opposite circle", ending)
         checkSector(SectorForm(-151.0, -41.0, 0.0, 3_000_000.0, 0.0, 360.0), "hidden circle", ending)
