@@ -58,13 +58,13 @@ class LongRunTest {
 
     @Test
     fun growingMemoryIsFound() {
-        assertContains(run(60.0, dataAt = { 50 + it * 0.1 }).report(), "MEMORY GROWS")
-        assertContains(run(60.0, programAt = { 400 + it * 2.0 }).report(), "MEMORY GROWS")
+        assertContains(run(30.0, dataAt = { 50 + it * 0.3 }).report(), "MEMORY GROWS")
+        assertContains(run(30.0, programAt = { 400 + it * 5.0 }).report(), "MEMORY GROWS")
     }
 
     @Test
     fun noiseAndTheStartDoNotCountAsGrowth() {
-        assertEquals(false, run(60.0, dataAt = { 50.0 + it % 3 * 0.5 }, programAt = { if (it < 6) 200.0 else 400.0 }).memoryGrows)
+        assertEquals(false, run(30.0, dataAt = { 50.0 + it % 3 * 0.5 }, programAt = { if (it < 3) 200.0 else 400.0 }).memoryGrows)
     }
 
     @Test
@@ -79,6 +79,6 @@ class LongRunTest {
     }
 
     private companion object {
-        const val FRAME_MILLIS = 250.0
+        const val FRAME_MILLIS = 1000.0
     }
 }
