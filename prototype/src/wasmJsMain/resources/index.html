@@ -111,6 +111,7 @@
   </div>
   <div class="tool-group" role="group" aria-label="Tools">
     <button id="draw" class="tool" data-tip="Draw shapes" aria-label="Draw shapes" aria-pressed="false" aria-controls="drawing" disabled><svg aria-hidden="true"><use href="icons.svg#draw"/></svg></button>
+    <button id="select" class="tool" data-tip="Select items in an area" aria-label="Select items in an area" aria-pressed="false" aria-controls="selecting" disabled><svg aria-hidden="true"><use href="icons.svg#select-area"/></svg></button>
   </div>
   <p id="status" role="status">Loading the map</p>
   <div class="tool-group" role="group" aria-label="Panels">
@@ -164,6 +165,7 @@
 <script type="module">
   import { setupDrawing } from "./drawing.mjs";
   import { createList } from "./list.mjs";
+  import { setupSelecting } from "./selecting.mjs";
   import { setupTips } from "./toolbar.mjs";
 
   const element = id => document.getElementById(id);
@@ -437,10 +439,10 @@
     group.onclick = () => setGrouped(!grouped);
 
     // The tools that take the pointer from the map, each with its button. Only one is on at a time.
-    const drawButton = element("draw");
-    const toolButtons = [drawButton];
+    const toolButtons = [element("draw"), element("select")];
     const pointerTools = [
-      setupDrawing(map, canvas, drawButton, element("left"), () => ratio),
+      setupDrawing(map, canvas, element("draw"), element("left"), () => ratio),
+      setupSelecting(map, canvas, element("select"), element("left"), () => ratio, () => list.showPicked()),
     ];
     const activeTool = () => pointerTools.find(tool => tool.active);
     function use(tool) {

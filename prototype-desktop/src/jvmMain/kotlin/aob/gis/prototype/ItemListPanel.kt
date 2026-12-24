@@ -228,6 +228,14 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         updateView()
     }
 
+    /** Shows what was picked on the map. */
+    fun showPicked() {
+        if (!isVisible) return
+        val row = list.selection.firstRow()
+        if (row >= 0) grid.scrollRectToVisible(grid.getCellRect(row, 0, true))
+        updateView()
+    }
+
     /** Keeps the rows where they are for a moment, so that a click never lands on another item. */
     private fun holdRows() {
         lastPointer = System.currentTimeMillis()

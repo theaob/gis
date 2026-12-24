@@ -79,6 +79,7 @@ public class MapRenderer(
     private val lineVersions = IntArray(scene.lines.size)
     private val itemBuffer = device.createBuffer(flat.item)
     private val quadBuffer = device.createBuffer(quadPipeline)
+    private val outlineBuffer = device.createBuffer(quadPipeline)
 
     /** What the graphics card has of a layer of shapes. */
     private class ShapeBuffers(val records: Int, val texts: Int) {
@@ -199,6 +200,15 @@ public class MapRenderer(
             floats[7] = highlights.scale(iconScale)
             device.draw(pipelines.item, highlightBuffer, highlights.drawnCount, ints, floats)
         }
+        scene.areaSelector?.let(::drawOutline)
+    }
+
+    private fun drawOutline(selector: AreaSelector) {
+        selector.build()
+        if (selector.quadCount == 0) return
+        replaceBuffer(outlineBuffer, selector.quads, selector.quadCount * ItemLabels.QUAD_SIZE)
+        device.bindTexture(iconTexture)
+        device.draw(quadPipeline, outlineBuffer, selector.quadCount, ints, floats)
     }
 
     /** False if the globe fills the screen, far from its edge. */

@@ -1,6 +1,8 @@
 package aob.gis.prototype
 
 import aob.gis.drawing.DrawingTool
+import aob.gis.map.AreaTool
+import aob.gis.table.PickMode
 import java.awt.Color
 import java.awt.Dimension
 import java.awt.Graphics
@@ -66,6 +68,9 @@ internal class MapToolBar(
         })
         main.addGap()
         main.add(toggle("draw", "Draw shapes (D)", { demo.drawing.isActive }) { demo.use(if (demo.drawing.isActive) null else demo.drawing) })
+        main.add(toggle("select-area", "Select items in an area (A)", { demo.selecting.isActive }) {
+            demo.use(if (demo.selecting.isActive) null else demo.selecting)
+        })
         main.add(status)
         main.add(Box.createHorizontalGlue())
         main.add(toggle("debug", "Debug: number of symbols (+ and -) and updates (. and ,)", { debug.isVisible }) {
@@ -76,6 +81,7 @@ internal class MapToolBar(
 
         add(main)
         addDrawingLine()
+        addSelectingLine()
         update()
         Timer(100) { update() }.start()
     }
@@ -94,6 +100,31 @@ internal class MapToolBar(
         drawingLine.add(button("redo", "Redo (Y)", { editor.canRedo }) { demo.drawing.key(ToolKey.REDO) })
         drawingLine.add(button("delete", "Delete the selected shape (Delete)", { editor.selected >= 0 }) { demo.drawing.key(ToolKey.REMOVE) })
         drawingLine.add(button("examples", "Add examples (X)") { demo.drawing.addExamples() })
+    }
+
+    private fun addSelectingLine() {
+        val line = toolLine(demo.selecting)
+        val selecting = demo.selecting
+        val selector = selecting.selector
+        fun tool(icon: String, name: String, tool: AreaTool) =
+            line.add(toggle(icon, name, { selector.tool == tool }) { selector.tool = tool })
+        tool("rectangle", "Box: drag from corner to corner", AreaTool.BOX)
+        tool("circle", "Circle: drag from the centre outwards", AreaTool.CIRCLE)
+        tool("polygon", "Polygon: click for each corner, Enter finishes", AreaTool.POLYGON)
+        line.addGap()
+        fun mode(icon: String, name: String, mode: PickMode) =
+            line.add(toggle(icon, name, { selecting.mode == mode }) { selecting.mode = mode })
+        mode("select-new", "Highlight only the next area", PickMode.REPLACE)
+        mode("select-add", "Add the next area (Shift)", PickMode.ADD)
+        mode("select-remove", "Take the next area out (Alt)", PickMode.REMOVE)
+        line.addGap()
+        line.add(button("undo", "Take back the last corner (Z)", { selector.cornerCount > 0 }) { selector.removeLastCorner() })
+        line.add(button("delete", "Clear highlights", { demo.list.selection.size > 0 }) { demo.list.selection.clear() })
+        line.add(JLabel().apply {
+            foreground = MUTED
+            border = BorderFactory.createEmptyBorder(0, 10, 0, 10)
+            updates += { text = "%,d highlighted".format(demo.list.selection.size) }
+        })
     }
 
     /** Adds an empty line for the settings of a tool. */

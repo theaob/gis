@@ -17,6 +17,8 @@ import aob.gis.map.MapView
 import aob.gis.map.MovingItems
 import aob.gis.map.PolygonForm
 import aob.gis.map.RectangleForm
+import aob.gis.map.ScreenBox
+import aob.gis.map.ScreenPolygon
 import aob.gis.map.Shape
 import aob.gis.map.ShapeLayer
 import aob.gis.projection.PolarStereographic
@@ -46,6 +48,7 @@ internal fun runBenchmarks(platform: String, landGeoJson: ByteArray) {
     labels(landGeoJson)
     aMillionItems(landGeoJson)
     grouping(landGeoJson)
+    selecting(landGeoJson)
     shapes()
     itemList(landGeoJson)
     parsing(landGeoJson)
@@ -201,6 +204,29 @@ private fun grouping(land: ByteArray) {
             clustering.groupCount.toDouble()
         }
         println("  Group 100,000 items, $place (${clustering.groupCount} groups): ${millis.rounded()} ms")
+    }
+}
+
+/** Finding the items in an area that covers most of the screen, and highlighting them on the map and in the list. */
+private fun selecting(land: ByteArray) {
+    val demo = Demo(land, Demo.ITEM_COUNT, 1920, 1080)
+    val box = ScreenBox(100f, 50f, 1820f, 1030f)
+    val polygon = ScreenPolygon(
+        FloatArray(40) {
+            val angle = 2 * PI * (it / 2) / 20
+            if (it % 2 == 0) 960 + 800 * cos(angle).toFloat() else 540 + 500 * sin(angle).toFloat()
+        },
+    )
+    for (globe in listOf(false, true)) {
+        if (globe) demo.scene.showGlobe()
+        for ((name, area) in listOf("a box" to box, "a polygon with 20 corners" to polygon)) {
+            val millis = measure {
+                demo.list.selection.pick(demo.scene.itemsIn(area, 500))
+                demo.list.selection.size.toDouble()
+            }
+            val place = if (globe) "3D globe" else "flat map"
+            println("  Select the items in $name among 100,000, $place (${demo.list.selection.size} found): ${millis.rounded()} ms")
+        }
     }
 }
 
