@@ -57,14 +57,15 @@ class LongRunTest {
     }
 
     @Test
-    fun growingMemoryIsFound() {
-        assertContains(run(30.0, dataAt = { 50 + it * 0.3 }).report(), "MEMORY GROWS")
-        assertContains(run(30.0, programAt = { 400 + it * 5.0 }).report(), "MEMORY GROWS")
-    }
+    fun growingDataIsFound() = assertContains(run(14.0, dataAt = { 50 + it * 0.3 }).report(), "MEMORY GROWS")
+
+    @Test
+    fun aGrowingProgramIsFound() = assertContains(run(14.0, programAt = { 400 + it * 5.0 }).report(), "MEMORY GROWS")
 
     @Test
     fun noiseAndTheStartDoNotCountAsGrowth() {
-        assertEquals(false, run(30.0, dataAt = { 50.0 + it % 3 * 0.5 }, programAt = { if (it < 3) 200.0 else 400.0 }).memoryGrows)
+        val run = run(18.0, dataAt = { 50.0 + it % 3 * 0.5 }, programAt = { if (it < 3) 200.0 else 400.0 })
+        assertEquals(false, run.memoryGrows)
     }
 
     @Test
