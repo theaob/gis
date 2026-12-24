@@ -8,6 +8,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -137,12 +138,16 @@ public class RasterLayer(
             if (!isInArea(tile)) return
             tile.lastUsed = frame
             updateGeometry(tile)
-            if (tile.isHidden || !isOnScreen(tile)) return
+            if (tile.isHidden) return
+            val isPictureOnScreen = isPictureOnScreen(tile)
+            if (!isPictureOnScreen && !isCapOnScreen(tile)) return
             // Far out, the first level of a source would need a huge number of tiny tiles.
             val levelsToGo = grid.minZoom - tile.zoom
             val texelUnits = if (isGlobe) tile.texelUnits * shrink(tile) else tile.texelUnits
             if (levelsToGo > 0 && texelUnits / (1 shl levelsToGo) < unitsPerPixel * MIN_REDUCTION) return
-            if (tile.zoom < TileGrid.MAX_ZOOM && (levelsToGo > 0 || texelUnits > maxTexelUnits)) {
+            // At a pole, the caps of all columns meet. They need no sharper pictures, which would be very many.
+            val isTooCoarse = isPictureOnScreen && texelUnits > maxTexelUnits
+            if (tile.zoom < TileGrid.MAX_ZOOM && (levelsToGo > 0 || isTooCoarse)) {
                 tile.split().forEach(::visit)
             } else {
                 select(tile)
@@ -188,7 +193,28 @@ public class RasterLayer(
             return minX < area.maxX && minX + size > area.minX && maxY > area.minY && maxY - size < area.maxY
         }
 
-        private fun isOnScreen(tile: RasterTile): Boolean = if (isGlobe) {
+        private fun isOnScreen(tile: RasterTile): Boolean = isPictureOnScreen(tile) || isCapOnScreen(tile)
+
+        /** Whether the part between the tile and a pole can be seen, see [RasterTile.hasNorthCap]. */
+        private fun isCapOnScreen(tile: RasterTile): Boolean =
+            tile.hasNorthCap && distanceToCap(tile, 1) <= reach || tile.hasSouthCap && distanceToCap(tile, -1) <= reach
+
+        /** On the same scale as [reach]. The [side] is 1 for the north and -1 for the south. */
+        private fun distanceToCap(tile: RasterTile, side: Int): Double {
+            val radians = GlobeCamera.RADIANS_PER_UNIT
+            val center = side * centerY * radians
+            val area = grid.projection.area
+            val edge = (if (side > 0) area.maxY else -area.minY) * GlobeCamera.DEGREES
+            val across = maxOf(distanceX(tile) - tile.halfWidth, 0.0) * radians
+            // The nearest point of the meridian at the side of the cap. A quarter around the world, it is the pole.
+            val nearest = if (across < PI / 2) atan2(sin(center), cos(center) * cos(across)) else PI / 2
+            val latitude = maxOf(nearest, edge)
+            val up = sin((latitude - center) / 2)
+            val aside = sin(across / 2)
+            return up * up + aside * aside * cos(center) * cos(latitude)
+        }
+
+        private fun isPictureOnScreen(tile: RasterTile): Boolean = if (isGlobe) {
             distanceOnGlobe(tile) <= reach
         } else {
             abs(tile.middleY - centerY) <= tile.halfHeight + halfHeight && distanceX(tile) <= tile.halfWidth + halfWidth

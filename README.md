@@ -179,6 +179,8 @@ scene.changeProjection(WebMercator, 1200)        // and unfolds again, into any 
   the globe, and `itemAt`, `shapeAt` and the drawing tools work as before.
 - **The graphics card does the bending.** It gets longitude and latitude, and a few numbers for each frame.
   Turning the globe sends no data again. The flat map has its own shaders, so it is as fast as without a globe.
+- **No holes at the poles.** Web Mercator pictures, such as most street maps, end at 85 degrees. On the globe,
+  their outermost pixels go on to the pole.
 - The earth is a smooth ball, seen from straight above with north up. Heights and a tilted view are not there yet.
 - With `MapRenderer`, the change runs by itself. If you draw in another way, call `scene.advanceGlobe` for each
   frame.
