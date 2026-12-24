@@ -1,12 +1,15 @@
 package aob.gis.map
 
+import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
 import aob.gis.projection.Geodesic
+import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
+import aob.gis.projection.forward
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.random.Random
@@ -20,6 +23,8 @@ class ShapeLayerTest {
     private val projections = listOf(
         WebMercator, Equirectangular, TransverseMercator.utm(35, true), TransverseMercator.utm(1, false),
         PolarStereographic.ARCTIC, PolarStereographic.ANTARCTIC, LambertCylindrical(),
+        LambertConformalConic.around(29.0, 41.0), LambertConformalConic.around(-170.0, -70.0),
+        AzimuthalEquidistant(29.0, 41.0), AzimuthalEquidistant(179.0, -20.0), AzimuthalEquidistant(-100.0, 90.0),
     )
     private val noOutline = ShapeStyle(lineWidth = 0f)
 
@@ -47,7 +52,9 @@ class ShapeLayerTest {
     }
 
     /** Compares a filled form with a test that knows nothing about projections. */
-    private fun checkInside(form: ShapeForm, name: String, isInside: (Double, Double) -> Boolean?) {
+    private fun checkInside(
+        form: ShapeForm, name: String, projections: List<Projection> = this.projections, isInside: (Double, Double) -> Boolean?,
+    ) {
         val random = Random(1)
         for (projection in projections) {
             val layer = ShapeLayer()
@@ -59,6 +66,7 @@ class ShapeLayerTest {
             while (tested < 1500) {
                 val longitude = random.nextDouble(projection.area.minX, projection.area.maxX)
                 val latitude = random.nextDouble(projection.area.minY, projection.area.maxY)
+                if (projection.forward(doubleArrayOf(longitude, latitude))[0].isNaN()) continue
                 val normal = degreesBetween(0.0, longitude)
                 val expected = isInside(normal, latitude) ?: continue
                 tested++
@@ -71,7 +79,7 @@ class ShapeLayerTest {
         }
     }
 
-    private fun checkSector(form: SectorForm, name: String) = checkInside(form, name) { longitude, latitude ->
+    private fun checkSector(form: SectorForm, name: String, on: List<Projection> = projections) = checkInside(form, name, on) { longitude, latitude ->
         val way = Geodesic.between(form.longitude, form.latitude, longitude, latitude)
         val turn = (way.bearing - form.startBearing).mod(360.0)
         val margin = form.outerRadius * 0.01
@@ -111,6 +119,20 @@ class ShapeLayerTest {
             if (edges.any { it < 0.2 }) null
             else x in 150.0..220.0 && latitude in 10.0..75.0 && !(x in 170.0..190.0 && latitude in 30.0..60.0)
         }
+    }
+
+    @Test
+    fun areasAtTheEdgeOfADiscOrAFanEndThere() {
+        val ending = projections.filter { it is AzimuthalEquidistant || it is PolarStereographic || it is LambertConformalConic }
+        // Around the opposite side of the earth from 29, 41, which the round map leaves out.
+        checkSector(SectorForm(-151.0, -41.0, 0.0, 8_000_000.0, 0.0, 360.0), "opposite circle", ending)
+        checkSector(SectorForm(-151.0, -41.0, 0.0, 3_000_000.0, 0.0, 360.0), "hidden circle", ending)
+        checkSector(SectorForm(-151.0, -41.0, 3_000_000.0, 8_000_000.0, 0.0, 360.0), "ring with a hidden hole", ending)
+        checkSector(SectorForm(-151.0, -41.0, 6_000_000.0, 9_000_000.0, 0.0, 360.0), "ring", ending)
+        checkSector(SectorForm(-151.0, -41.0, 2_000_000.0, 9_000_000.0, 100.0, 200.0), "sector", ending)
+        // This one used to take a minute on a fan.
+        checkSector(SectorForm(-43.8, -46.1, 0.0, 7_185_000.0, 0.0, 360.0), "southern circle", ending)
+        checkSector(SectorForm(-120.0, -60.0, 4_000_000.0, 9_900_000.0, 0.0, 360.0), "ring across the edge", ending)
     }
 
     @Test

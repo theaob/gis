@@ -1,7 +1,9 @@
 package aob.gis.map
 
 import aob.gis.geometry.Bounds
+import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
@@ -57,7 +59,7 @@ class RasterLayerTest {
     @Test
     fun everyPixelIsCoveredExactlyOnce() {
         for (grid in listOf(TileGrid.webMercator(), TileGrid.geographic())) {
-            for (projection in listOf(WebMercator, Equirectangular, TransverseMercator.utm(35, north = true), PolarStereographic.ARCTIC)) {
+            for (projection in listOf(WebMercator, Equirectangular, TransverseMercator.utm(35, north = true), PolarStereographic.ARCTIC, LambertConformalConic.around(29.0, 41.0), AzimuthalEquidistant(10.0, 41.0))) {
                 val layer = RasterLayer(TestSource(grid))
                 val scene = scene(layer, projection)
                 scene.view.lookAt(29.3, 60.7, 3111.0)
@@ -134,7 +136,7 @@ class RasterLayerTest {
     @Test
     fun picturesLieWhereTheProjectionPutsThem() {
         val grid = TileGrid.webMercator(maxZoom = 3)
-        for (projection in listOf(PolarStereographic.ARCTIC, TransverseMercator.utm(35, north = true), Equirectangular)) {
+        for (projection in listOf(PolarStereographic.ARCTIC, TransverseMercator.utm(35, north = true), Equirectangular, LambertConformalConic.around(29.0, 41.0), AzimuthalEquidistant(10.0, 41.0))) {
             val layer = RasterLayer(TestSource(grid))
             val scene = scene(layer, projection)
             scene.view.lookAt(27.0, 55.0, 8000.0)
@@ -161,6 +163,29 @@ class RasterLayerTest {
                 }
             }
             assertTrue(checked > 10)
+        }
+    }
+
+    @Test
+    fun picturesEndAtTheEdgeOfAWholeMap() {
+        for (grid in listOf(TileGrid.webMercator(), TileGrid.geographic())) {
+            for (projection in listOf(LambertConformalConic.around(29.0, 41.0), LambertConformalConic.around(-170.0, -70.0), AzimuthalEquidistant(29.0, 41.0), AzimuthalEquidistant(-179.0, 0.0))) {
+                val layer = RasterLayer(TestSource(grid))
+                val scene = scene(layer, projection)
+                val shapes = scene.draw(layer)
+                var wrong = 0
+                var checked = 0
+                for (x in 3 until 1000 step 37) for (y in 3 until 800 step 41) {
+                    val place = scene.view.toGeographic(x + 0.37, y + 0.41)
+                    // Web Mercator has no pictures of the poles.
+                    if (abs(place[1]) > 84.0) continue
+                    val isOnMap = scene.view.toPixel(place[0], place[1]).let { hypot(it[0] - x - 0.37, it[1] - y - 0.41) < 1 }
+                    checked++
+                    if (shapes.coverage(x + 0.37f, y + 0.41f) != if (isOnMap) 1 else 0) wrong++
+                }
+                // The cells only follow the edge closely.
+                assertTrue(checked > 400 && wrong <= checked / 50, "${projection.name}: $wrong of $checked")
+            }
         }
     }
 

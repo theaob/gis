@@ -4,7 +4,9 @@ import aob.gis.geometry.Bounds
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
+import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
@@ -26,6 +28,8 @@ class MapSceneTest {
         PolarStereographic.ANTARCTIC,
         LambertCylindrical(),
         Equirectangular,
+        LambertConformalConic.around(29.0, 41.0),
+        AzimuthalEquidistant(29.0, 41.0),
     )
 
     private fun scene(items: MovingItems, projection: Projection = WebMercator) =
@@ -123,12 +127,27 @@ class MapSceneTest {
         for (latitude in listOf(5.0, 41.0, -75.0)) {
             view.changeProjection(WebMercator)
             view.lookAt(29.0, latitude, 200.0)
-            for (projection in listOf(LambertCylindrical(), Equirectangular, PolarStereographic.ups(latitude >= 0), WebMercator)) {
+            for (projection in listOf(LambertCylindrical(), Equirectangular, PolarStereographic.ups(latitude >= 0), LambertConformalConic.around(20.0, latitude), AzimuthalEquidistant(0.0, 10.0), WebMercator)) {
                 view.changeProjection(projection)
                 val center = view.toGeographic(500.0, 400.0)
                 assertTrue(abs(center[1] - latitude) < 1e-9, "${projection.name} moved to ${center[1]}")
             }
             assertEquals(200.0, view.metresPerPixel, 0.01)
+        }
+    }
+
+    @Test
+    fun aViewBesideTheMapFindsTheWayBack() {
+        val cone = LambertConformalConic.around(29.0, 41.0)
+        for (projection in listOf(cone, AzimuthalEquidistant(29.0, 41.0))) for (next in listOf(WebMercator, null)) {
+            val view = MapView(projection, 1000, 800)
+            view.zoom(4.0, 500.0, 400.0)
+            // Into the gap of the fan, or the corner beside the round map.
+            view.pan(if (projection === cone) 0.0 else 1e5, 1e5)
+            assertTrue(view.toGeographic(500.0, 400.0)[0].isNaN(), projection.name)
+            assertTrue(!projection.forward(view.middle())[0].isNaN(), projection.name)
+            if (next != null) view.changeProjection(next) else view.enterGlobe()
+            assertTrue(!view.toGeographic(500.0, 400.0)[0].isNaN(), projection.name)
         }
     }
 

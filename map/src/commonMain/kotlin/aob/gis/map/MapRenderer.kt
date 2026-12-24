@@ -450,7 +450,7 @@ public class MapRenderer(
         private const val UNIFORMS = """
 uniform ivec4 ints;
 #ifdef GLOBE
-uniform vec4 floats[6];
+uniform vec4 floats[9];
 #else
 uniform vec4 floats[3];
 #endif
@@ -485,6 +485,20 @@ float steep(float value) {
     float s = x * x;
     return abs(x) < 0.1 ? x * (1.0 + s * (1.0 / 3.0 + s * (0.2 + s / 7.0))) : 0.5 * log((1.0 + x) / (1.0 - x));
 }
+// How much longer an arc is than its shadow, and how fast that changes with the cosine.
+float stretch(float cosine) {
+    float down = 1.0 - cosine;
+    if (down < 0.05) return 1.0 + down * (1.0 / 3.0 + down * (2.0 / 15.0 + down * (2.0 / 35.0 + down * 8.0 / 315.0)));
+    float s = sqrt(max(1.0 - cosine * cosine, 1e-4));
+    return atan(s, cosine) / s;
+}
+float stretchSlope(float cosine) {
+    float down = 1.0 - cosine;
+    if (down < 0.05) return -(1.0 / 3.0 + down * (4.0 / 15.0 + down * (6.0 / 35.0 + down * 32.0 / 315.0)));
+    return (cosine * stretch(cosine) - 1.0) / max(1.0 - cosine * cosine, 1e-4);
+}
+float conicTurns(float east) { return 6.2831853 * floor((east + floats[7].x) / 6.2831853 + 0.5); }
+// For the ball, the third number is how far a place is below the middle of the screen.
 vec2 flatten(vec2 way, vec3 ball) {
     int form = int(floats[4].x);
     float halfNorth = sine(way.y * 0.5);
@@ -494,7 +508,26 @@ vec2 flatten(vec2 way, vec3 ball) {
     }
     if (form == ${FlatForm.GEOGRAPHIC.ordinal}) return way;
     if (form == ${FlatForm.EQUAL_AREA.ordinal}) return vec2(way.x * floats[4].z, sineDifference / floats[4].z);
-    if (form == ${FlatForm.LOCAL.ordinal}) return vec2(steep(ball.x), atan(ball.y, ball.z));
+    if (form == ${FlatForm.LOCAL.ordinal}) return vec2(steep(ball.x), atan(ball.y, 1.0 + ball.z));
+    if (form == ${FlatForm.CONIC.ordinal}) {
+        float halfWay = (way.y + floats[6].w) * 0.5;
+        float difference = 2.0 * cos(floats[3].x - floats[6].w + halfWay) * sine(halfWay);
+        float up = floats[6].x * steep(difference / max(1.0 - floats[6].z * (floats[6].z + difference), 1e-6));
+        float radius = exp(-up);
+        float h = up * 0.5;
+        float s = h * h;
+        // The hyperbolic sine, which would lose the digits of small numbers.
+        float rise = abs(h) < 0.5 ? h * (1.0 + s * (1.0 / 6.0 + s * (1.0 / 120.0 + s / 5040.0))) : 0.5 * (exp(h) - exp(-h));
+        float turn = floats[6].x * (way.x - conicTurns(way.x));
+        float halfTurn = sine(turn * 0.5);
+        return floats[6].y * vec2(radius * sine(turn), 2.0 * exp(-h) * rise + 2.0 * radius * halfTurn * halfTurn);
+    }
+    if (form == ${FlatForm.AZIMUTHAL.ordinal}) {
+        float change = dot(floats[8].xyz, ball);
+        float there = stretch(floats[8].z + change);
+        float more = abs(change) < 0.02 ? stretchSlope(floats[8].z + change * 0.5) * change : there - floats[6].w;
+        return vec2(dot(floats[6].xyz, ball), dot(floats[7].xyz, ball)) * there + vec2(floats[6].z, floats[7].z) * more;
+    }
     float side = form == ${FlatForm.NORTH_POLE.ordinal} ? 1.0 : -1.0;
     float halfAngle = 0.78539816 - side * (floats[3].x + way.y) * 0.5;
     float halfCosine = max(cos(halfAngle), 0.05);
@@ -504,6 +537,14 @@ vec2 flatten(vec2 way, vec3 ball) {
     float up = 2.0 * side * halfNorth / (centerCosine * halfCosine) + 2.0 * distance * halfEast * halfEast;
     return vec2(distance * sin(way.x), side * up);
 }
+// Below 0 for what the flat map leaves out.
+float onFlatMap(vec2 way, vec3 ball) {
+    int form = int(floats[4].x);
+    if (form == ${FlatForm.AZIMUTHAL.ordinal}) return floats[8].z + dot(floats[8].xyz, ball) - floats[7].w;
+    if (form != ${FlatForm.CONIC.ordinal}) return floats[5].w - abs(way.x);
+    float east = way.x - conicTurns(way.x) + floats[7].x;
+    return min(floats[5].w - abs(east), floats[7].z * (floats[3].x + way.y) + floats[7].y);
+}
 vec2 pixelsOf(vec2 units, out float near) {
     vec2 way = units * RADIANS;
     float cosLatitude = cos(floats[3].x + way.y);
@@ -511,9 +552,9 @@ vec2 pixelsOf(vec2 units, out float near) {
     float halfNorth = sine(way.y * 0.5);
     float back = 2.0 * cosLatitude * halfEast * halfEast;
     vec3 ball = vec3(
-        cosLatitude * sine(way.x), sine(way.y) + floats[3].y * back, 1.0 - 2.0 * halfNorth * halfNorth - floats[3].z * back
+        cosLatitude * sine(way.x), sine(way.y) + floats[3].y * back, -2.0 * halfNorth * halfNorth - floats[3].z * back
     );
-    near = min(ball.z - floats[4].w, floats[5].w - abs(way.x));
+    near = min(1.0 + ball.z - floats[4].w, onFlatMap(way, ball));
     vec2 place = ball.xy;
     if (floats[3].w < 1.0) {
         place = mix(flatten(way, ball) * floats[4].y, place, floats[3].w);

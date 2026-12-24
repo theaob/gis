@@ -21,9 +21,8 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         val attributes: List<Attribute>,
         val blends: Boolean,
         val ints: JsAny?,
-        val floats: JsAny?,
-        /** The array from its fourth `vec4` on, or null if it is shorter. */
-        val moreFloats: JsAny?,
+        /** The array from its first, fourth and seventh `vec4` on, or null where it is shorter. */
+        val floats: List<JsAny?>,
     )
     private class Texture(val texture: JsAny, val mipmaps: Boolean)
     private class Buffer(val buffer: JsAny, val vertexArray: JsAny)
@@ -41,7 +40,7 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         val program = linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader)
         pipelines += Pipeline(
             program, attributes, blends,
-            uniform(gl, program, "ints"), uniform(gl, program, "floats"), uniform(gl, program, "floats[3]"),
+            uniform(gl, program, "ints"), List(3) { uniform(gl, program, "floats[${3 * it}]") },
         )
         return pipelines.size - 1
     }
@@ -175,8 +174,7 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         useProgram(gl, target.program)
         setBlending(gl, target.blends)
         setInts(gl, target.ints, ints[0], ints[1], ints[2], ints[3])
-        setFloats(target.floats, floats, 0)
-        if (target.moreFloats != null && floats.size > 12) setFloats(target.moreFloats, floats, 12)
+        for (from in floats.indices step 12) target.floats[from / 12]?.let { setFloats(it, floats, from) }
         bindVertexArray(gl, buffers[buffer].vertexArray)
         drawInstances(gl, instances)
     }
