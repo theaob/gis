@@ -436,11 +436,23 @@
     group.disabled = false;
     group.onclick = () => setGrouped(!grouped);
 
+    // The tools that take the pointer from the map, each with its button. Only one is on at a time.
     const drawButton = element("draw");
-    const drawing = setupDrawing(map, canvas, drawButton, element("left"), () => ratio);
-    drawButton.disabled = false;
-    // True while a drag belongs to the drawing.
-    let draws = false;
+    const toolButtons = [drawButton];
+    const pointerTools = [
+      setupDrawing(map, canvas, drawButton, element("left"), () => ratio),
+    ];
+    const activeTool = () => pointerTools.find(tool => tool.active);
+    function use(tool) {
+      for (const other of pointerTools) if (other !== tool && other.active) other.setActive(false);
+      tool?.setActive(true);
+    }
+    toolButtons.forEach((button, i) => {
+      button.onclick = () => use(pointerTools[i].active ? null : pointerTools[i]);
+      button.disabled = false;
+    });
+    // True while a drag belongs to the active tool.
+    let isTools = false;
 
     const pointers = new Map();
     // The place where a press began, until it turns into a drag or a pinch.
@@ -454,10 +466,11 @@
       press = pointers.size ? null : [event.offsetX, event.offsetY];
       pointers.set(event.pointerId, [event.offsetX, event.offsetY]);
       endDrag();
-      if (drawing.active) {
+      const tool = activeTool();
+      if (tool) {
         // A second finger zooms the map instead.
-        if (pointers.size > 1) drawing.cancel();
-        draws = pointers.size === 1 && drawing.down(event);
+        if (pointers.size > 1) tool.cancel();
+        isTools = pointers.size === 1 && tool.down(event);
         return;
       }
       if (pointers.size > 1 || running) return;
@@ -472,14 +485,15 @@
     canvas.onpointercancel = event => {
       pointers.delete(event.pointerId);
       endDrag();
-      if (drawing.active) drawing.cancel();
-      draws = false;
+      activeTool()?.cancel();
+      isTools = false;
     };
     canvas.onpointerup = event => {
       pointers.delete(event.pointerId);
-      if (drawing.active) {
-        drawing.up(event);
-        draws = false;
+      const tool = activeTool();
+      if (tool) {
+        tool.up(event);
+        isTools = false;
         press = null;
         return;
       }
@@ -507,9 +521,10 @@
       map.pointAt(event.offsetX * ratio, event.offsetY * ratio);
       const last = pointers.get(event.pointerId);
       if (running) return;
-      if (drawing.active && pointers.size < 2) {
-        drawing.move(event);
-        if (!last || draws) return;
+      const tool = activeTool();
+      if (tool && pointers.size < 2) {
+        tool.move(event);
+        if (!last || isTools) return;
       }
       if (!last) {
         canvas.style.cursor = map.labelAt(event.offsetX * ratio, event.offsetY * ratio) >= 0 ? "move" : "";
@@ -549,11 +564,12 @@
     run.disabled = false;
     run.onclick = () => {
       running = true;
-      drawing.setActive(false);
+      use(null);
       // The benchmark draws every item.
       setGrouped(false);
       list.pause(true);
-      run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = true;
+      run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = true;
+      toolButtons.forEach(button => button.disabled = true);
       debugInputs.forEach(input => input.disabled = true);
       projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = true;
       element("report").hidden = true;
@@ -564,7 +580,8 @@
     function finish(report) {
       running = false;
       list.pause(false);
-      run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = drawButton.disabled = false;
+      run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = false;
+      toolButtons.forEach(button => button.disabled = false);
       debugInputs.forEach(input => input.disabled = false);
       projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = false;
       element("reportText").textContent = report;
@@ -583,13 +600,13 @@
       if (grouped && ratio !== groupedRatio) setGrouped(true);
       map.frame(time, canvas.width, canvas.height, ratio);
       showBackground();
-      drawing.update();
+      pointerTools.forEach(tool => tool.update());
       showTerrain();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();
         // Shown until the first drag.
-        element("hint").hidden = hasDragged || running || drawing.active || map.labelCount() === 0;
+        element("hint").hidden = hasDragged || running || activeTool() || map.labelCount() === 0;
         const speed = map.readStats();
         const groups = grouped ? `. ${map.groupCount()} groups` : "";
         status.title = status.textContent = running

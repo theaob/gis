@@ -282,7 +282,7 @@ private class MapCanvas(
         lastFrame = started
         demo.scene.view.resize(framebufferWidth, framebufferHeight)
         demo.background.update()
-        demo.drawing.update()
+        demo.tools.forEach(MapTool::update)
         demo.terrain.update()
         val running = benchmark
         if (running != null) {
@@ -342,10 +342,9 @@ private class FramePace {
     }
 }
 
-private val DRAWING_KEYS = mapOf(
-    KeyEvent.VK_D to DrawingKey.NEXT_TOOL, KeyEvent.VK_ENTER to DrawingKey.FINISH, KeyEvent.VK_ESCAPE to DrawingKey.CANCEL,
-    KeyEvent.VK_DELETE to DrawingKey.REMOVE, KeyEvent.VK_BACK_SPACE to DrawingKey.REMOVE, KeyEvent.VK_Z to DrawingKey.UNDO,
-    KeyEvent.VK_Y to DrawingKey.REDO, KeyEvent.VK_X to DrawingKey.EXAMPLES,
+private val TOOL_KEYS = mapOf(
+    KeyEvent.VK_ENTER to ToolKey.FINISH, KeyEvent.VK_ESCAPE to ToolKey.CANCEL, KeyEvent.VK_DELETE to ToolKey.REMOVE,
+    KeyEvent.VK_BACK_SPACE to ToolKey.REMOVE, KeyEvent.VK_Z to ToolKey.UNDO, KeyEvent.VK_Y to ToolKey.REDO,
 )
 
 private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, startMeasuring: () -> Unit) {
@@ -369,7 +368,8 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
         }
 
         override fun mouseClicked(event: MouseEvent) {
-            if (!SwingUtilities.isLeftMouseButton(event)) return
+            // A tool decides by itself what a click does.
+            if (!SwingUtilities.isLeftMouseButton(event) || demo.activeTool != null) return
             val scale = map.pixelRatio
             val item = demo.itemAt(event.x * scale, event.y * scale, clock.millis().toInt())
             if (item >= 0) list.pick(item, event)
@@ -409,7 +409,12 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
             if (event.keyCode == KeyEvent.VK_H) demo.showsHeadings = !demo.showsHeadings
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
-            DRAWING_KEYS[event.keyCode]?.let(demo::drawingKey)
+            TOOL_KEYS[event.keyCode]?.let(demo::press)
+            if (event.keyCode == KeyEvent.VK_D) {
+                demo.use(demo.drawing)
+                demo.drawing.nextTool()
+            }
+            if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, map.pixelRatio)
             val projection = event.keyCode - KeyEvent.VK_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)

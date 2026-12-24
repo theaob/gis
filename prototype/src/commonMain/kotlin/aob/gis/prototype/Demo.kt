@@ -90,6 +90,23 @@ class Demo(
         }
 
     val drawing = Drawing(scene, labelFont, pixelRatio)
+
+    /** Everything that can take the pointer from the map. */
+    val tools: List<MapTool> = listOf(drawing)
+    val activeTool: MapTool? get() = tools.firstOrNull { it.isActive }
+
+    /** Gives the pointer to one tool, or back to the map with null. */
+    fun use(tool: MapTool?) {
+        for (other in tools) if (other !== tool && other.isActive) other.activate(false)
+        if (tool != null && !tool.isActive) tool.activate(true)
+    }
+
+    /** Gives a key to the active tool. Without one, it belongs to the drawing, for example to undo. */
+    fun press(key: ToolKey) {
+        val isUsed = (activeTool ?: drawing).key(key)
+        if (!isUsed && key == ToolKey.CANCEL) use(null)
+    }
+
     val background = Background(scene) { if (projection != 0) changeProjection(0) }
     val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
 
