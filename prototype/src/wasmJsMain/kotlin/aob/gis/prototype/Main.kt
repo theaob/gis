@@ -50,7 +50,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.scene.view.resize(width, height)
     demo.background.update()
     demo.tools.forEach(MapTool::update)
-    demo.terrain.update()
+    demo.terrain.update(started.toInt())
     demo.services.update(started.toInt())
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     longRun?.frameStarted(interval)
@@ -132,11 +132,28 @@ fun openTerrain(isSample: Boolean) {
     terrainFiles.clear()
 }
 
-/** Heights in metres and their CSS colours, such as `0 #3f7d5a`, one per line from low to high. */
+/** The CSS gradient of the legend, and then its marks with their places from 0 to 1, one per line, such as `0.5 30°`. */
 @JsExport
-fun terrainLegend(): String = demo.terrain.legend.joinToString("\n") { (height, rgb) ->
-    "$height #${rgb.toString(16).padStart(6, '0')}"
+fun terrainLegend(): String = demo.terrain.legend?.let { legend ->
+    val stops = legend.colors.joinToString { (place, rgb) -> "#${rgb.toString(16).padStart(6, '0')} ${place * 100}%" }
+    (listOf("linear-gradient(to right, $stops)") + legend.marks.map { (place, text) -> "$place $text" }).joinToString("\n")
+}.orEmpty()
+
+/** The choices for contour lines, one per line. */
+@JsExport
+fun contourNames(): String = Terrain.CONTOURS.joinToString("\n")
+
+@JsExport
+fun chooseContours(index: Int) {
+    demo.terrain.contourChoice = index
 }
+
+@JsExport
+fun contourIndex(): Int = demo.terrain.contourChoice
+
+/** What the contour lines show, or an empty text. */
+@JsExport
+fun contourText(): String = demo.terrain.contourText
 
 @JsExport
 fun terrainCredit(): String = demo.terrain.credit
@@ -151,6 +168,10 @@ fun pointAt(x: Double, y: Double): Unit = demo.terrain.pointAt(x, y)
 /** The height under the pointer as text, or an empty text. */
 @JsExport
 fun terrainHeight(): String = demo.terrain.heightText
+
+/** The slope under the pointer as text, or an empty text. */
+@JsExport
+fun terrainSlope(): String = demo.terrain.slopeText
 
 @JsExport
 fun projectionIndex(): Int = demo.projection

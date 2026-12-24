@@ -24,7 +24,7 @@ class TerrainTest {
         val start = System.nanoTime()
         while (!condition()) {
             check(System.nanoTime() - start < 30e9) { "Nothing happened" }
-            update()
+            update(((System.nanoTime() - start) / 1_000_000).toInt())
             Thread.sleep(1)
         }
     }
@@ -54,17 +54,56 @@ class TerrainTest {
         val demo = Demo(land, itemCount = 1, width = 800, height = 600)
         demo.terrain.look = TerrainLook.RELIEF
         demo.terrain.open(sample(), "")
-        demo.terrain.updateUntil { demo.terrain.legend.isNotEmpty() }
+        demo.terrain.updateUntil { demo.terrain.legend != null }
         // The map moved to the Alps, so its middle has a height.
         demo.terrain.pointAt(400.0, 300.0)
         demo.terrain.updateUntil { demo.terrain.heightText.isNotEmpty() }
         assertContains(demo.terrain.heightText, Regex("""^\d+ m \(\d+ ft\)$"""))
         demo.terrain.look = TerrainLook.GRAY
-        demo.terrain.updateUntil { demo.terrain.legend.size == 2 }
-        assertTrue(demo.terrain.legend[1].first > 3000)
+        demo.terrain.updateUntil { demo.terrain.legend?.colors?.size == 2 }
+        assertTrue(demo.terrain.legend!!.marks.last().second.removeSuffix(" m").toInt() > 3000)
         demo.terrain.look = TerrainLook.HIDDEN
-        demo.terrain.update()
+        demo.terrain.update(0)
         assertEquals("", demo.terrain.heightText)
+    }
+
+    @Test
+    fun showsContourLinesWithoutTheTerrain() {
+        val demo = Demo(land, itemCount = 1, width = 800, height = 600)
+        val terrain = demo.terrain
+        terrain.contourChoice = 1
+        terrain.open(sample(), "credit")
+        terrain.updateUntil { terrain.contourText.isNotEmpty() }
+        assertEquals(TerrainLook.HIDDEN, terrain.look)
+        assertEquals("credit", terrain.credit)
+        assertContains(terrain.contourText, Regex("""^Contour lines every \d+ m$"""))
+        terrain.pointAt(400.0, 300.0)
+        terrain.updateUntil { terrain.slopeText.isNotEmpty() }
+        val layer = demo.layers.layers.single { it.name == "Contour lines" }
+        terrain.contourChoice = 0
+        assertTrue(!layer.isVisible)
+        // The layer list shows it again, with the interval of before.
+        layer.isVisible = true
+        assertEquals(1, terrain.contourChoice)
+
+        layer.opacity = 0.5f
+        terrain.open(sample(), "other")
+        terrain.updateUntil { terrain.credit == "other" }
+        assertEquals(0.5f, demo.layers.layers.single { it.name == "Contour lines" }.opacity)
+    }
+
+    @Test
+    fun theLegendsOfSlopesReachFromEndToEnd() {
+        val terrain = Demo(land, itemCount = 1, width = 800, height = 600).terrain
+        terrain.look = TerrainLook.SLOPE
+        terrain.open(sample(), "")
+        for (look in listOf(TerrainLook.SLOPE, TerrainLook.ASPECT)) {
+            terrain.look = look
+            terrain.updateUntil { terrain.legend != null }
+            val places = terrain.legend!!.colors.map { it.first }
+            assertEquals(places.sorted(), places)
+            assertEquals(listOf(0.0, 1.0), listOf(places.first(), places.last()))
+        }
     }
 
     @Test

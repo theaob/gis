@@ -37,7 +37,8 @@
   #terrainPanel[hidden], #terrainScale[hidden] { display: none; }
   #terrainPanel p { margin: 0; }
   #terrainBar { height: 12px; margin: 8px 0 4px; }
-  #terrainEnds { display: flex; justify-content: space-between; font-size: 13px; color: #b4cbd6; }
+  #terrainMarks { position: relative; height: 19px; font-size: 13px; color: #b4cbd6; }
+  #terrainMarks span { position: absolute; white-space: nowrap; }
   #left {
     position: absolute; z-index: 1; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px));
     display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 12px; pointer-events: none;
@@ -99,6 +100,7 @@
     <button id="globe" class="tool" data-tip="3D globe" aria-label="3D globe" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#globe"/></svg></button>
     <label class="tool" data-tip="Background"><svg aria-hidden="true"><use href="icons.svg#background"/></svg><select id="background" aria-label="Background" disabled></select></label>
     <label class="tool" data-tip="Terrain"><svg aria-hidden="true"><use href="icons.svg#terrain"/></svg><select id="terrain" aria-label="Terrain" disabled></select></label>
+    <label class="tool" data-tip="Contour lines"><svg aria-hidden="true"><use href="icons.svg#contours"/></svg><select id="contours" aria-label="Contour lines" disabled></select></label>
     <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF or DTED" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
     <button id="featuresButton" class="tool" data-tip="Data from a server: WFS" aria-label="Data from a server: WFS" aria-pressed="false" aria-controls="features" disabled><svg aria-hidden="true"><use href="icons.svg#features"/></svg></button>
     <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
@@ -153,9 +155,11 @@
   <p id="credit" hidden></p>
   <section id="terrainPanel" aria-label="Terrain" hidden>
     <p id="terrainHeight"></p>
+    <p id="terrainSlope"></p>
+    <p id="contourText"></p>
     <div id="terrainScale">
       <div id="terrainBar"></div>
-      <div id="terrainEnds"><span id="terrainLow"></span><span id="terrainHigh"></span></div>
+      <div id="terrainMarks"></div>
     </div>
   </section>
   <section id="item" aria-label="Selected item" hidden>
@@ -256,22 +260,32 @@
 
     const terrain = element("terrain");
     terrain.append(...map.terrainNames().split("\n").map((name, index) => new Option(name, index)));
-    terrain.disabled = false;
+    const contours = element("contours");
+    contours.append(...map.contourNames().split("\n").map((name, index) => new Option(name, index)));
+    terrain.disabled = contours.disabled = false;
     // Loading the terrain that comes with the demo waits until someone wants to see it.
     let terrainState = "none", sampleProblem = "";
     function openTerrain(files, isSample) {
       terrainState = "opened";
       sampleProblem = "";
-      if (terrain.value === "0") {
+      // The sample can be there for its contour lines alone.
+      if (terrain.value === "0" && !isSample) {
         terrain.value = 1;
         map.chooseTerrain(1);
       }
       files.forEach(([name, file]) => map.addTerrainFile(name, file));
       map.openTerrain(isSample);
     }
-    terrain.onchange = async () => {
+    terrain.onchange = () => {
       map.chooseTerrain(Number(terrain.value));
-      if (terrainState !== "none" || terrain.value === "0") return;
+      return loadSample();
+    };
+    contours.onchange = () => {
+      map.chooseContours(Number(contours.value));
+      return loadSample();
+    };
+    async function loadSample() {
+      if (terrainState !== "none" || (terrain.value === "0" && contours.value === "0")) return;
       terrainState = "loading";
       sampleProblem = "";
       try {
@@ -287,26 +301,33 @@
         terrainState = "none";
         sampleProblem = `The terrain could not be loaded: ${error.message}`;
       }
-    };
+    }
     let shownLegend = null;
     function showTerrain() {
-      const legend = map.terrainLegend(), isShown = map.terrainIndex() > 0;
+      const legend = map.terrainLegend(), isShown = map.terrainIndex() > 0 || map.contourIndex() > 0;
       element("terrainPanel").hidden = !isShown;
       // The layer list can hide the terrain and show it again.
       if (terrain.value !== String(map.terrainIndex())) terrain.value = map.terrainIndex();
+      if (contours.value !== String(map.contourIndex())) contours.value = map.contourIndex();
       if (!isShown) return;
       element("terrainHeight").textContent = map.terrainHeight() ? `Height ${map.terrainHeight()}` :
         terrainState === "loading" ? "Loading the terrain" : "Point at the terrain to see its height";
+      element("terrainSlope").textContent = map.terrainSlope() ? `Slope ${map.terrainSlope()}` : "";
+      element("contourText").textContent = map.contourText();
       if (legend === shownLegend) return;
       shownLegend = legend;
       element("terrainScale").hidden = !legend;
       if (!legend) return;
-      const stops = legend.split("\n").map(line => line.split(" "));
-      const low = Number(stops[0][0]), high = Number(stops.at(-1)[0]);
-      element("terrainBar").style.background = `linear-gradient(to right, ${
-        stops.map(([height, color]) => `${color} ${(height - low) / (high - low) * 100}%`).join(", ")})`;
-      element("terrainLow").textContent = `${low} m`;
-      element("terrainHigh").textContent = `${high} m`;
+      const [colors, ...marks] = legend.split("\n");
+      element("terrainBar").style.background = colors;
+      element("terrainMarks").replaceChildren(...marks.map(line => {
+        const [, place, text] = line.match(/^(\S+) (.*)$/), mark = document.createElement("span");
+        mark.textContent = text;
+        mark.style.left = `${place * 100}%`;
+        // The first one starts at its place, and the last one ends there.
+        mark.style.transform = `translateX(${place * -100}%)`;
+        return mark;
+      }));
     }
 
     let shownName = backgrounds[0];
@@ -614,7 +635,7 @@
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = true;
       toolButtons.forEach(button => button.disabled = true);
       debugInputs.forEach(input => input.disabled = true);
-      projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = true;
+      projection.disabled = globe.disabled = background.disabled = terrain.disabled = contours.disabled = element("open").disabled = true;
       element("report").hidden = true;
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
       const card = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
@@ -628,7 +649,7 @@
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = false;
       toolButtons.forEach(button => button.disabled = false);
       debugInputs.forEach(input => input.disabled = false);
-      projection.disabled = globe.disabled = background.disabled = terrain.disabled = element("open").disabled = false;
+      projection.disabled = globe.disabled = background.disabled = terrain.disabled = contours.disabled = element("open").disabled = false;
       element("reportText").textContent = report;
       element("report").hidden = false;
     }

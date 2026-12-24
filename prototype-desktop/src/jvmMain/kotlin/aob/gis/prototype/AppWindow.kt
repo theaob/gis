@@ -303,7 +303,7 @@ private class MapCanvas(
         demo.scene.view.resize(framebufferWidth, framebufferHeight)
         demo.background.update()
         demo.tools.forEach(MapTool::update)
-        demo.terrain.update()
+        demo.terrain.update(started.toInt())
         demo.services.update(started.toInt())
         val running = benchmark
         if (running != null) {
@@ -443,6 +443,7 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             if (event.keyCode == KeyEvent.VK_W) demo.showsGlobe = !demo.showsGlobe
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(map.pixelRatio)
             if (event.keyCode == KeyEvent.VK_T) demo.nextTerrain()
+            if (event.keyCode == KeyEvent.VK_O) demo.chooseContours(if (demo.terrain.contourChoice == 0) 1 else 0)
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
             if (event.keyCode == KeyEvent.VK_H) demo.showsHeadings = !demo.showsHeadings
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
