@@ -4,7 +4,6 @@ import aob.gis.geometry.Bounds
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
-import kotlin.math.atanh
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -26,7 +25,7 @@ public class LambertCylindrical(public val standardParallel: Double = 0.0) : Pro
     /** Projected metres for one degree of longitude. */
     private val xScale: Double
 
-    /** Projected metres for one unit of [authalic]. */
+    /** Projected metres for one unit of [Ellipsoid.authalic]. */
     private val yScale: Double
 
     init {
@@ -39,7 +38,7 @@ public class LambertCylindrical(public val standardParallel: Double = 0.0) : Pro
     override val name: String =
         if (standardParallel == 0.0) "Lambert cylindrical" else "Lambert cylindrical $standardParallel°"
     override val bounds: Bounds =
-        Bounds(-180.0 * xScale, -yScale * AT_POLE, 180.0 * xScale, yScale * AT_POLE)
+        Bounds(-180.0 * xScale, -yScale * EARTH.authalicPole, 180.0 * xScale, yScale * EARTH.authalicPole)
     override val wrapsAround: Boolean get() = true
 
     override fun forward(
@@ -55,7 +54,7 @@ public class LambertCylindrical(public val standardParallel: Double = 0.0) : Pro
             val at = 2 * (targetOffset + i)
             if (abs(latitude) <= 90.0) {
                 target[at] = longitude * xScale
-                target[at + 1] = yScale * authalic(sin(latitude * DEGREES_TO_RADIANS))
+                target[at + 1] = yScale * EARTH.authalic(sin(latitude * DEGREES_TO_RADIANS))
             } else {
                 target[at] = Double.NaN
                 target[at + 1] = Double.NaN
@@ -76,33 +75,17 @@ public class LambertCylindrical(public val standardParallel: Double = 0.0) : Pro
             val q = source[2 * (sourceOffset + i) + 1] / yScale
             val at = 2 * (targetOffset + i)
             target[at] = x / xScale
-            val beyond = abs(q) - AT_POLE
+            val beyond = abs(q) - EARTH.authalicPole
             target[at + 1] = if (beyond > ROUNDING) {
                 (90.0 + beyond * RADIANS_TO_DEGREES).withSign(q)
             } else {
-                asin(sineOfLatitude(q).coerceIn(-1.0, 1.0)) * RADIANS_TO_DEGREES
+                asin(EARTH.sineOfLatitude(q).coerceIn(-1.0, 1.0)) * RADIANS_TO_DEGREES
             }
         }
     }
 
     private companion object {
-        /** [authalic] at the north pole. */
-        val AT_POLE = authalic(1.0)
+        val EARTH = Ellipsoid.WGS84
         const val ROUNDING = 1e-12
-
-        /** Grows with the area between the equator and a latitude, given its sine. */
-        fun authalic(sine: Double): Double =
-            sine / (1.0 - Wgs84.E2 * sine * sine) + atanh(Wgs84.E * sine) / Wgs84.E
-
-        /** Inverse of [authalic], by Newton's method. It is almost a straight line, also at the poles. */
-        fun sineOfLatitude(q: Double): Double {
-            var sine = q / AT_POLE
-            // Three rounds reach full precision anywhere on the earth.
-            repeat(3) {
-                val w = 1.0 - Wgs84.E2 * sine * sine
-                sine += (q - authalic(sine)) * w * w / 2.0
-            }
-            return sine
-        }
     }
 }

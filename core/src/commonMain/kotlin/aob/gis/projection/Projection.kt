@@ -59,3 +59,28 @@ public fun Projection.forward(coordinates: DoubleArray): DoubleArray =
 /** Converts a whole array of `x, y` pairs back to longitude and latitude in a new array. */
 public fun Projection.inverse(coordinates: DoubleArray): DoubleArray =
     DoubleArray(coordinates.size).also { inverse(coordinates, 0, it, 0, coordinates.size / 2) }
+
+/** The projected area of longitudes and latitudes, for projections without a formula for it. */
+internal fun Projection.boundsOf(area: Bounds): Bounds {
+    val steps = 64
+    val points = DoubleArray((steps + 1) * (steps + 1) * 2)
+    for (i in 0 until points.size / 2) {
+        points[2 * i] = area.minX + area.width * (i % (steps + 1)) / steps
+        points[2 * i + 1] = area.minY + area.height * (i / (steps + 1)) / steps
+    }
+    forward(points, 0, points, 0, points.size / 2)
+    var minX = Double.POSITIVE_INFINITY
+    var minY = Double.POSITIVE_INFINITY
+    var maxX = Double.NEGATIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
+    for (i in points.indices step 2) {
+        if (points[i].isNaN()) continue
+        minX = minOf(minX, points[i])
+        maxX = maxOf(maxX, points[i])
+        minY = minOf(minY, points[i + 1])
+        maxY = maxOf(maxY, points[i + 1])
+    }
+    // An edge that bends outwards reaches a little further than the points on it.
+    val spare = maxOf(maxX - minX, maxY - minY) / 1000.0
+    return Bounds(minX - spare, minY - spare, maxX + spare, maxY + spare)
+}

@@ -44,6 +44,11 @@ example from GeoServer, and add what it offers to the map. Click a feature to se
 appear in the same panel, so leave it open. **Layers** tells how many features are shown. The button at the end of a layer's line
 also has **Remove layer**.
 
+**Coordinates**, or P on the desktop, shows the position under the pointer as MGRS, UTM and degrees. Type a position in any
+of these ways to go there, for example `35T PF 68207 40683`, `35N 668208 4540684` or `41°00'44"N 29°00'00"E`. While the panel
+is open, a right click marks a place. Search for a national grid by name or EPSG number to see positions in it as well,
+type its coordinates, and show the map in its projection.
+
 ### Measure the drawing speed
 
 Press **Run benchmark** in the browser, or M on the desktop. The same eight steps run in every
@@ -155,12 +160,13 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, UTM, polar stereographic, distances, directions and areas | 60 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 127 KB |
+| `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 205 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight and viewsheds. Optional | 324 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight and viewsheds. Optional | 328 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -190,6 +196,40 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
   drawn: the top item of each square a quarter of a symbol wide. The others stay in the data, the item
   list and `itemAt`. The choice is made again ten times per second, so a change can take a tenth of a
   second to appear, or a little longer with a million items.
+
+## Coordinates
+
+`Mgrs` and `CoordinateText` are in `core`:
+
+```kotlin
+Mgrs.format(29.0, 41.0)                  // 35T PF 68207 40683
+Mgrs.format(29.0, 41.0, digits = 3)      // 35T PF 682 406, a square of 100 m
+Mgrs.parse("35TPF682406").middleLatitude // also corners, size, easting and northing
+CoordinateText.parse("41°N 29°E")        // reads MGRS, UTM and degrees with minutes and seconds
+```
+
+The optional `epsg` module knows the systems of the EPSG register: 5,222 projected ones, such as national grids, and 611 with
+longitude and latitude.
+
+```kotlin
+val register = EpsgRegister.load()               // in a browser: EpsgRegister.read(text of epsg.txt)
+val system = register.system(23035)!!            // ED50 / UTM zone 35N
+val grid = system.converter(system.shiftAt(29.0, 41.0))
+val (east, north) = grid.fromWgs84(29.0, 41.0)
+scene.changeProjection(grid.projection)          // shows the map in it
+register.search("lambert 93")                    // by name, number or datum
+register.systemsAt(29.0, 41.0)                   // for a place, the most local ones first
+```
+
+- **Datum shifts.** An old datum can be hundreds of metres away from WGS 84. The converter applies the shift
+  that the register gives for the place, with three, seven or ten parameters. `accuracy` is what the register promises, often 1 to
+  10 m. When there is no usable shift, `isShiftKnown` is false, so tell people.
+- One converter uses one shift. Where a datum has different shifts for different countries, get a converter for each place.
+- GeoTIFF files in these systems open when you pass a `GeoTiffSystems` that looks them up, as the demo does in `Coordinates.fileSystem`.
+- Not included: shifts from grid files (NTv2, NADCON), which reach a few centimetres, movement of the continents over time,
+  heights, and 124 projected systems with rare projections, such as Krovak, Cassini and the west-orientated conic ones.
+- **Terms.** The register is the property of IOGP and comes under its [terms of use](https://epsg.org/terms-of-use.html). You can ship it inside a product, also a commercial
+  one, but not sell the data itself. Tell your users about the terms, as `EpsgRegister.notice` does.
 
 ## Layers
 
@@ -246,7 +286,7 @@ val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
 - **No extra libraries.** MBTiles and GeoTIFF are read in pure Kotlin, piece by piece, so files can be
   larger than the memory.
 - GeoTIFF works with up to 8 bits per colour, uncompressed or with Deflate, LZW, PackBits or JPEG, in
-  EPSG:4326, 3857, 6933, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
+  EPSG:4326, 3857, 6933, 3413, 3031, UTM and UPS, and with the `epsg` module in thousands more. Add overviews to large files with `gdaladdo`.
 - To ship a map inside your app, use `ResourceSource` on the desktop, for tiles in the JAR, and `XyzSource` in the
   browser, with an address relative to the page.
 - Your own source is a class with one function, `TileSource.load`.
@@ -566,7 +606,7 @@ scene.clustering = null                                                      // 
 ./gradlew checkSizes                          # fails when the library or the web demo gets too large
 ```
 
-Projections are tested against PROJ to 1 mm, and WKB and WKT against JTS.
+Projections are tested against PROJ to 1 mm, also all 5,222 systems of the `epsg` module and 790 datum shifts, MGRS against GEOTRANS, and WKB and WKT against JTS.
 
 Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 
@@ -634,6 +674,9 @@ longer from its start until it is finished: about 16 ms, or 22 ms with heading l
 
 Coastlines: [Natural Earth](https://www.naturalearthdata.com/), public domain, through
 [world-atlas](https://github.com/topojson/world-atlas).
+
+Coordinate systems: extracts of the EPSG Geodetic Parameter Dataset, version 12.029, owned by the International Association of
+Oil & Gas Producers (IOGP), under its [terms of use](https://epsg.org/terms-of-use.html).
 
 Terrain of the demo: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence
 and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Every tenth height of the source is kept, as in DTED level 0. The

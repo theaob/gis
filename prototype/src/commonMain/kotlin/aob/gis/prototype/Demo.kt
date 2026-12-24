@@ -22,6 +22,7 @@ import aob.gis.projection.Equirectangular
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
+import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
 import aob.gis.symbols.SymbolIcons
@@ -76,7 +77,7 @@ class Demo(
     private var knownSymbols: SymbolIcons? = null
     val staticPoints: Int get() = land.pointCount + grid.pointCount
 
-    /** Position of the current projection in [PROJECTIONS]. */
+    /** Position of the current projection in [PROJECTIONS], or [OWN_PROJECTION]. */
     var projection = 0
         private set
 
@@ -104,7 +105,8 @@ class Demo(
     /** The time that the last frame was drawn with. */
     var nowMillis = 0
 
-    val background = Background(scene) { if (projection != 0) changeProjection(0) }
+    val coordinates = Coordinates(this, labelFont, pixelRatio)
+    val background = Background(scene, coordinates::fileSystem) { if (projection != 0) changeProjection(0) }
     val terrain = Terrain(scene, labelFont, pixelRatio) { if (projection != 0) changeProjection(0) }
     val sighting = Sighting(scene, terrain, pixelRatio)
 
@@ -219,17 +221,27 @@ class Demo(
     /** What the map shows now, for people. */
     val projectionName: String get() = if (showsGlobe) "3D globe" else scene.view.projection.name
 
+    /** The one of [OWN_PROJECTION]. */
+    private var ownProjection: Projection = WebMercator
+
+    /** Shows a flat map in a projection that is not in the list, such as a national grid. */
+    fun showProjection(own: Projection) {
+        ownProjection = own
+        changeProjection(OWN_PROJECTION)
+    }
+
     /** Shows a flat map. The globe unfolds into it. */
     fun changeProjection(index: Int) {
         val view = scene.view
+        val next = if (index == OWN_PROJECTION) ownProjection else PROJECTIONS[index].second(view)
         if (view.isGlobe) {
             projection = index
-            scene.changeProjection(PROJECTIONS[index].second(view), globeMillis)
+            scene.changeProjection(next, globeMillis)
             return
         }
         val wasZoomedOut = view.isZoomedOut
         projection = index
-        scene.changeProjection(PROJECTIONS[index].second(view))
+        scene.changeProjection(next)
         // Someone who looks at the whole map wants to see the whole of the next one too.
         if (wasZoomedOut) view.showAll()
     }
@@ -273,6 +285,7 @@ class Demo(
         const val MAX_ITEM_COUNT = 1_000_000
         const val MAX_UPDATES_PER_SECOND = 60.0
         const val BACKGROUND = 0x0B1A24
+        const val OWN_PROJECTION = -1
 
         private const val WORLD_METRES_PER_PIXEL = 40_000.0
         private const val MAX_ITEM_SIZE = 12f
