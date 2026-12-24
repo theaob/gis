@@ -11,10 +11,9 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
- * Lambert's conformal conic projection on WGS 84, the usual one for aeronautical charts and for
+ * Lambert's conformal conic projection, the usual one for aeronautical charts and for
  * countries that are wide from west to east. Shapes and angles are true, and a straight line is
  * close to the shortest way.
  *
@@ -26,6 +25,8 @@ import kotlin.math.sqrt
  * @param originLatitude the latitude where y is [falseNorthing] on the central meridian.
  * @param firstParallel a latitude where the map is true to scale.
  * @param secondParallel the other one, or the same again for a cone that only touches the earth.
+ * @param scale the scale at the standard parallels, which national grids with only one of them often make smaller than 1.
+ * @param ellipsoid the shape of the earth that longitudes and latitudes refer to.
  */
 public class LambertConformalConic(
     public val centralMeridian: Double,
@@ -35,6 +36,8 @@ public class LambertConformalConic(
     private val falseEasting: Double = 0.0,
     private val falseNorthing: Double = 0.0,
     override val name: String = "Lambert conformal conic",
+    scale: Double = 1.0,
+    private val ellipsoid: Ellipsoid = Ellipsoid.WGS84,
 ) : Projection {
     /** True if the fan has the north pole at its tip, false for the south pole. */
     public val isNorth: Boolean = firstParallel + secondParallel > 0.0
@@ -68,11 +71,11 @@ public class LambertConformalConic(
         coneConstant = if (abs(first - second) < 1e-4) {
             sin((first + second) / 2.0 * DEGREES_TO_RADIANS)
         } else {
-            ln(parallelRadius(first) / parallelRadius(second)) /
-                ln(Wgs84.halfColatitudeTangent(first) / Wgs84.halfColatitudeTangent(second))
+            ln(ellipsoid.parallelRadius(first) / ellipsoid.parallelRadius(second)) /
+                ln(ellipsoid.halfColatitudeTangent(first) / ellipsoid.halfColatitudeTangent(second))
         }
-        equatorRadius = Wgs84.A * parallelRadius(first) /
-            (coneConstant * Wgs84.halfColatitudeTangent(first).pow(coneConstant))
+        equatorRadius = scale * ellipsoid.semiMajorAxis * ellipsoid.parallelRadius(first) /
+            (coneConstant * ellipsoid.halfColatitudeTangent(first).pow(coneConstant))
         require(sign * originLatitude > -90.0 && sign * originLatitude <= 90.0) {
             "The latitude of origin can't be on the map, but was $originLatitude"
         }
@@ -90,7 +93,7 @@ public class LambertConformalConic(
     }
 
     /** Metres from the tip of the fan to a latitude on its side of the equator. */
-    private fun radius(latitude: Double): Double = equatorRadius * Wgs84.halfColatitudeTangent(latitude).pow(coneConstant)
+    private fun radius(latitude: Double): Double = equatorRadius * ellipsoid.halfColatitudeTangent(latitude).pow(coneConstant)
 
     override fun forward(
         source: DoubleArray,
@@ -133,7 +136,7 @@ public class LambertConformalConic(
             val t = (hypot(x, down) / equatorRadius).pow(1.0 / coneConstant)
             val difference = if (t == 0.0) 0.0 else atan2(x, down) * RADIANS_TO_DEGREES / coneConstant
             if (abs(difference) <= 180.0) {
-                val latitude = if (t == 0.0) 90.0 else atan(Wgs84.geographicTangent((1.0 / t - t) / 2.0)) * RADIANS_TO_DEGREES
+                val latitude = if (t == 0.0) 90.0 else atan(ellipsoid.geographicTangent((1.0 / t - t) / 2.0)) * RADIANS_TO_DEGREES
                 target[at] = normalizeLongitude(centralMeridian + difference)
                 target[at + 1] = sign * latitude
             } else {
@@ -169,12 +172,6 @@ public class LambertConformalConic(
                 meridian, middle, south, north,
                 name = "Lambert conformal conic ${longitudeText(meridian, 0)}, ${latitudeText(south, 0)} and ${latitudeText(north, 0)}",
             )
-        }
-
-        /** Radius of a circle of latitude, where the equator has 1. */
-        private fun parallelRadius(latitude: Double): Double {
-            val sine = sin(latitude * DEGREES_TO_RADIANS)
-            return cos(latitude * DEGREES_TO_RADIANS) / sqrt(1.0 - Wgs84.E2 * sine * sine)
         }
     }
 }

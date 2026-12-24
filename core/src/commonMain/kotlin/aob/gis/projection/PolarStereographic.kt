@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Ellipsoidal polar stereographic projection on WGS 84. It shows one hemisphere, with the pole in
+ * Ellipsoidal polar stereographic projection. It shows one hemisphere, with the pole in
  * the middle.
  *
  * @param centralMeridian the longitude that runs straight down from the north pole, or straight up
@@ -26,6 +26,7 @@ public class PolarStereographic private constructor(
     private val falseNorthing: Double,
     /** Distance from the pole, divided by the tangent of half the conformal colatitude. */
     private val radiusFactor: Double,
+    private val ellipsoid: Ellipsoid,
 ) : Projection {
 
     // On the equator the tangent is 1, so the factor is also the radius of the hemisphere.
@@ -51,7 +52,7 @@ public class PolarStereographic private constructor(
             val lambda = (source[2 * (sourceOffset + i)] - centralMeridian) * DEGREES_TO_RADIANS
             val at = 2 * (targetOffset + i)
             if (latitude in 0.0..90.0) {
-                val radius = radiusFactor * Wgs84.halfColatitudeTangent(latitude)
+                val radius = radiusFactor * ellipsoid.halfColatitudeTangent(latitude)
                 target[at] = falseEasting + radius * sin(lambda)
                 target[at + 1] = falseNorthing - sign * radius * cos(lambda)
             } else {
@@ -77,7 +78,7 @@ public class PolarStereographic private constructor(
             val latitude = if (t == 0.0) {
                 90.0
             } else {
-                atan(Wgs84.geographicTangent((1.0 / t - t) / 2.0)) * RADIANS_TO_DEGREES
+                atan(ellipsoid.geographicTangent((1.0 / t - t) / 2.0)) * RADIANS_TO_DEGREES
             }
             target[at] = normalizeLongitude(centralMeridian + atan2(x, y) * RADIANS_TO_DEGREES)
             target[at + 1] = sign * latitude
@@ -90,28 +91,39 @@ public class PolarStereographic private constructor(
             name: String,
             standardParallel: Double,
             centralMeridian: Double,
+            falseEasting: Double = 0.0,
+            falseNorthing: Double = 0.0,
+            ellipsoid: Ellipsoid = Ellipsoid.WGS84,
         ): PolarStereographic {
             val latitude = abs(standardParallel)
             require(latitude > 0.0 && latitude < 90.0) {
                 "The standard parallel must lie between the equator and a pole, but was $standardParallel"
             }
-            val sin = sin(latitude * DEGREES_TO_RADIANS)
-            val cos = cos(latitude * DEGREES_TO_RADIANS)
-            val parallelRadius = Wgs84.A * cos / sqrt(1.0 - Wgs84.E2 * sin * sin)
             return PolarStereographic(
-                name, standardParallel > 0.0, centralMeridian, 0.0, 0.0,
-                parallelRadius / Wgs84.halfColatitudeTangent(latitude),
+                name, standardParallel > 0.0, centralMeridian, falseEasting, falseNorthing,
+                ellipsoid.semiMajorAxis * ellipsoid.parallelRadius(latitude) / ellipsoid.halfColatitudeTangent(latitude),
+                ellipsoid,
             )
         }
 
-        /** Universal Polar Stereographic, the partner of UTM near the poles. */
-        public fun ups(north: Boolean): PolarStereographic {
-            val e = Wgs84.E
-            val factor = 2.0 * Wgs84.A * 0.994 / sqrt((1.0 + e).pow(1.0 + e) * (1.0 - e).pow(1.0 - e))
-            return PolarStereographic(
-                "UPS ${if (north) "North" else "South"}", north, 0.0, 2_000_000.0, 2_000_000.0, factor,
-            )
+        /** The variant with a [scale] at the pole, such as UPS. */
+        public fun withPoleScale(
+            name: String,
+            north: Boolean,
+            centralMeridian: Double,
+            scale: Double,
+            falseEasting: Double = 0.0,
+            falseNorthing: Double = 0.0,
+            ellipsoid: Ellipsoid = Ellipsoid.WGS84,
+        ): PolarStereographic {
+            val e = ellipsoid.e
+            val factor = 2.0 * ellipsoid.semiMajorAxis * scale / sqrt((1.0 + e).pow(1.0 + e) * (1.0 - e).pow(1.0 - e))
+            return PolarStereographic(name, north, centralMeridian, falseEasting, falseNorthing, factor, ellipsoid)
         }
+
+        /** Universal Polar Stereographic, the partner of UTM near the poles. */
+        public fun ups(north: Boolean): PolarStereographic =
+            withPoleScale("UPS ${if (north) "North" else "South"}", north, 0.0, 0.994, 2_000_000.0, 2_000_000.0)
 
         /** WGS 84 / NSIDC Sea Ice Polar Stereographic North (EPSG:3413). */
         public val ARCTIC: PolarStereographic =
