@@ -22,6 +22,8 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         val blends: Boolean,
         val ints: JsAny?,
         val floats: JsAny?,
+        /** The array from its fourth `vec4` on, or null if it is shorter. */
+        val moreFloats: JsAny?,
     )
     private class Texture(val texture: JsAny, val mipmaps: Boolean)
     private class Buffer(val buffer: JsAny, val vertexArray: JsAny)
@@ -37,7 +39,10 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         blends: Boolean,
     ): Int {
         val program = linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader)
-        pipelines += Pipeline(program, attributes, blends, uniform(gl, program, "ints"), uniform(gl, program, "floats"))
+        pipelines += Pipeline(
+            program, attributes, blends,
+            uniform(gl, program, "ints"), uniform(gl, program, "floats"), uniform(gl, program, "floats[3]"),
+        )
         return pipelines.size - 1
     }
 
@@ -134,14 +139,17 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         useProgram(gl, target.program)
         setBlending(gl, target.blends)
         setInts(gl, target.ints, ints[0], ints[1], ints[2], ints[3])
-        setFloats(
-            gl, target.floats,
-            floats[0], floats[1], floats[2], floats[3], floats[4], floats[5],
-            floats[6], floats[7], floats[8], floats[9], floats[10], floats[11],
-        )
+        setFloats(target.floats, floats, 0)
+        if (target.moreFloats != null && floats.size > 12) setFloats(target.moreFloats, floats, 12)
         bindVertexArray(gl, buffers[buffer].vertexArray)
         drawInstances(gl, instances)
     }
+
+    private fun setFloats(location: JsAny?, floats: FloatArray, from: Int) = setFloats(
+        gl, location,
+        floats[from], floats[from + 1], floats[from + 2], floats[from + 3], floats[from + 4], floats[from + 5],
+        floats[from + 6], floats[from + 7], floats[from + 8], floats[from + 9], floats[from + 10], floats[from + 11],
+    )
 
     private companion object {
         const val HEADER = "#version 300 es\nprecision highp float;\nprecision highp int;\n"

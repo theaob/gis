@@ -100,6 +100,7 @@ private fun listenToInput(window: Long, demo: Demo, clock: Clock) {
     glfwSetKeyCallback(window) { _, key, _, action, _ ->
         if (action == GLFW_PRESS) {
             if (key == GLFW_KEY_0) view.showAll()
+            if (key == GLFW_KEY_W) demo.showsGlobe = !demo.showsGlobe
             if (key == GLFW_KEY_B) demo.nextBackground(pixelRatio(window))
             if (key == GLFW_KEY_T) demo.nextTerrain()
             if (key == GLFW_KEY_S) demo.switchSymbols()

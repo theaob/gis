@@ -3,6 +3,7 @@
        lines without a fill. Each one is a single path in a square of 22 units, and its colour and
        line width come from the program. -->
   <symbol id="projection" viewBox="0 0 22 22"><path d="M11 3a8 8 0 1 0 .1 0zM3.5 8.5h15M3.5 13.5h15M11 3c-4.5 4.5-4.5 11.5 0 16M11 3c4.5 4.5 4.5 11.5 0 16"/></symbol>
+  <symbol id="globe" viewBox="0 0 22 22"><path d="M11 2.5l7.5 4.2v8.6L11 19.5l-7.5-4.2V6.7zM3.5 6.7L11 11l7.5-4.3M11 11v8.5"/></symbol>
   <symbol id="background" viewBox="0 0 22 22"><path d="M11 3l8 4-8 4-8-4zM3 11l8 4 8-4M3 15l8 4 8-4"/></symbol>
   <symbol id="terrain" viewBox="0 0 22 22"><path d="M2 18l6.5-12 4 7 2-3L20 18z"/></symbol>
   <symbol id="open" viewBox="0 0 22 22"><path d="M3 18V4h6l2 3h8v11z"/></symbol>

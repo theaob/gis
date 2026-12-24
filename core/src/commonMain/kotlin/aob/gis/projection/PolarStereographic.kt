@@ -20,8 +20,9 @@ import kotlin.math.tan
  */
 public class PolarStereographic private constructor(
     override val name: String,
-    private val north: Boolean,
-    private val centralMeridian: Double,
+    /** True for a map around the north pole, false for one around the south pole. */
+    public val isNorth: Boolean,
+    public val centralMeridian: Double,
     private val falseEasting: Double,
     private val falseNorthing: Double,
     /** Distance from the pole, divided by the tangent of half the conformal colatitude. */
@@ -36,7 +37,7 @@ public class PolarStereographic private constructor(
         falseNorthing + radiusFactor,
     )
 
-    override val area: Bounds = if (north) Bounds(-180.0, 0.0, 180.0, 90.0) else Bounds(-180.0, -90.0, 180.0, 0.0)
+    override val area: Bounds = if (isNorth) Bounds(-180.0, 0.0, 180.0, 90.0) else Bounds(-180.0, -90.0, 180.0, 0.0)
 
     override fun forward(
         source: DoubleArray,
@@ -45,7 +46,7 @@ public class PolarStereographic private constructor(
         targetOffset: Int,
         count: Int,
     ) {
-        val sign = if (north) 1.0 else -1.0
+        val sign = if (isNorth) 1.0 else -1.0
         for (i in 0 until count) {
             val latitude = sign * source[2 * (sourceOffset + i) + 1]
             val lambda = (source[2 * (sourceOffset + i)] - centralMeridian) * DEGREES_TO_RADIANS
@@ -68,7 +69,7 @@ public class PolarStereographic private constructor(
         targetOffset: Int,
         count: Int,
     ) {
-        val sign = if (north) 1.0 else -1.0
+        val sign = if (isNorth) 1.0 else -1.0
         for (i in 0 until count) {
             val x = source[2 * (sourceOffset + i)] - falseEasting
             val y = -sign * (source[2 * (sourceOffset + i) + 1] - falseNorthing)

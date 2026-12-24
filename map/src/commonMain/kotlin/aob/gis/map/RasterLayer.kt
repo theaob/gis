@@ -6,7 +6,11 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * A picture of the world under the lines and items, loaded in tiles as the view needs them.
@@ -119,21 +123,23 @@ public class RasterLayer(
         private val halfWidth = view.width / 2.0 * unitsPerPixel
         private val halfHeight = view.height / 2.0 * unitsPerPixel
         private val maxTexelUnits = unitsPerPixel * pixelSize * MAX_ENLARGEMENT
+        private val isGlobe = view.isGlobe
+
+        /** How much of the globe can be seen, as the square of the sine of half the angle. */
+        private val reach = if (isGlobe) sin(view.globeReach / 2).let { it * it } else 0.0
         val centerX = worldGrid.toUnitsX(view.centerX)
         val centerY = worldGrid.toUnitsY(view.centerY)
 
         fun visit(tile: RasterTile) {
             if (!isInArea(tile)) return
             tile.lastUsed = frame
-            if (tile.geometryVersion != geometryVersion) {
-                tile.changeGeometry(grid, view.projection, worldGrid)
-                tile.geometryVersion = geometryVersion
-            }
+            updateGeometry(tile)
             if (tile.isHidden || !isOnScreen(tile)) return
             // Far out, the first level of a source would need a huge number of tiny tiles.
             val levelsToGo = grid.minZoom - tile.zoom
-            if (levelsToGo > 0 && tile.texelUnits / (1 shl levelsToGo) < unitsPerPixel * MIN_REDUCTION) return
-            if (tile.zoom < TileGrid.MAX_ZOOM && (levelsToGo > 0 || tile.texelUnits > maxTexelUnits)) {
+            val texelUnits = if (isGlobe) tile.texelUnits * shrink(tile) else tile.texelUnits
+            if (levelsToGo > 0 && texelUnits / (1 shl levelsToGo) < unitsPerPixel * MIN_REDUCTION) return
+            if (tile.zoom < TileGrid.MAX_ZOOM && (levelsToGo > 0 || texelUnits > maxTexelUnits)) {
                 tile.split().forEach(::visit)
             } else {
                 select(tile)
@@ -147,13 +153,21 @@ public class RasterLayer(
             source.lastUsed = frame
             if (!source.hasImage && source !in wanted) wanted += source
             val children = tile.children
-            if (children != null && children.all { it.hasImage && it.geometryVersion == geometryVersion }) {
+            if (children != null && children.all { it.hasImage }) {
+                // After a change of projection nothing has visited them yet.
+                children.forEach(::updateGeometry)
                 for (child in children) if (!child.isHidden && isOnScreen(child)) show(child, child)
                 return
             }
             var coarser: RasterTile? = source
             while (coarser != null && !coarser.hasImage) coarser = coarser.parent
             if (coarser != null) show(tile, coarser)
+        }
+
+        private fun updateGeometry(tile: RasterTile) {
+            if (tile.geometryVersion == geometryVersion) return
+            tile.changeGeometry(grid, view.projection, worldGrid)
+            tile.geometryVersion = geometryVersion
         }
 
         private fun show(shape: RasterTile, picture: RasterTile) {
@@ -171,8 +185,24 @@ public class RasterLayer(
             return minX < area.maxX && minX + size > area.minX && maxY > area.minY && maxY - size < area.maxY
         }
 
-        private fun isOnScreen(tile: RasterTile): Boolean =
+        private fun isOnScreen(tile: RasterTile): Boolean = if (isGlobe) {
+            distanceOnGlobe(tile) <= reach
+        } else {
             abs(tile.middleY - centerY) <= tile.halfHeight + halfHeight && distanceX(tile) <= tile.halfWidth + halfWidth
+        }
+
+        /** How much smaller the pictures are on the globe than in degrees, where they are largest. */
+        private fun shrink(tile: RasterTile): Double =
+            sqrt(cos(maxOf(abs(tile.middleY) - tile.halfHeight, 0.0) * GlobeCamera.RADIANS_PER_UNIT))
+
+        /** At most the distance to the nearest point of a tile, on the same scale as [reach]. */
+        private fun distanceOnGlobe(tile: RasterTile): Double {
+            val radians = GlobeCamera.RADIANS_PER_UNIT
+            val up = sin(maxOf(abs(tile.middleY - centerY) - tile.halfHeight, 0.0) * radians / 2)
+            val across = sin(maxOf(distanceX(tile) - tile.halfWidth, 0.0) * radians / 2)
+            val furthest = minOf((abs(tile.middleY) + tile.halfHeight) * radians, PI / 2)
+            return up * up + across * across * cos(centerY * radians) * cos(furthest)
+        }
 
         /** Distance to the nearest copy of the tile, where the world repeats. */
         private fun distanceX(tile: RasterTile): Double {
@@ -181,6 +211,7 @@ public class RasterLayer(
         }
 
         fun distance(tile: RasterTile): Double {
+            if (isGlobe) return distanceOnGlobe(tile)
             val x = distanceX(tile)
             val y = tile.middleY - centerY
             return x * x + y * y

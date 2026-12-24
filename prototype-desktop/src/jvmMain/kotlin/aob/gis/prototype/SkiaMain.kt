@@ -1,8 +1,10 @@
 package aob.gis.prototype
 
 import aob.gis.map.FillPattern
+import aob.gis.map.GlobeLook
 import aob.gis.map.ItemClustering
 import aob.gis.map.LineDash
+import aob.gis.map.MapView
 import aob.gis.map.MeshBuilder
 import aob.gis.map.PixelImage
 import aob.gis.map.RasterImage
@@ -11,6 +13,7 @@ import aob.gis.map.ShapeLayer
 import aob.gis.map.ShapePainter
 import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Color4f
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorType
@@ -20,6 +23,7 @@ import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.Matrix33
@@ -56,8 +60,11 @@ import javax.swing.JSplitPane
 import javax.swing.SwingUtilities
 import javax.swing.ToolTipManager
 import javax.swing.WindowConstants
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.system.exitProcess
 
 /**
@@ -130,6 +137,7 @@ private class SkiaPainter(
     private val shaders = WeakHashMap<RasterImage, Shader>()
     private val linePaint = Paint().apply { isAntiAlias = true }
     private val fillPaint = Paint()
+    private val skyPaint = Paint().apply { isAntiAlias = true }
     private val patternPaint = Paint()
     private val patterns = HashMap<FillPattern, Image>()
     private val strokePaint = Paint().apply {
@@ -162,13 +170,16 @@ private class SkiaPainter(
         }
         demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
 
+        demo.scene.advanceGlobe(started.toInt())
         canvas.clear(OPAQUE or Demo.BACKGROUND)
+        if (demo.scene.view.isGlobe) drawSpace(canvas)
         for (raster in demo.scene.rasters) drawRaster(canvas, raster, started.toInt())
         for (lines in demo.scene.lines) {
             linePaint.color = OPAQUE or lines.rgb
             linePaint.strokeWidth = lines.widthPixels
             canvas.drawLines(mesh.buildLines(lines), linePaint)
         }
+        if (demo.scene.view.isGlobe) drawEdge(canvas)
         val now = started.toInt()
         for (shapes in demo.scene.shapes) if (!shapes.aboveItems) drawShapes(canvas, shapes)
         if (mesh.buildHeadings(now, demo.itemSize(density), demo.iconScale()) > 0) drawMesh(canvas)
@@ -193,11 +204,69 @@ private class SkiaPainter(
         layer.needRender()
     }
 
+    /** The empty globe and the space around it, in the colours that the OpenGL and WebGL renderers use. */
+    private fun drawSpace(canvas: Canvas) {
+        val view = demo.scene.view
+        val bend = view.globeBend
+        val radius = view.globeRadius.toFloat()
+        if (isFarFromEdge(view)) return
+        val x = view.width / 2f
+        val y = view.height / 2f
+        skyPaint.mode = PaintMode.FILL
+        skyPaint.color = withOpacity(scaled(Demo.BACKGROUND, GlobeLook.SPACE), bend * bend)
+        canvas.drawPaint(skyPaint)
+        // Six widths out, nothing is left of the glow.
+        val reach = 1 + 6 * GlobeLook.GLOW_WIDTH
+        val steps = 0..12
+        val glow = steps.map { Color4f(withOpacity(GlobeLook.GLOW_RGB, bend * bend * exp(-it / 2.0))) }
+        val glowPlaces = steps.map { (1 + it / 2f * GlobeLook.GLOW_WIDTH) / reach }.toFloatArray()
+        Shader.makeRadialGradient(x, y, radius * reach, Gradient(Gradient.Colors(glow.toTypedArray(), glowPlaces, FilterTileMode.CLAMP))).use {
+            skyPaint.color = OPAQUE
+            skyPaint.shader = it
+            canvas.drawCircle(x, y, radius * reach, skyPaint)
+            skyPaint.shader = null
+        }
+        skyPaint.color = OPAQUE or scaled(Demo.BACKGROUND, GlobeLook.SEA)
+        skyPaint.alpha = (255 * bend * bend).roundToInt()
+        canvas.drawCircle(x, y, radius, skyPaint)
+    }
+
+    /** The shade towards the edge of the globe, and the thin line around it. */
+    private fun drawEdge(canvas: Canvas) {
+        val view = demo.scene.view
+        val strength = (view.globeBend * 20 - 19).coerceAtLeast(0.0)
+        if (strength == 0.0 || isFarFromEdge(view)) return
+        val radius = view.globeRadius.toFloat()
+        val x = view.width / 2f
+        val y = view.height / 2f
+        val places = FloatArray(17) { sqrt(it / 16f) }
+        val colors = Array(17) { Color4f(withOpacity(0, strength * GlobeLook.SHADE * (1 - sqrt(1 - it / 16.0)).pow(2))) }
+        Shader.makeRadialGradient(x, y, radius, Gradient(Gradient.Colors(colors, places, FilterTileMode.CLAMP))).use {
+            skyPaint.mode = PaintMode.FILL
+            skyPaint.color = OPAQUE
+            skyPaint.shader = it
+            canvas.drawCircle(x, y, radius, skyPaint)
+            skyPaint.shader = null
+        }
+        skyPaint.mode = PaintMode.STROKE
+        skyPaint.strokeWidth = 2f
+        skyPaint.color = withOpacity(GlobeLook.EDGE_RGB, strength)
+        canvas.drawCircle(x, y, radius, skyPaint)
+    }
+
+    private fun isFarFromEdge(view: MapView) =
+        view.globeBend == 1.0 && view.globeRadius > 2 * hypot(view.width / 2.0, view.height / 2.0)
+
+    private fun scaled(rgb: Int, by: Float) =
+        intArrayOf(16, 8, 0).fold(0) { sum, shift -> sum or (((rgb shr shift and 0xFF) * by).roundToInt() shl shift) }
+
+    private fun withOpacity(rgb: Int, opacity: Double) = ((opacity * 255).roundToInt() shl 24) or rgb
+
     private fun drawRaster(canvas: Canvas, raster: RasterLayer, now: Int) {
         rasterPaint.alpha = (raster.opacity * 255).roundToInt()
         val view = demo.scene.view
         canvas.save()
-        if (view.projection.wrapsAround) {
+        if (view.projection.wrapsAround && !view.isGlobe) {
             val world = (view.projection.bounds.width / view.metresPerPixel).toFloat()
             canvas.clipRect(Rect.makeXYWH((view.width - world) / 2, 0f, world, view.height.toFloat()))
         }
@@ -214,7 +283,7 @@ private class SkiaPainter(
         val view = demo.scene.view
         val scale = layer.pixelScale
         canvas.save()
-        if (view.projection.wrapsAround) {
+        if (view.projection.wrapsAround && !view.isGlobe) {
             val world = (view.projection.bounds.width / view.metresPerPixel).toFloat()
             canvas.clipRect(Rect.makeXYWH((view.width - world) / 2, 0f, world, view.height.toFloat()))
         }
@@ -288,6 +357,8 @@ private class SkiaPainter(
     private fun drawGroups(canvas: Canvas, clustering: ItemClustering, now: Int) {
         for (group in 0 until clustering.groupCount) {
             val x = clustering.screenX(group, now).toFloat()
+            // On the far side of the globe.
+            if (x.isNaN()) continue
             val y = clustering.screenY(group, now).toFloat()
             val radius = clustering.radiusPixels(group)
             val items = clustering.itemCount(group)
@@ -384,6 +455,7 @@ private fun listenToInput(layer: SkiaLayer, demo: Demo, clock: Clock, list: Item
 
         override fun keyPressed(event: KeyEvent) {
             if (event.keyCode == KeyEvent.VK_0) view.showAll()
+            if (event.keyCode == KeyEvent.VK_W) demo.showsGlobe = !demo.showsGlobe
             if (event.keyCode == KeyEvent.VK_B) demo.nextBackground(layer.contentScale)
             if (event.keyCode == KeyEvent.VK_T) demo.nextTerrain()
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()

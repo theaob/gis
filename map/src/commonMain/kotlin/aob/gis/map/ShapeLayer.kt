@@ -294,7 +294,10 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
     /** Calls [action] with the range of records of each shape that may be on the screen, from bottom to top. */
     internal fun forEachInSight(place: ScreenPlacement, view: MapView, action: (from: Int, to: Int) -> Unit) {
         for (entry in entries) {
-            if (isNear(entry, place, view.width / 2f, view.height / 2f, view.width / 2f, view.height / 2f)) {
+            if (place.globe != null) {
+                // Too few shapes are hidden behind the globe to look for them.
+                if (entry.count > 0) action(entry.offset, entry.offset + entry.count)
+            } else if (isNear(entry, place, view.width / 2f, view.height / 2f, view.width / 2f, view.height / 2f)) {
                 action(entry.offset, entry.offset + entry.count)
             }
         }
@@ -324,6 +327,7 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
     /** The topmost shape whose line is within [radius] of a pixel, or whose filled inside contains it. */
     internal fun shapeAt(place: ScreenPlacement, pixelX: Float, pixelY: Float, radius: Float): Int {
         if (!visible) return -1
+        if (place.globe != null) return shapeOnGlobe(place, pixelX, pixelY, radius)
         for (i in entries.indices.reversed()) {
             val entry = entries[i]
             if (!isNear(entry, place, pixelX, pixelY, radius, radius)) continue
@@ -332,6 +336,48 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
             }
         }
         return -1
+    }
+
+    private fun shapeOnGlobe(place: ScreenPlacement, pixelX: Float, pixelY: Float, radius: Float): Int {
+        for (i in entries.indices.reversed()) {
+            val entry = entries[i]
+            for (record in entry.offset until entry.offset + entry.count) {
+                if (isHitOnGlobe(record * SIZE, place, pixelX, pixelY, radius)) return entry.id
+            }
+        }
+        return -1
+    }
+
+    private fun isHitOnGlobe(at: Int, place: ScreenPlacement, pixelX: Float, pixelY: Float, radius: Float): Boolean {
+        if (!place.locatePoint(records[at], records[at + 1])) return false
+        val x0 = place.x - pixelX
+        val y0 = place.y - pixelY
+        if (!place.locatePoint(records[at + 2], records[at + 3])) return false
+        val x1 = place.x - pixelX
+        val y1 = place.y - pixelY
+        if (records[at + ShapeTessellator.KIND] and ShapeTessellator.TYPE_MASK == ShapeTessellator.TRIANGLE) {
+            if (!place.locatePoint(records[at + 4], records[at + 5])) return false
+            return isInside(x0, y0, x1, y1, place.x - pixelX, place.y - pixelY)
+        }
+        return isOnLine(at, x0, y0, x1, y1, radius)
+    }
+
+    /** True if a triangle contains the point 0, 0. */
+    private fun isInside(x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+        val a = x0 * y1 - x1 * y0
+        val b = x1 * y2 - x2 * y1
+        val c = x2 * y0 - x0 * y2
+        return ((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0)) && (a != 0f || b != 0f || c != 0f)
+    }
+
+    /** True if the line of a record comes within [radius] of the point 0, 0. */
+    private fun isOnLine(at: Int, x0: Float, y0: Float, x1: Float, y1: Float, radius: Float): Boolean {
+        val alongX = x1 - x0
+        val alongY = y1 - y0
+        val square = alongX * alongX + alongY * alongY
+        val part = if (square == 0f) 0f else (-(x0 * alongX + y0 * alongY) / square).coerceIn(0f, 1f)
+        val half = Float.fromBits(records[at + ShapeTessellator.WIDTH]) * pixelScale / 2
+        return hypot(x0 + alongX * part, y0 + alongY * part) <= radius + half
     }
 
     private fun isHit(at: Int, place: ScreenPlacement, pixelX: Float, pixelY: Float, radius: Float): Boolean {
@@ -348,17 +394,9 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
             if (type == ShapeTessellator.TRIANGLE) {
                 val x2 = x0 + (records[at + 4] - records[at]).toFloat() * scale
                 val y2 = place.pixelY(records[at + 5]) - pixelY
-                val a = x0 * y1 - x1 * y0
-                val b = x1 * y2 - x2 * y1
-                val c = x2 * y0 - x0 * y2
-                if ((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0)) return a != 0f || b != 0f || c != 0f
-            } else {
-                val alongX = x1 - x0
-                val alongY = y1 - y0
-                val square = alongX * alongX + alongY * alongY
-                val part = if (square == 0f) 0f else (-(x0 * alongX + y0 * alongY) / square).coerceIn(0f, 1f)
-                val half = Float.fromBits(records[at + ShapeTessellator.WIDTH]) * pixelScale / 2
-                if (hypot(x0 + alongX * part, y0 + alongY * part) <= radius + half) return true
+                if (isInside(x0, y0, x1, y1, x2, y2)) return true
+            } else if (isOnLine(at, x0, y0, x1, y1, radius)) {
+                return true
             }
         }
         return false
@@ -382,8 +420,9 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         val halfHeight = scene.view.height / 2f
         for (entry in entries) {
             if (!entry.hasText) continue
-            val x = place.pixelX(entry.textX)
-            val y = place.pixelY(entry.textY)
+            if (!place.locatePoint(entry.textX, entry.textY)) continue
+            val x = place.x
+            val y = place.y
             if (abs(x - halfWidth) > 2 * halfWidth || abs(y - halfHeight) > 2 * halfHeight) continue
             val lines = entry.shape.text.split('\n')
             val widths = FloatArray(lines.size) { line ->

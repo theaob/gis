@@ -10,7 +10,11 @@ import aob.gis.projection.Projection
  * 1 cm everywhere. Subtracting two of them is exact, and in a projection that wraps around, the
  * overflow of the subtraction picks the nearest copy of the world.
  */
-internal class WorldGrid(projection: Projection) {
+internal class WorldGrid(
+    projection: Projection,
+    /** True if the result is bent around a ball, so that long lines and large areas need more points. */
+    val isGlobe: Boolean = false,
+) {
     private val originX = (projection.bounds.minX + projection.bounds.maxX) / 2
     private val originY = (projection.bounds.minY + projection.bounds.maxY) / 2
 
