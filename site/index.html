@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>AoB GIS: a Kotlin map library for desktop and web</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="A small, pure Kotlin mapping library for command and control applications. See it move 100,000 items in your browser.">
+<meta name="description" content="A small, pure Kotlin mapping library for command and control applications. See it move 1 million items in your browser.">
 <meta name="theme-color" content="#0b1a24">
 <style>
   :root {
@@ -88,14 +88,14 @@
 <main>
   <section class="band intro">
     <div>
-      <h1>A map with 100,000 moving items, in pure Kotlin</h1>
+      <h1>A map with 1 million moving items, in pure Kotlin</h1>
       <p>AoB GIS is a small mapping library for command and control applications, on desktop and in the browser. The map below is the library running live, with simulated items.</p>
     </div>
   </section>
 
   <section aria-label="Live map">
     <div id="live">
-      <canvas id="map" role="img" aria-label="World map with 100,000 simulated moving items"></canvas>
+      <canvas id="map" role="img" aria-label="World map with 1 million simulated moving items"></canvas>
       <p id="message" role="status">Loading the map</p>
     </div>
     <div class="controls">
@@ -104,7 +104,7 @@
       <button id="in" aria-label="Zoom in" disabled>+</button>
       <button id="out" aria-label="Zoom out" disabled>−</button>
       <button id="pause" disabled>Pause</button>
-      <a href="demo/">Open the full-screen map and benchmark</a>
+      <a href="demo/?items=1000000">Open the full-screen map and benchmark</a>
     </div>
   </section>
 
@@ -113,11 +113,11 @@
       <h2>Small and quick, measured</h2>
       <dl>
         <div><dt>for the whole browser prototype, compressed, Kotlin runtime included. Map data is extra, and so are the optional military symbols, 1.5 MB.</dt><dd>260 KB</dd></div>
-        <div><dt>of processor work to change the projection of 100,000 items in the browser. On the desktop, 26 ms.</dt><dd>70 ms</dd></div>
+        <div><dt>to draw a frame with 1 million moving items in the browser, on an Apple M4. 60 frames per second allow 16.7 ms.</dt><dd>5.6 ms</dd></div>
         <div><dt>of memory for each 2D point, against 45 in JTS</dt><dd>16.7 bytes</dd></div>
         <div><dt>or more the speed of Spatial K 0.8.0 at reading GeoJSON on the desktop, and 6.1× or more in the browser engine</dt><dd>4.1×</dd></div>
       </dl>
-      <p>Measured on 23 December 2026 on a 4-core cloud machine without a graphics card, with JVM 21 and Kotlin/Wasm in V8. AoB GIS reads GeoJSON properties only when you ask for them, which is part of its lead. Frame rates on real graphics cards are not measured yet.</p>
+      <p>Measured on 23 December 2026. The frame time is from a Mac mini, with the whole world in view and one update per second for each item, without labels or heading lines. Heading lines raise it to 11.9 ms, and labels on every item to between 20 and 30 ms. On a crowded map, items hidden under others are not drawn. The other figures are from a 4-core cloud machine, with JVM 21 and Kotlin/Wasm in V8. AoB GIS reads GeoJSON properties only when you ask for them, which is part of its lead.</p>
     </div>
   </section>
 
@@ -182,11 +182,11 @@ cd gis
       return true;
     }
     resize();
-    map.start(gl, land, 100000, canvas.width, canvas.height);
-    // Start over Europe and the Mediterranean, where single items and coastlines can be told apart.
+    map.start(gl, land, 1000000, canvas.width, canvas.height);
+    // Start over the western Mediterranean, close enough to tell single items and coastlines apart.
     const world = Math.min(canvas.width, canvas.height), middle = [canvas.width / 2, canvas.height / 2];
-    map.pan(-0.05 * world, 0.12 * world);
-    map.zoom(Math.max(7, 2.5 * canvas.width / world), ...middle);
+    map.pan(0.01 * world, 0.1 * world);
+    map.zoom(Math.max(22, 8 * canvas.width / world), ...middle);
     message.textContent = "";
 
     // Drawing stops while the map is paused or scrolled out of view. A change still draws one frame.
