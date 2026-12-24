@@ -24,7 +24,7 @@ public class HeightStyle(
     public val sunAzimuth: Double = 315.0,
     public val sunHeight: Double = 45.0,
     public val exaggeration: Double = 1.0,
-) {
+) : TerrainStyle() {
     private val lowest = colors.firstOrNull()?.first ?: 0.0
     private val highest = colors.lastOrNull()?.first ?: 0.0
 
@@ -59,15 +59,9 @@ public class HeightStyle(
         return mix(16) or mix(8) or mix(0)
     }
 
-    /**
-     * One pixel of a [aob.gis.map.PixelImage].
-     *
-     * @param slopeX metres of climb for each metre to the east.
-     * @param slopeY the same to the north.
-     */
-    internal fun pixel(height: Float, slopeX: Double, slopeY: Double): Int {
-        val x = slopeX * exaggeration
-        val y = slopeY * exaggeration
+    override fun pixel(height: Float, slopeX: Double, slopeY: Double, contrast: Double): Int {
+        val x = slopeX * exaggeration * contrast
+        val y = slopeY * exaggeration * contrast
         val light = (sunZ - x * sunX - y * sunY) / sqrt(1 + x * x + y * y)
         // Flat land keeps its colour, so that it matches the legend.
         val shade = ((light.coerceAtLeast(0.0) / sunZ - 1) * shading)

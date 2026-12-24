@@ -19,12 +19,13 @@ import kotlin.math.roundToInt
  * A height map from any number of DTED files, which can have different levels. Where files overlap,
  * the finest one that knows the height is used.
  *
- * Put it on a map with [aob.gis.map.RasterLayer], and ask for single heights with [heightAt].
+ * Put it on a map with [aob.gis.map.RasterLayer], and ask for single places with [heightAt] and [slopeAt].
+ * [contours] finds lines of equal height, and [ContourLayer] shows them.
  */
-public class DtedSource(public val files: List<DtedFile>, style: HeightStyle = HeightStyle.RELIEF) : TileSource {
+public class DtedSource(public val files: List<DtedFile>, style: TerrainStyle = HeightStyle.RELIEF) : TileSource {
     /** Call [aob.gis.map.RasterLayer.reload] after a change, to draw the pictures again. */
     @Volatile
-    public var style: HeightStyle = style
+    public var style: TerrainStyle = style
 
     override val grid: TileGrid
 
@@ -52,9 +53,8 @@ public class DtedSource(public val files: List<DtedFile>, style: HeightStyle = H
             files.minOf { it.area.minX } * degree, files.minOf { it.area.minY } * degree,
             files.maxOf { it.area.maxX } * degree, files.maxOf { it.area.maxY } * degree,
         )
-        val finest = files.minOf { it.spacingY }
         var maxZoom = 0
-        while (180.0 / TILE_SIZE / (1 shl maxZoom) > finest) maxZoom++
+        while (180.0 / TILE_SIZE / (1 shl maxZoom) > finestSpacing) maxZoom++
         grid = TileGrid.geographic(maxZoom = maxZoom, tileSize = TILE_SIZE, area = area)
     }
 
@@ -67,6 +67,73 @@ public class DtedSource(public val files: List<DtedFile>, style: HeightStyle = H
         val window = Window(longitude, latitude, 1e-9, 1, 1)
         gate.pass { fill(window) }
         return window.heights[0].takeUnless { it.isNaN() }?.toDouble()
+    }
+
+    /**
+     * How steep the land is at a place, and where it faces, or null where no file knows the height. It is
+     * measured between the neighbouring heights of the finest file there, so with a spacing of 90 metres
+     * a small cliff counts as a gentle slope.
+     */
+    public suspend fun slopeAt(longitude: Double, latitude: Double): Slope? {
+        enterFileThread()
+        val place = Window(longitude, latitude, 1e-9, 1, 1)
+        gate.pass { fill(place) }
+        if (place.heights[0].isNaN()) return null
+        val pixel = files[place.lastFile].spacingY
+        val window = Window(longitude - MARGIN * pixel, latitude + MARGIN * pixel, pixel, 2 * MARGIN + 1, 2 * MARGIN + 1)
+        gate.pass { fill(window) }
+        val at = MARGIN * window.width + MARGIN
+        return Slope.of(window.slopeX(at, window.metresX(MARGIN)), window.slopeY(at))
+    }
+
+    /**
+     * Lines of equal height.
+     *
+     * @param area longitudes and latitudes in degrees. It can reach past longitude 180, and so do the lines then.
+     * @param interval metres of height from one line to the next. One of the lines is at sea level.
+     * @param spacing how fine the lines are, in degrees. If it is more than the spacing of the files, the heights
+     *   are averages. It must not divide the area into more than 4 million steps.
+     */
+    public suspend fun contours(area: Bounds, interval: Double, spacing: Double = finestSpacing): List<ContourLine> =
+        contours(area, interval, spacing, null)
+
+    internal suspend fun contours(area: Bounds, interval: Double, spacing: Double, slices: Slices?): List<ContourLine> {
+        require(interval > 0) { "The interval must be above 0, but was $interval" }
+        require(spacing > 0) { "The spacing must be above 0, but was $spacing" }
+        enterFileThread()
+        val part = partWithHeights(area)
+        if (part.isEmpty) return emptyList()
+        // Steps that don't depend on the area give the same lines for the next one.
+        val left = floor(part.minX / spacing + EDGE)
+        val bottom = maxOf(floor(part.minY / spacing + EDGE), ceil(-90 / spacing - EDGE))
+        val columns = ceil(part.maxX / spacing - EDGE) - left + 1
+        val rows = minOf(ceil(part.maxY / spacing - EDGE), floor(90 / spacing + EDGE)) - bottom + 1
+        require(columns * rows <= MAX_CONTOUR_HEIGHTS) { "The area is too large for contour lines with a spacing of $spacing degrees" }
+        if (columns < 2 || rows < 2) return emptyList()
+        val window = Window(left * spacing, (bottom + rows - 1) * spacing, spacing, columns.toInt(), rows.toInt())
+        for (first in 0 until window.width step COLUMNS_AT_ONCE) {
+            gate.pass { fill(window, first, minOf(first + COLUMNS_AT_ONCE, window.width) - 1) }
+            slices?.pause()
+        }
+        return ContourTracer(window.heights, window.width, window.height, slices).trace(interval) { x, y, target, at ->
+            target[at] = window.west + x * spacing
+            target[at + 1] = window.north - y * spacing
+        }
+    }
+
+    /** Degrees between two heights of the finest file. */
+    public val finestSpacing: Double get() = files.minOf { it.spacingY }
+
+    /** Leaves out what lies beyond the files. */
+    private fun partWithHeights(area: Bounds): Bounds {
+        val degree = Equirectangular.METRES_PER_DEGREE
+        val known = with(grid.area) { Bounds(minX / degree, minY / degree, maxX / degree, maxY / degree) }
+        val south = maxOf(area.minY, known.minY)
+        val north = minOf(area.maxY, known.maxY)
+        val parts = listOf(-360, 0, 360).map { maxOf(area.minX, known.minX + it) to minOf(area.maxX, known.maxX + it) }
+            .filter { it.first < it.second }
+        if (south >= north || parts.isEmpty()) return Bounds.EMPTY
+        return Bounds(parts.minOf { it.first }, south, parts.maxOf { it.second }, north)
     }
 
     /**
@@ -105,57 +172,71 @@ public class DtedSource(public val files: List<DtedFile>, style: HeightStyle = H
         return draw(window, style)
     }
 
-    private fun draw(window: Window, style: HeightStyle): PixelImage? {
-        val heights = window.heights
+    private fun draw(window: Window, style: TerrainStyle): PixelImage? {
         val pixels = IntArray(TILE_SIZE * TILE_SIZE)
-        val metres = window.pixel * METRES_PER_DEGREE
         // Averaging flattens the land, so views from far away need more contrast.
-        val contrast = max(1.0, metres / FULL_DETAIL_METRES).pow(0.4)
+        val contrast = max(1.0, window.pixel * METRES_PER_DEGREE / FULL_DETAIL_METRES).pow(0.4)
         var isEmpty = true
         for (y in 0 until TILE_SIZE) {
-            val latitude = window.north - (y + MARGIN) * window.pixel
-            val metresX = metres * max(cos(latitude * PI / 180), 0.01)
+            val metresX = window.metresX(y + MARGIN)
             for (x in 0 until TILE_SIZE) {
                 val at = (y + MARGIN) * window.width + x + MARGIN
-                val height = heights[at]
+                val height = window.heights[at]
                 if (height.isNaN()) continue
                 isEmpty = false
-                val reachX = window.reachX[at].toInt()
-                val reachY = window.reachY[at].toInt() * window.width
-                val slopeX = slope(heights, at - reachX, at, at + reachX, metresX * window.reachX[at])
-                val slopeY = slope(heights, at + reachY, at, at - reachY, metres * window.reachY[at])
-                pixels[y * TILE_SIZE + x] = style.pixel(height, slopeX * contrast, slopeY * contrast)
+                pixels[y * TILE_SIZE + x] = style.pixel(height, window.slopeX(at, metresX), window.slopeY(at), contrast)
             }
         }
         return if (isEmpty) null else PixelImage(TILE_SIZE, TILE_SIZE, pixels)
     }
 
-    private fun slope(heights: FloatArray, before: Int, at: Int, after: Int, metres: Double): Double {
-        val low = heights[before]
-        val high = heights[after]
-        return when {
-            low.isNaN() && high.isNaN() -> 0.0
-            low.isNaN() -> (high - heights[at]) / metres
-            high.isNaN() -> (heights[at] - low) / metres
-            else -> (high - low) / (2 * metres)
-        }
-    }
-
     /** Heights at equal steps in degrees, row by row from the north west. NaN where none is known. */
     private class Window(val west: Double, val north: Double, val pixel: Double, val width: Int, val height: Int) {
+        /** The file that the last heights came from. */
+        var lastFile = -1
+
         val heights = FloatArray(width * height) { Float.NaN }
 
         /** Pixels from one height of the file to the next. Slopes are measured over this distance. */
         val reachX = ByteArray(width * height)
         val reachY = ByteArray(width * height)
+
+        /** Metres from one height to the next in a row. */
+        fun metresX(row: Int): Double =
+            pixel * METRES_PER_DEGREE * max(cos((north - row * pixel) * PI / 180), 0.01)
+
+        /** Metres of climb for each metre to the east. The heights within reach must be in the window. */
+        fun slopeX(at: Int, metresX: Double): Double {
+            val reach = reachX[at].toInt()
+            return slope(at - reach, at, at + reach, metresX * reach)
+        }
+
+        /** The same to the north. */
+        fun slopeY(at: Int): Double {
+            val reach = reachY[at].toInt()
+            return slope(at + reach * width, at, at - reach * width, pixel * METRES_PER_DEGREE * reach)
+        }
+
+        private fun slope(before: Int, at: Int, after: Int, metres: Double): Double {
+            val low = heights[before]
+            val high = heights[after]
+            return when {
+                low.isNaN() && high.isNaN() -> 0.0
+                low.isNaN() -> (high - heights[at]) / metres
+                high.isNaN() -> (heights[at] - low) / metres
+                else -> (high - low) / (2 * metres)
+            }
+        }
     }
 
-    private suspend fun fill(window: Window) {
-        val east = window.west + (window.width - 1) * window.pixel
+    /** Finds the heights of all columns, or of some. */
+    private suspend fun fill(window: Window, first: Int = 0, last: Int = window.width - 1) {
+        val west = window.west + first * window.pixel
+        val east = window.west + last * window.pixel
         val south = window.north - (window.height - 1) * window.pixel
         for (y in floor(south).toInt()..floor(window.north).toInt()) {
-            for (x in floor(window.west).toInt()..floor(east).toInt()) {
-                fillCell(window, x, y)
+            for (x in floor(west).toInt()..floor(east).toInt()) {
+                fillCell(window, x, y, first, last)
                 // The last row and column of a file lie on the edge of the next square.
                 if (window.width == 1 && window.heights[0].isNaN()) {
                     if (window.west == x.toDouble()) fillCell(window, x - 1, y)
@@ -166,20 +247,20 @@ public class DtedSource(public val files: List<DtedFile>, style: HeightStyle = H
         }
     }
 
-    private suspend fun fillCell(window: Window, x: Int, y: Int) {
+    private suspend fun fillCell(window: Window, x: Int, y: Int, first: Int = 0, last: Int = window.width - 1) {
         val wrapped = (x + 180).mod(360) - 180
         val shift = (x - wrapped).toDouble()
         for (index in cells[cellKey(wrapped, y)] ?: return) {
             val area = files[index].area
-            if (fillFrom(window, index, Bounds(area.minX + shift, area.minY, area.maxX + shift, area.maxY))) return
+            if (fillFrom(window, index, Bounds(area.minX + shift, area.minY, area.maxX + shift, area.maxY), first, last)) return
         }
     }
 
     /** Fills what is still unknown, and returns true if other files can add nothing to this square. */
-    private suspend fun fillFrom(window: Window, index: Int, area: Bounds): Boolean {
+    private suspend fun fillFrom(window: Window, index: Int, area: Bounds, first: Int, last: Int): Boolean {
         val pixel = window.pixel
-        val left = ceil((area.minX - window.west) / pixel - EDGE).toInt().coerceAtLeast(0)
-        val right = floor((area.maxX - window.west) / pixel + EDGE).toInt().coerceAtMost(window.width - 1)
+        val left = ceil((area.minX - window.west) / pixel - EDGE).toInt().coerceAtLeast(first)
+        val right = floor((area.maxX - window.west) / pixel + EDGE).toInt().coerceAtMost(last)
         val top = ceil((window.north - area.maxY) / pixel - EDGE).toInt().coerceAtLeast(0)
         val bottom = floor((window.north - area.minY) / pixel + EDGE).toInt().coerceAtMost(window.height - 1)
         if (left > right || top > bottom) return false
@@ -219,6 +300,7 @@ public class DtedSource(public val files: List<DtedFile>, style: HeightStyle = H
                     isComplete = false
                 } else {
                     window.heights[at] = height
+                    window.lastFile = index
                     window.reachX[at] = reachX
                     window.reachY[at] = reachY
                 }
@@ -291,6 +373,8 @@ public class DtedSource(public val files: List<DtedFile>, style: HeightStyle = H
         /** 32 MB. */
         const val MAX_CACHED_HEIGHTS = 1 shl 24
         const val RANGE_SAMPLES = 16
+        const val COLUMNS_AT_ONCE = 64
+        const val MAX_CONTOUR_HEIGHTS = 4_000_000.0
 
         /** Allows for rounding at the edge of a file. */
         const val EDGE = 1e-6
