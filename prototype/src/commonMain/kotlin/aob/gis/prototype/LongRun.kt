@@ -284,7 +284,7 @@ class LongRun(
         val head = listOf("Map data", "Program", "Frames", "Median", "99% within", "Slowest", "Updates")
         val units = listOf("MB", "MB", "", "ms", "ms", "ms", "")
         return """
-            |AoB GIS, long test with a live feed
+            |The AoB's GIS, long test with a live feed
             |$result
             |
             |$surface
