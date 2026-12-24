@@ -25,6 +25,7 @@ import javax.swing.JSplitPane
 import javax.swing.SwingUtilities
 import javax.swing.ToolTipManager
 import javax.swing.WindowConstants
+import java.util.concurrent.locks.LockSupport
 import kotlin.concurrent.thread
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -58,10 +59,16 @@ private fun open(args: Array<String>) {
         border = null
     }
     val divider = split.dividerSize
+    // The list comes back as wide as it was.
+    var listWidth = list.preferredSize.width
     list.addComponentListener(object : ComponentAdapter() {
         override fun componentShown(event: ComponentEvent) {
             split.dividerSize = divider
-            split.resetToPreferredSizes()
+            split.dividerLocation = split.width - divider - listWidth
+        }
+
+        override fun componentResized(event: ComponentEvent) {
+            if (list.isVisible && list.width > 0) listWidth = list.width
         }
 
         override fun componentHidden(event: ComponentEvent) {
@@ -87,6 +94,7 @@ private fun open(args: Array<String>) {
     }
     val tools = MapToolBar(demo, { map.pixelRatio }, list, startMeasuring) { map.requestFocusInWindow() }
     map.showStatus = tools::showStatus
+    map.afterFrame = list::continueRefresh
     frame.contentPane = JPanel(BorderLayout()).apply {
         add(tools, BorderLayout.NORTH)
         add(split)
@@ -151,7 +159,7 @@ private class MapCanvas(
     private val demo: Demo,
     private val clock: Clock,
     private val args: Array<String>,
-    waitsForScreen: Boolean,
+    private val waitsForScreen: Boolean,
 ) : AWTGLCanvas(
     GLData().apply {
         majorVersion = 3
@@ -171,6 +179,9 @@ private class MapCanvas(
     var onProgress: (Benchmark) -> Unit = {}
     var showStatus: (String) -> Unit = {}
 
+    /** Small pieces of other work, which must not hold up the map. */
+    var afterFrame: () -> Unit = {}
+
     private var renderer: MapRenderer? = null
     private var lastFrame = Double.NaN
     private var lastStatus = 0.0
@@ -188,17 +199,26 @@ private class MapCanvas(
         lastFrame = Double.NaN
         thread(isDaemon = true, name = "Map frames") {
             var goesOn = true
+            val pace = FramePace()
             while (goesOn) {
                 var isDrawn = false
+                val started = System.nanoTime()
                 // One at a time, so that Swing can handle its own events between two frames.
                 SwingUtilities.invokeAndWait {
                     goesOn = loop === own
                     if (goesOn) isDrawn = drawFrame()
                 }
+                if (goesOn && isDrawn && waitsForScreen) pace.frameDrawn(started, framePeriod())
                 // A hidden window has no screen to wait for.
                 if (goesOn && !isDrawn) Thread.sleep(HIDDEN_MILLIS)
             }
         }
+    }
+
+    /** Nanoseconds between two pictures of the screen. */
+    private fun framePeriod(): Long {
+        val rate = graphicsConfiguration?.device?.displayMode?.refreshRate ?: 0
+        return 1_000_000_000L / if (rate > 0) rate else 60
     }
 
     /** Also gives back what the map has on the graphics card, because another window may draw it next. */
@@ -273,11 +293,41 @@ private class MapCanvas(
             showStatus("${demo.describe()}, $rate fps")
             demo.stats.clear()
         }
+        afterFrame()
     }
 
     private companion object {
         const val SAMPLES = 4
         const val HIDDEN_MILLIS = 50L
+    }
+}
+
+/**
+ * Keeps the map from drawing more often than the screen shows. Usually the graphics driver does that,
+ * but not for a covered window on a Mac, and not at all with some drivers.
+ */
+private class FramePace {
+    private var quickFrames = 0
+    private var pacedFrames = 0
+
+    /** Call it after each frame, with the time when it started. */
+    fun frameDrawn(started: Long, period: Long) {
+        if (pacedFrames > 0) {
+            pacedFrames--
+            LockSupport.parkNanos(started + period - System.nanoTime())
+            return
+        }
+        quickFrames = if (System.nanoTime() - started < period / 2) quickFrames + 1 else 0
+        if (quickFrames == QUICK_FRAMES) {
+            quickFrames = 0
+            // After that, the driver gets another chance.
+            pacedFrames = PACED_FRAMES
+        }
+    }
+
+    private companion object {
+        const val QUICK_FRAMES = 20
+        const val PACED_FRAMES = 1000
     }
 }
 

@@ -1,6 +1,7 @@
 [versions]
 kotlin = "2.5.0"
-lwjgl = "3.4.3"
+# The version that lwjgl3-awt is made for.
+lwjgl = "3.4.2"
 lwjglawt = "0.2.5"
 spatialk = "0.8.0"
 jts = "1.20.0"
@@ -11,7 +12,6 @@ worldwind = "2.2.1"
 
 [libraries]
 lwjgl-core = { module = "org.lwjgl:lwjgl", version.ref = "lwjgl" }
-lwjgl-glfw = { module = "org.lwjgl:lwjgl-glfw", version.ref = "lwjgl" }
 lwjgl-opengl = { module = "org.lwjgl:lwjgl-opengl", version.ref = "lwjgl" }
 spatialk-geojson = { module = "org.maplibre.spatialk:geojson", version.ref = "spatialk" }
 lwjgl-jawt = { module = "org.lwjgl:lwjgl-jawt", version.ref = "lwjgl" }

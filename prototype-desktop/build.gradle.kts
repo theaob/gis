@@ -15,7 +15,7 @@ kotlin {
     sourceSets {
         jvmMain.dependencies {
             implementation(project(":prototype"))
-            for (library in listOf(libs.lwjgl.core, libs.lwjgl.glfw, libs.lwjgl.opengl)) {
+            for (library in listOf(libs.lwjgl.core, libs.lwjgl.opengl)) {
                 implementation(library)
                 val natives = "natives-$system${if (isArm) "-arm64" else ""}"
                 runtimeOnly("${library.get().module}:${libs.versions.lwjgl.get()}:$natives")
@@ -31,9 +31,6 @@ kotlin {
 
 val mainName = "aob.gis.prototype.MainKt"
 
-// GLFW only works on the first thread of a macOS process.
-val firstThread = if (OperatingSystem.current().isMacOsX) listOf("-XstartOnFirstThread") else emptyList()
-
 tasks.register<JavaExec>("runDesktop") {
     group = "prototype"
     description = "Runs the prototype on the desktop."
@@ -44,11 +41,8 @@ tasks.register<JavaExec>("runDesktop") {
     if (providers.gradleProperty("benchmark").isPresent) args("--benchmark")
     // With -Pquick as well, the steps are short, only to see that everything works.
     if (providers.gradleProperty("quick").isPresent) args("--quick")
-    // The window without the toolbar and the item list, as on a Mac.
-    if (providers.gradleProperty("mapOnly").isPresent) args("--map-only")
     // With -Pfile=map.mbtiles it opens a map file, and with -Pfile=folder the DTED files in there.
     providers.gradleProperty("file").orNull?.let { args(rootProject.file(it).path) }
-    jvmArgs(firstThread)
 }
 
 val appJars = tasks.register<Sync>("appJars") {
@@ -81,6 +75,6 @@ tasks.register<Exec>("app") {
             "--input", input.path, "--dest", apps.path, "--main-jar", jar, "--main-class", mainName,
             "--add-modules", "java.desktop,java.logging,java.net.http,java.prefs,java.sql,jdk.crypto.ec,jdk.unsupported",
             "--jlink-options", "--strip-debug --no-header-files --no-man-pages --compress zip-6",
-        ) + firstThread.flatMap { listOf("--java-options", it) },
+        ),
     )
 }

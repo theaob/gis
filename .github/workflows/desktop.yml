@@ -51,24 +51,22 @@ jobs:
           cat report.txt
           # These runners offer no OpenGL graphics. Any other problem still fails.
           grep -q "^8  " report.txt || {
-            grep -q "NSGL: Failed to find a suitable pixel format" report.txt
+            grep -q "No compatible macOS OpenGL pixel format found" report.txt
             echo "::warning::This Mac runner has no OpenGL graphics, so the program was only built"
           }
       - name: Try the Linux program
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
-          for window in "" --map-only; do
-            timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APPS/AoB GIS/bin/AoB GIS" --benchmark --quick $window 2>&1 | tee report.txt
-            grep -q "^8  " report.txt
-          done
+          timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APPS/AoB GIS/bin/AoB GIS" --benchmark --quick 2>&1 | tee report.txt
+          grep -q "^8  " report.txt
       - name: Try the Windows program
         if: runner.os == 'Windows'
         run: |
           timeout 180 "$APPS/AoB GIS/AoB GIS.exe" --benchmark --quick 2>&1 | tee report.txt || true
           # These runners have no OpenGL driver. Any other problem still fails.
           grep -q "^8  " report.txt || {
-            grep -qE "The driver does not appear to support OpenGL|Exception while creating the OpenGL context" report.txt
+            grep -q "Exception while creating the OpenGL context" report.txt
             echo "::warning::This Windows runner has no OpenGL driver, so the program was only built"
           }
       # Also after a failed try, which can come from the runner: some have no OpenGL.

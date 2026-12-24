@@ -14,8 +14,7 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Desktop (OpenGL 3.3) | `./gradlew :prototype-desktop:runDesktop` |
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
-name, and on the desktop also its key. An icon with a small corner opens a menu. On a Mac, the desktop
-window has only the keys for now. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
+name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
