@@ -9,6 +9,7 @@
   <symbol id="contours" viewBox="0 0 22 22"><path d="M4 5c4-4 14-2 15 4s-4 10-9 10-8-3-8-7 0-5 2-7zM7 8c2-2 8-1 9 2s-2 6-6 6-5-2-5-4 1-3 2-4zM10 11.5h1.5"/></symbol>
   <symbol id="open" viewBox="0 0 22 22"><path d="M3 18V4h6l2 3h8v11z"/></symbol>
   <symbol id="features" viewBox="0 0 22 22"><path d="M3 3.5h16v5H3zM6 6h.1M11 8.5V13M11 13a2.5 2.5 0 1 0 .1 0zM3 15.5h5.5M13.5 15.5H19"/></symbol>
+  <symbol id="coordinates" viewBox="0 0 22 22"><path d="M11 4.5a6.5 6.5 0 1 0 .1 0zM11 2v5M11 15v5M2 11h5M15 11h5"/></symbol>
   <symbol id="symbols" viewBox="0 0 22 22"><path d="M3 5.5h16v11H3zM3 5.5l16 11M19 5.5l-16 11"/></symbol>
   <symbol id="headings" viewBox="0 0 22 22"><path d="M7.5 9.5l5 5-5 5-5-5zM10 12L19 3m-6 0h6v6"/></symbol>
   <symbol id="labels" viewBox="0 0 22 22"><path d="M3 3.5h7.5l8.5 8.5-7 7L3 11zM7 7.5h.1"/></symbol>

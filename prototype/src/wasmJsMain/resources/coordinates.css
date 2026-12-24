@@ -1,0 +1,27 @@
+/* Positions as MGRS, UTM and in other coordinate systems. The page itself is styled in index.html. */
+#coordinates {
+  width: 400px; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+  padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b;
+}
+#coordinates[hidden], #coordinates [hidden] { display: none; }
+#coordinates h2 { margin: 0; font-size: 16px; }
+#coordinates h3 { margin: 6px 0 0; font-size: 14px; }
+#coordinates p { margin: 0; color: #b4cbd6; font-size: 14px; overflow-wrap: anywhere; }
+#coordinates .problem { color: #ffb59e; }
+#coordinates form, #coordinates .row { display: flex; gap: 8px; }
+#coordinates input { flex: 1; width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid #37596b; background: #0b1a24; color: inherit; font: inherit; }
+#coordinates dl { margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+#coordinates dl div { display: grid; grid-template-columns: 86px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 34px; border-top: 1px solid #37596b; }
+#coordinates dt { color: #b4cbd6; }
+#coordinates dd { margin: 0; user-select: text; overflow-wrap: anywhere; }
+#coordinates dl button { min-height: 28px; padding: 0 8px; font-size: 13px; }
+#coordinates ul { margin: 0; padding: 0; list-style: none; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; }
+#coordinates li button {
+  width: 100%; min-height: 34px; padding: 4px 6px; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; text-align: left;
+  border: 0; border-top: 1px solid #37596b; font-size: 14px;
+}
+#coordinates li span:first-child { opacity: .75; font-variant-numeric: tabular-nums; }
+#coordinates .notice { font-size: 12px; }
+#coordinates a { color: #80e0ff; }
+#coordinates :focus-visible { outline: 3px solid #ffd166; outline-offset: -2px; }
+@media (pointer: coarse) { #coordinates li button, #coordinates dl button { min-height: 40px; } }

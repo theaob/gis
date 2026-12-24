@@ -51,7 +51,7 @@ val webJar = tasks.register<Jar>("webJar") {
     archiveBaseName = "web"
     from(project(":prototype").layout.buildDirectory.dir("dist/wasmJs/productionExecutable")) {
         val symbols = "vendors/@armyc2.c5isr.renderer/mil-sym-ts-web"
-        include("*.html", "*.mjs", "*.css", "*.wasm", "icons.svg", "land.geojson", "terrain/**", "bluemarble/**")
+        include("*.html", "*.mjs", "*.css", "*.wasm", "icons.svg", "land.geojson", "epsg.txt", "terrain/**", "bluemarble/**")
         include("$symbols/C5Ren.mjs", "$symbols/LICENSE")
     }
     into("web")

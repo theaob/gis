@@ -63,6 +63,7 @@ private fun open(args: Array<String>) {
     val layers = LayerPanel(demo.layers) { map.requestFocusInWindow() }
     val tactical = TacticalPanel(demo) { map.requestFocusInWindow() }
     val features = FeaturePanel(demo.services) { map.requestFocusInWindow() }
+    val coordinates = CoordinatesPanel(demo.coordinates) { map.requestFocusInWindow() }
     val mapSide = JPanel(BorderLayout()).apply {
         minimumSize = Dimension(0, 0)
         add(JPanel(BorderLayout()).apply {
@@ -71,7 +72,10 @@ private fun open(args: Array<String>) {
                 add(tactical, BorderLayout.EAST)
             }, BorderLayout.WEST)
             add(features)
-            add(debug, BorderLayout.EAST)
+            add(JPanel(BorderLayout()).apply {
+                add(coordinates, BorderLayout.WEST)
+                add(debug, BorderLayout.EAST)
+            }, BorderLayout.EAST)
         }, BorderLayout.WEST)
         add(map)
         add(ProfilePanel(demo.sighting), BorderLayout.SOUTH)
@@ -115,7 +119,7 @@ private fun open(args: Array<String>) {
             }
         }
     }
-    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, layers, features, startMeasuring) { map.requestFocusInWindow() }
+    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, layers, features, coordinates, startMeasuring) { map.requestFocusInWindow() }
     map.showStatus = tools::showStatus
     map.showSpeed = debug::update
     map.afterFrame = list::continueRefresh
@@ -123,7 +127,7 @@ private fun open(args: Array<String>) {
         add(tools, BorderLayout.NORTH)
         add(split)
     }
-    listenToInput(map, demo, clock, list, features, startMeasuring)
+    listenToInput(map, demo, clock, list, features, coordinates, startMeasuring)
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
     frame.setSize(WINDOW_WIDTH, WINDOW_HEIGHT)
     frame.isVisible = true
@@ -371,7 +375,10 @@ private val TOOL_KEYS = mapOf(
     KeyEvent.VK_BACK_SPACE to ToolKey.REMOVE, KeyEvent.VK_Z to ToolKey.UNDO, KeyEvent.VK_Y to ToolKey.REDO,
 )
 
-private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, features: FeaturePanel, startMeasuring: () -> Unit) {
+private fun listenToInput(
+    map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, features: FeaturePanel, coordinates: CoordinatesPanel,
+    startMeasuring: () -> Unit,
+) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
     demo.selecting.onPick = list::showPicked
@@ -388,7 +395,11 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             if (SwingUtilities.isLeftMouseButton(event)) {
                 pointer.press(event.x * scale, event.y * scale)
             } else if (SwingUtilities.isRightMouseButton(event)) {
-                pointer.rightClick(event.x * scale, event.y * scale, clock.millis().toInt())
+                if (demo.activeTool == null && coordinates.isVisible) {
+                    demo.coordinates.markAt(event.x * scale, event.y * scale)
+                } else {
+                    pointer.rightClick(event.x * scale, event.y * scale, clock.millis().toInt())
+                }
             }
         }
 
@@ -425,7 +436,10 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
         override fun mouseMoved(event: MouseEvent) {
             val scale = map.pixelRatio.toDouble()
             pointer.hover(event.x * scale, event.y * scale)
+            demo.coordinates.pointAt(event.x * scale, event.y * scale)
         }
+
+        override fun mouseExited(event: MouseEvent) = demo.coordinates.pointAt(Double.NaN, Double.NaN)
 
         override fun mouseWheelMoved(event: MouseWheelEvent) {
             val scale = map.pixelRatio.toDouble()
@@ -464,6 +478,7 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
                 if (demo.sighting.isActive) demo.sighting.nextMode() else demo.startSighting()
             }
             if (event.keyCode == KeyEvent.VK_F) features.isVisible = !features.isVisible
+            if (event.keyCode == KeyEvent.VK_P) coordinates.isVisible = !coordinates.isVisible
             if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, map.pixelRatio)
             val projection = event.keyCode - KeyEvent.VK_1
