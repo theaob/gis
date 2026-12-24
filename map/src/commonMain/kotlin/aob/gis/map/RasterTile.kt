@@ -1,6 +1,7 @@
 package aob.gis.map
 
 import aob.gis.geometry.Bounds
+import aob.gis.projection.Equirectangular
 import aob.gis.projection.Projection
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -46,6 +47,15 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
     var isHidden = false
         private set
 
+    /**
+     * True if the globe needs this tile to go on to the pole. Web Mercator ends at 85 degrees, which would
+     * leave a hole in the ball. The outermost pixels of the picture fill it.
+     */
+    var hasNorthCap = false
+        private set
+    var hasSouthCap = false
+        private set
+
     /** The shape, as [cellCount] records of [CELL_SIZE] ints that the graphics card reads. */
     var cells = IntArray(0)
         private set
@@ -69,6 +79,8 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
     /** Finds out where the tile lies in [target] and how finely it must be divided there. */
     fun changeGeometry(grid: TileGrid, target: Projection, worldGrid: WorldGrid) {
         cellCount = 0
+        hasNorthCap = false
+        hasSouthCap = false
         val part = partInWorld(grid)
         if (part.width <= 0.0 || part.height <= 0.0) {
             isHidden = true
@@ -86,6 +98,7 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
             measure(TilePoints(grid, target, worldGrid, part), grid, part)
         }
         if (worldGrid.isGlobe) {
+            findCaps(grid, part)
             // The middle of a flat cell lies under the ball by an eighth of the square of its angle.
             val angle = 2 * maxOf(halfWidth, halfHeight) * GlobeCamera.RADIANS_PER_UNIT
             val needed = sqrt(angle * grid.tileSize * sqrt(2.0) / (8 * MAX_ERROR_TEXELS))
@@ -96,6 +109,14 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
         if (target.wrapsAround) {
             while (2 * maxOf(halfWidth, halfHeight) / cellsPerSide > WorldGrid.RANGE / 4) cellsPerSide *= 2
         }
+    }
+
+    private fun findCaps(grid: TileGrid, part: Bounds) {
+        val source = grid.projection
+        if (!source.wrapsAround) return
+        val rounding = part.height * 1e-6
+        hasNorthCap = source.area.maxY < 90.0 && minOf(part.maxY, grid.area.maxY) >= source.bounds.maxY - rounding
+        hasSouthCap = source.area.minY > -90.0 && maxOf(part.minY, grid.area.minY) <= source.bounds.minY + rounding
     }
 
     /**
@@ -219,6 +240,25 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
                 addClippedCell(points, u, v, 1.0 / n, CLIP_LEVELS)
             }
         }
+        if (hasNorthCap) addCap(corners, 0, n, 90.0, worldGrid)
+        if (hasSouthCap) addCap(corners, n * stride, n, -90.0, worldGrid)
+    }
+
+    /**
+     * Adds cells from an edge of the tile, whose corners begin at [edge], to the pole. One row is enough,
+     * because all of a meridian has the same colour. A picture height of 0 tells the renderers that it is a cap.
+     */
+    private fun addCap(corners: DoubleArray, edge: Int, n: Int, pole: Double, worldGrid: WorldGrid) {
+        val poleY = worldGrid.toUnitsY(pole * Equirectangular.METRES_PER_DEGREE)
+        val v = if (edge == 0) 0.0 else 1.0
+        for (cell in 0 until n) {
+            val left = edge + 2 * cell
+            val ends = doubleArrayOf(
+                corners[left], poleY, corners[left + 2], poleY,
+                corners[left], corners[left + 1], corners[left + 2], corners[left + 3],
+            )
+            addCell(ends, 0, 2, 4, 6, cell.toDouble() / n, v, 1.0 / n, height = 0.0)
+        }
     }
 
     /** Divides a cell at the edge of the projection until the edge looks smooth. */
@@ -234,7 +274,7 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
     /** Adds a cell, given the places of its corners in [corners]. The first ones are the upper two. */
     private fun addCell(
         corners: DoubleArray, topLeft: Int, topRight: Int, bottomLeft: Int, bottomRight: Int,
-        u: Double, v: Double, size: Double,
+        u: Double, v: Double, size: Double, height: Double = size,
     ) {
         val at = cellCount * CELL_SIZE
         if (at == cells.size) cells = cells.copyOf(maxOf(cells.size * 2, 16 * CELL_SIZE))
@@ -249,9 +289,9 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
             cells[next++] = WorldGrid.wrap(corners[corner + 1]) - y
         }
         cells[at + PICTURE] = (pictureLeft + u * pictureWidth).toFloat().toRawBits()
-        cells[at + PICTURE + 1] = (pictureTop + (v + size) * pictureHeight).toFloat().toRawBits()
+        cells[at + PICTURE + 1] = (pictureTop + (v + height) * pictureHeight).toFloat().toRawBits()
         cells[at + PICTURE_SIZE] = (size * pictureWidth).toFloat().toRawBits()
-        cells[at + PICTURE_SIZE + 1] = (-size * pictureHeight).toFloat().toRawBits()
+        cells[at + PICTURE_SIZE + 1] = (-height * pictureHeight).toFloat().toRawBits()
     }
 
     companion object {
@@ -264,7 +304,7 @@ internal class RasterTile(val parent: RasterTile?, val zoom: Int, val column: In
         /** Place of the lower left corner in the picture, from 0 to 1, as the bits of two floats. */
         const val PICTURE = 8
 
-        /** The way from there to the upper right corner. */
+        /** The way from there to the upper right corner. It has no height for a cell between the picture and a pole. */
         const val PICTURE_SIZE = 10
         const val CELL_SIZE = 12
 

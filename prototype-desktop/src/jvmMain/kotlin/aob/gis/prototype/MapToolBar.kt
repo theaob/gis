@@ -33,6 +33,7 @@ internal class MapToolBar(
     private val list: JComponent,
     private val debug: JComponent,
     private val layers: JComponent,
+    private val features: JComponent,
     private val startMeasuring: () -> Unit,
     private val focusMap: () -> Unit,
 ) : JPanel() {
@@ -60,6 +61,7 @@ internal class MapToolBar(
             demo.chooseTerrain(TerrainLook.entries[it])
         })
         main.add(button("open", "Open map file: MBTiles, GeoTIFF or DTED") { openFile() })
+        main.add(toggle("features", "Data from a server: WFS (F)", { features.isVisible }) { features.isVisible = !features.isVisible })
         main.addGap()
         main.add(toggle("symbols", "Military symbols (S)", { demo.showsSymbols }) { demo.switchSymbols() })
         main.add(toggle("headings", "Heading lines (H)", { demo.showsHeadings }) { demo.showsHeadings = !demo.showsHeadings })
@@ -69,6 +71,9 @@ internal class MapToolBar(
         })
         main.addGap()
         main.add(toggle("draw", "Draw shapes (D)", { demo.drawing.isActive }) { demo.use(if (demo.drawing.isActive) null else demo.drawing) })
+        main.add(toggle("tactical", "Tactical graphics (C)", { demo.tactical.isActive }) {
+            demo.use(if (demo.tactical.isActive) null else demo.tactical)
+        })
         main.add(toggle("measure", "Measure distances and areas (R)", { demo.measuring.isActive }) {
             demo.use(if (demo.measuring.isActive) null else demo.measuring)
         })

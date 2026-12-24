@@ -33,10 +33,13 @@ public data class ShapeStyle(
  * @param text lines are separated by `\n`. It needs a layer with a font.
  * @param greatCircle draws edges between points as the shortest way over the earth. Otherwise
  * longitude and latitude change evenly along an edge, as in GeoJSON.
+ * @param symbol draws the shape instead of its plain outline, such as a military line or area. It
+ * brings its own texts, so [text] is not shown.
  */
 public data class Shape(
     public val form: ShapeForm,
     public val style: ShapeStyle = ShapeStyle(),
     public val text: String = "",
     public val greatCircle: Boolean = false,
+    public val symbol: ShapeSymbol? = null,
 )

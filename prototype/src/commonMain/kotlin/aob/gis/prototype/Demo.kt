@@ -39,6 +39,8 @@ class Demo(
     height: Int,
     labelFont: LabelFont? = null,
     val pixelRatio: Float = 1f,
+    /** For the texts of tactical graphics, which are bold and 12 pixels high in the standard's libraries. */
+    graphicFont: LabelFont? = labelFont,
 ) {
     private val land = GeoJson.read(landGeoJson).geometries
     private val grid = coordinateGrid()
@@ -58,6 +60,7 @@ class Demo(
         labels = labels,
     ).also { it.itemLayer.name = "Moving items" }
     val layers = LayerList(scene, pixelRatio)
+    val services = FeatureServices(scene, layers, pixelRatio)
     val feed = SimulatedFeed(scene.items)
     val stats = FrameStats()
 
@@ -100,11 +103,12 @@ class Demo(
     var nowMillis = 0
 
     val drawing = Drawing(scene, labelFont, pixelRatio)
+    val tactical = Tactical(scene, graphicFont, pixelRatio)
     val measuring = Measuring(scene, labelFont, pixelRatio)
     val selecting = Selecting(this, pixelRatio)
 
     /** Everything that can take the pointer from the map. */
-    val tools: List<MapTool> = listOf(drawing, measuring, selecting)
+    val tools: List<MapTool> = listOf(drawing, tactical, measuring, selecting)
     val activeTool: MapTool? get() = tools.firstOrNull { it.isActive }
 
     /** Gives the pointer to one tool, or back to the map with null. */

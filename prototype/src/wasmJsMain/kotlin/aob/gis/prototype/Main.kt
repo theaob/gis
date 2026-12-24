@@ -32,7 +32,10 @@ private fun devicePixelRatio(): Double = js("window.devicePixelRatio || 1")
 @JsExport
 fun start(gl: JsAny, landGeoJson: String, itemCount: Int, width: Int, height: Int) {
     val ratio = devicePixelRatio().toFloat()
-    demo = Demo(landGeoJson.encodeToByteArray(), itemCount, width, height, CanvasLabelFont(sizePixels = 12 * ratio), ratio)
+    demo = Demo(
+        landGeoJson.encodeToByteArray(), itemCount, width, height, CanvasLabelFont(sizePixels = 12 * ratio), ratio,
+        CanvasLabelFont("Arial, Helvetica, sans-serif", 12 * ratio, bold = true),
+    )
     demo.labelMode = LabelMode.NONE
     renderer = MapRenderer(WebGlDevice(gl), demo.scene, Demo.BACKGROUND)
 }
@@ -48,6 +51,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.background.update()
     demo.tools.forEach(MapTool::update)
     demo.terrain.update()
+    demo.services.update(started.toInt())
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     longRun?.frameStarted(interval)
     demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
@@ -156,6 +160,7 @@ fun projectionIndex(): Int = demo.projection
 fun showSymbols(onDone: (String) -> Unit): Unit = loadSymbolSource(
     onReady = {
         demo.showSymbols(it)
+        demo.tactical.source = demo.tactical.source ?: it
         onDone("")
     },
     onError = onDone,

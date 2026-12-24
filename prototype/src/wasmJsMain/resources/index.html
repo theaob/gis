@@ -41,6 +41,7 @@
   #left {
     position: absolute; z-index: 1; left: 16px; top: 16px; max-width: min(640px, calc(100% - 32px));
     display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 12px; pointer-events: none;
+    max-height: calc(100% - 32px); overflow-y: auto;
   }
   #left > :not(#hint) { pointer-events: auto; }
   #problem {
@@ -88,6 +89,7 @@
 <link rel="stylesheet" href="toolbar.css">
 <link rel="stylesheet" href="list.css">
 <link rel="stylesheet" href="layers.css">
+<link rel="stylesheet" href="features.css">
 </head>
 <body>
 <header>
@@ -98,6 +100,7 @@
     <label class="tool" data-tip="Background"><svg aria-hidden="true"><use href="icons.svg#background"/></svg><select id="background" aria-label="Background" disabled></select></label>
     <label class="tool" data-tip="Terrain"><svg aria-hidden="true"><use href="icons.svg#terrain"/></svg><select id="terrain" aria-label="Terrain" disabled></select></label>
     <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF or DTED" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
+    <button id="featuresButton" class="tool" data-tip="Data from a server: WFS" aria-label="Data from a server: WFS" aria-pressed="false" aria-controls="features" disabled><svg aria-hidden="true"><use href="icons.svg#features"/></svg></button>
     <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
   </div>
   <div class="tool-group" role="group" aria-label="Items">
@@ -112,6 +115,7 @@
   </div>
   <div class="tool-group" role="group" aria-label="Tools">
     <button id="draw" class="tool" data-tip="Draw shapes" aria-label="Draw shapes" aria-pressed="false" aria-controls="drawing" disabled><svg aria-hidden="true"><use href="icons.svg#draw"/></svg></button>
+    <button id="tacticalButton" class="tool" data-tip="Tactical graphics" aria-label="Tactical graphics" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#tactical"/></svg></button>
     <button id="measure" class="tool" data-tip="Measure distances and areas" aria-label="Measure distances and areas" aria-pressed="false" aria-controls="measuring" disabled><svg aria-hidden="true"><use href="icons.svg#measure"/></svg></button>
     <button id="select" class="tool" data-tip="Select items in an area" aria-label="Select items in an area" aria-pressed="false" aria-controls="selecting" disabled><svg aria-hidden="true"><use href="icons.svg#select-area"/></svg></button>
   </div>
@@ -129,6 +133,7 @@
   <div id="left">
     <p id="hint" hidden>Drag a label to move it. Double click puts it back.</p>
     <p id="problem" role="alert" hidden></p>
+    <section id="features" aria-label="Data from a server" hidden></section>
     <section id="layers" aria-label="Layers" hidden></section>
     <section id="debug" aria-label="Debug" hidden>
       <h2>Debug</h2>
@@ -159,6 +164,7 @@
     <label>Note <input type="text" id="itemNote" maxlength="40" autocomplete="off"></label>
     <div><button id="itemReset">Put label back</button><button id="itemClose">Close</button></div>
   </section>
+  <section id="feature" aria-label="Selected feature" hidden></section>
   <section id="report" hidden>
     <p id="reportText"></p>
     <button id="copy">Copy result</button>
@@ -169,9 +175,11 @@
 <script type="module">
   import { setupDrawing } from "./drawing.mjs";
   import { setupMeasuring } from "./measuring.mjs";
+  import { createFeatures } from "./features.mjs";
   import { createLayers } from "./layers.mjs";
   import { createList } from "./list.mjs";
   import { setupSelecting } from "./selecting.mjs";
+  import { setupTactical } from "./tactical.mjs";
   import { setupTips } from "./toolbar.mjs";
 
   const element = id => document.getElementById(id);
@@ -437,6 +445,7 @@
       startCounting();
     };
 
+    const features = createFeatures(map, element("features"), element("featuresButton"), element("feature"));
     const layers = createLayers(map, element("layers"), element("layersButton"));
     const list = createList(map, element("list"), element("listButton"));
 
@@ -451,9 +460,10 @@
     group.onclick = () => setGrouped(!grouped);
 
     // The tools that take the pointer from the map, each with its button. Only one is on at a time.
-    const toolButtons = [element("draw"), element("measure"), element("select")];
+    const toolButtons = [element("draw"), element("tacticalButton"), element("measure"), element("select")];
     const pointerTools = [
       setupDrawing(map, canvas, element("draw"), element("left"), () => ratio),
+      setupTactical(map, canvas, element("tacticalButton"), element("left"), () => ratio),
       setupMeasuring(map, canvas, element("measure"), element("left"), () => ratio),
       setupSelecting(map, canvas, element("select"), element("left"), () => ratio, () => list.showPicked()),
     ];
@@ -520,6 +530,8 @@
           const choose = () => {
             select(item);
             if (item >= 0) list.pick(item, event);
+            // Items lie above the data from servers.
+            if (item >= 0) map.clearFeature(); else map.pickFeature(x, y);
           };
           clearTimeout(waiting);
           // A second click puts a moved label back. The panel could cover the label, so it waits.
@@ -584,6 +596,7 @@
       setGrouped(false);
       list.pause(true);
       layers.pause(true);
+      features.pause(true);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = true;
       toolButtons.forEach(button => button.disabled = true);
       debugInputs.forEach(input => input.disabled = true);
@@ -597,6 +610,7 @@
       running = false;
       list.pause(false);
       layers.pause(false);
+      features.pause(false);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = false;
       toolButtons.forEach(button => button.disabled = false);
       debugInputs.forEach(input => input.disabled = false);
@@ -630,6 +644,7 @@
       pointerTools.forEach(tool => tool.update());
       showTerrain();
       layers.update(time);
+      features.update();
       if (time - lastStatus > 1000) {
         lastStatus = time;
         if (!debug.hidden) showDebug();

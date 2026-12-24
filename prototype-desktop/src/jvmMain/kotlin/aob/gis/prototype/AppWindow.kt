@@ -61,10 +61,16 @@ private fun open(args: Array<String>) {
     val list = ItemListPanel(demo) { clock.millis().toInt() }
     val debug = DebugPanel(demo) { map.requestFocusInWindow() }
     val layers = LayerPanel(demo.layers) { map.requestFocusInWindow() }
+    val tactical = TacticalPanel(demo) { map.requestFocusInWindow() }
+    val features = FeaturePanel(demo.services) { map.requestFocusInWindow() }
     val mapSide = JPanel(BorderLayout()).apply {
         minimumSize = Dimension(0, 0)
         add(JPanel(BorderLayout()).apply {
-            add(layers, BorderLayout.WEST)
+            add(JPanel(BorderLayout()).apply {
+                add(layers, BorderLayout.WEST)
+                add(tactical, BorderLayout.EAST)
+            }, BorderLayout.WEST)
+            add(features)
             add(debug, BorderLayout.EAST)
         }, BorderLayout.WEST)
         add(map)
@@ -108,7 +114,7 @@ private fun open(args: Array<String>) {
             }
         }
     }
-    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, layers, startMeasuring) { map.requestFocusInWindow() }
+    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, layers, features, startMeasuring) { map.requestFocusInWindow() }
     map.showStatus = tools::showStatus
     map.showSpeed = debug::update
     map.afterFrame = list::continueRefresh
@@ -116,7 +122,7 @@ private fun open(args: Array<String>) {
         add(tools, BorderLayout.NORTH)
         add(split)
     }
-    listenToInput(map, demo, clock, list, startMeasuring)
+    listenToInput(map, demo, clock, list, features, startMeasuring)
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
     frame.setSize(WINDOW_WIDTH, WINDOW_HEIGHT)
     frame.isVisible = true
@@ -298,6 +304,7 @@ private class MapCanvas(
         demo.background.update()
         demo.tools.forEach(MapTool::update)
         demo.terrain.update()
+        demo.services.update(started.toInt())
         val running = benchmark
         if (running != null) {
             running.frameStarted(started, interval)
@@ -363,7 +370,7 @@ private val TOOL_KEYS = mapOf(
     KeyEvent.VK_BACK_SPACE to ToolKey.REMOVE, KeyEvent.VK_Z to ToolKey.UNDO, KeyEvent.VK_Y to ToolKey.REDO,
 )
 
-private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, startMeasuring: () -> Unit) {
+private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, features: FeaturePanel, startMeasuring: () -> Unit) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
     demo.selecting.onPick = list::showPicked
@@ -389,7 +396,12 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             if (!SwingUtilities.isLeftMouseButton(event) || demo.activeTool != null) return
             val scale = map.pixelRatio
             val item = demo.itemAt(event.x * scale, event.y * scale, clock.millis().toInt())
-            if (item >= 0) list.pick(item, event)
+            if (item >= 0) {
+                list.pick(item, event)
+                demo.services.clearPicked()
+            } else {
+                demo.services.pickAt(event.x * scale, event.y * scale)
+            }
         }
 
         override fun mouseReleased(event: MouseEvent) {
@@ -439,12 +451,14 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
                 demo.use(demo.drawing)
                 demo.drawing.nextTool()
             }
+            if (event.keyCode == KeyEvent.VK_C) demo.use(demo.tactical)
             if (event.keyCode == KeyEvent.VK_R) {
                 if (demo.measuring.isActive) demo.measuring.nextMode() else demo.use(demo.measuring)
             }
             if (event.keyCode == KeyEvent.VK_A) {
                 if (demo.selecting.isActive) demo.selecting.nextTool() else demo.use(demo.selecting)
             }
+            if (event.keyCode == KeyEvent.VK_F) features.isVisible = !features.isVisible
             if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, map.pixelRatio)
             val projection = event.keyCode - KeyEvent.VK_1

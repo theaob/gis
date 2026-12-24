@@ -71,6 +71,7 @@ class Benchmark(
         // Every item is drawn on an empty map, so that results can be compared.
         demo.scene.itemLayer.resetSettings()
         demo.scene.lines.forEach { it.resetSettings() }
+        demo.services.layers.forEach { it.shapes.isVisible = false }
         demo.scene.clustering = null
         demo.background.choose(0, 1f)
         demo.terrain.look = TerrainLook.HIDDEN

@@ -16,10 +16,14 @@ internal const val WINDOW_HEIGHT = 800
 /** Creates the demo with labels and symbols. */
 internal fun createDemo(width: Int, height: Int, pixelRatio: Float): Demo {
     val font = AwtLabelFont(Font(Font.SANS_SERIF, Font.PLAIN, (12 * pixelRatio).roundToInt()))
-    return Demo(loadLand(), width = width, height = height, labelFont = font, pixelRatio = pixelRatio)
+    val graphicFont = AwtLabelFont(Font("Arial", Font.BOLD, (12 * pixelRatio).roundToInt()))
+    return Demo(loadLand(), width = width, height = height, labelFont = font, pixelRatio = pixelRatio, graphicFont = graphicFont)
         .also {
-            it.showSymbols(JavaSymbolSource())
+            val source = JavaSymbolSource()
+            it.showSymbols(source)
+            it.tactical.source = source
             it.showsHeadings = true
+            it.services.headers = mapOf("User-Agent" to "AoB-GIS-prototype (https://github.com/theaob/gis)")
         }
 }
 
