@@ -255,8 +255,9 @@ class LongRun(
         val counted = readings.filter { it.minute > minutes / 8 }
         val size = counted.size / 4
         if (size < 1) return null
-        val first = median(counted.take(size).map(value))
-        return Change(first, median(counted.takeLast(size).map(value)), max(least, first * share))
+        // The lowest readings, because lists that are being refreshed add a few megabytes for a moment.
+        val first = counted.take(size).minOf(value)
+        return Change(first, counted.takeLast(size).minOf(value), max(least, first * share))
     }
 
     private val dataChange get() = change(DATA_SHARE, DATA_MEGABYTES) { it.data }
@@ -297,7 +298,7 @@ class LongRun(
             |
             |Map data: what the map and the app keep in memory, after a clean-up. Median of the readings, one every two minutes.
             |Program: the rest of the program's memory, with the graphics driver.
-            |The first eighth of the time is left out of the comparison, because caches still fill then.
+            |The comparison takes the lowest reading of a quarter of the time. The first eighth is left out, because caches still fill then.
         """.trimMargin()
     }
 

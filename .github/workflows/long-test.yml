@@ -8,8 +8,6 @@ on:
       minutes:
         description: Minutes to run, at most 330
         default: "330"
-  push:
-    branches: [claude/project-thread-abepv3]
 
 permissions:
   contents: read
@@ -35,7 +33,7 @@ jobs:
         shell: bash
     env:
       # These machines have no graphics card, so there are fewer symbols than in the full test.
-      OPTIONS: --long-test --exit --items=5000 --only=${{ matrix.map }} --minutes=${{ inputs.minutes || '330' }}
+      OPTIONS: --long-test --exit --items=5000 --only=${{ matrix.map }} --minutes=${{ inputs.minutes }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
