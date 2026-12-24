@@ -39,17 +39,19 @@ export function createLayers(map, panel, button) {
       return select;
     };
     const first = levels("any"), last = levels("any"), now = make("p");
+    const remove = make("button", { textContent: "Remove layer", className: "layer-remove" }), note = make("p", { className: "layer-note" });
     const range = make("div", { className: "layer-zoom", id: `layer-zoom-${number}`, hidden: true },
-      make("label", {}, "From zoom", first), make("label", {}, "to", last), now);
+      make("label", {}, "From zoom", first), make("label", {}, "to", last), remove, now);
     zoom.setAttribute("aria-controls", range.id);
     zoom.setAttribute("aria-expanded", false);
     const node = make("li", {},
-      make("div", { className: "layer-line" }, handle, make("label", {}, visible, name), opacity, percent, zoom), range);
+      make("div", { className: "layer-line" }, handle, make("label", {}, visible, name), opacity, percent, zoom), note, range);
 
     visible.onchange = change(() => map.showLayer(number, visible.checked));
     opacity.oninput = change(() => map.setLayerOpacity(number, Number(opacity.value)));
     first.onchange = change(() => map.setFirstZoom(number, Number(first.value)));
     last.onchange = change(() => map.setLastZoom(number, Number(last.value)));
+    remove.onclick = change(() => map.removeLayer(number));
     zoom.onclick = () => {
       range.hidden = !range.hidden;
       zoom.setAttribute("aria-expanded", !range.hidden);
@@ -73,7 +75,7 @@ export function createLayers(map, panel, button) {
       node.scrollIntoView({ block: "nearest" });
     };
 
-    function show([, title, isVisible, share, from, to, isShown]) {
+    function show([, title, isVisible, share, from, to, isShown, canRemove, about]) {
       name.textContent = name.title = title;
       handle.setAttribute("aria-label", `Move ${title}`);
       opacity.setAttribute("aria-label", `Opacity of ${title}`);
@@ -86,6 +88,9 @@ export function createLayers(map, panel, button) {
       zoom.textContent = text;
       zoom.setAttribute("aria-label", `Zoom levels of ${title}: ${text}`);
       node.classList.toggle("off", isShown !== "1");
+      remove.hidden = canRemove !== "1";
+      note.textContent = about;
+      note.hidden = !about;
     }
     return { node, range, now, show };
   }

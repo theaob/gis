@@ -17,6 +17,9 @@ class LayerList(private val scene: MapScene, private val pixelRatio: Float) {
     private val numbers = HashMap<MapLayer, Int>()
     private var lastNumber = 0
 
+    /** The layers that the user has added, for example from a server. Only these can be removed. */
+    val added = HashMap<MapLayer, AddedLayer>()
+
     /** The layers in the list, from top to bottom. */
     val layers: List<MapLayer> get() = scene.layers.filter { it.name.isNotEmpty() }.asReversed()
 

@@ -35,6 +35,11 @@ on the map, or double-click it to centre the map there. Clicking a symbol on the
 others, switch it on or off, and set its opacity. The button at the end of each line sets the zoom levels at which
 the layer is shown. In the browser, the arrow keys also move a layer.
 
+**Data from a server**, or F on the desktop, connects to a feature service (WFS). Type its address, for
+example from GeoServer, and add what it offers to the map. Click a feature to see its properties. On the desktop, they
+appear in the same panel, so leave it open. **Layers** tells how many features are shown. The button at the end of a layer's line
+also has **Remove layer**.
+
 ### Measure the drawing speed
 
 Press **Run benchmark** in the browser, or M on the desktop. The same eight steps run in every
@@ -123,6 +128,7 @@ python3 -m http.server -d build/site
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 310 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 62 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
+| `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
@@ -206,6 +212,34 @@ val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
   browser, with an address relative to the page.
 - Your own source is a class with one function, `TileSource.load`.
 - Show `attribution` on the map. In a browser, a server must allow other websites to use it (CORS).
+
+## Data from feature services
+
+A Web Feature Service (WFS) sends the things on a map themselves, with their properties, and not a picture of them.
+
+```kotlin
+val service = WfsService.open("https://example.com/geoserver/wfs")   // suspends
+service.types.map { it.title }                                       // what it offers
+
+val roads = WfsLayer(service, service.type("topp:roads")!!, style = WfsLayer.style(0xF4A259))
+scene.addShapes(roads.shapes)                    // a ShapeLayer like any other
+roads.update(scene.view, nowMillis)              // before each frame
+
+roads.featureAt(scene, x, y, 6f)?.properties     // what a click hits
+service.features(type, Bounds(26.0, 36.0, 45.0, 42.0), limit = 100)   // without a map. Suspends
+```
+
+- **It loads what is in view.** When the map comes to rest somewhere new, the layer asks for the features there. The
+  old ones stay until the answer arrives. Once it has all that the server offers, it asks for nothing more.
+- A layer shows at most `limit` features, 5,000 if you don't say. `isComplete` and `matchedCount` tell if there are
+  more, and a closer view loads them.
+- `style` and `text` can be different for each feature. `reload` asks again, for data that changes.
+- Works with versions 1.0.0, 1.1.0 and 2.0. Tested with GeoServer 2.28, MapServer 8.0 and QGIS Server 3.34. Servers
+  don't agree if longitude or latitude comes first, so the library follows what each one uses and checks the answer.
+- The server must offer GeoJSON. GML can't be read yet, `isReadable` tells. Features can't be changed on the server.
+- `open` takes headers, for example to sign in. In a browser, the server must allow other websites to use it (CORS), and
+  a page with https can only use servers with https.
+- `MapView.visibleArea()` gives the longitudes and latitudes on the screen, for sources of your own.
 
 ## Terrain
 
@@ -484,6 +518,7 @@ with the whole world in view and one update per second for each item. With headi
   see-through lines overlap a little at sharp corners of shapes as large as a continent.
 - Raster maps: no GeoTIFF with 16-bit or decimal values, no WebP on the desktop, no reading of WMS
   capabilities, and no WMTS beyond servers that a tile address can describe.
+- WFS: only GeoJSON, no GML, and no filters by property.
 - `MovingItems` must be updated on the thread that draws.
 - If the browser resets the graphics card, the page has to be reloaded.
 

@@ -20,6 +20,7 @@ internal fun createDemo(width: Int, height: Int, pixelRatio: Float): Demo {
         .also {
             it.showSymbols(JavaSymbolSource())
             it.showsHeadings = true
+            it.services.headers = mapOf("User-Agent" to "AoB-GIS-prototype (https://github.com/theaob/gis)")
         }
 }
 
