@@ -69,6 +69,8 @@ class Benchmark(
 
     init {
         // Every item is drawn on an empty map, so that results can be compared.
+        demo.scene.itemLayer.resetSettings()
+        demo.scene.lines.forEach { it.resetSettings() }
         demo.scene.clustering = null
         demo.background.choose(0, 1f)
         demo.terrain.look = TerrainLook.HIDDEN
@@ -215,6 +217,7 @@ class Benchmark(
         private val terrain = demo.terrain.look
         private val projection = demo.projection
         private val globe = demo.showsGlobe
+        private val layers = demo.scene.layers.map { Triple(it, it.name, LayerSettings(it)) }
 
         fun restore() {
             demo.itemCount = items
@@ -226,10 +229,22 @@ class Benchmark(
             // A file can't be opened again from here.
             if (background > 0) demo.background.choose(background, 1f)
             demo.terrain.look = terrain
+            restoreLayers()
             demo.showFlat(projection)
             demo.scene.view.showAll()
             if (globe) demo.scene.showGlobe(0)
             demo.stats.clear()
+        }
+
+        /** The background is a new layer now, with the name of the old one. */
+        private fun restoreLayers() {
+            var place = 0
+            for ((old, name, settings) in layers) {
+                val scene = demo.scene
+                val layer = scene.layers.firstOrNull { it === old || name.isNotEmpty() && it.name == name } ?: continue
+                settings.applyTo(layer)
+                scene.moveLayer(layer, place++)
+            }
         }
     }
 

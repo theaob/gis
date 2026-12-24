@@ -82,6 +82,15 @@ public interface GraphicsDevice {
     public fun beginFrame(width: Int, height: Int, rgb: Int)
 
     /**
+     * Sends the following [draw] calls to a picture of its own instead of the screen. It is as large as the
+     * frame, clear at first, and has edges as smooth as those of the screen. The next [endGroup] ends it.
+     */
+    public fun beginGroup()
+
+    /** Goes back to the screen, and returns the texture with the picture. The next [beginGroup] uses it again. */
+    public fun endGroup(): Int
+
+    /**
      * Draws the first [instances] of a buffer with these uniform values.
      *
      * @param floats values for the `vec4` array, 12 or 24 of them. The array in the shader can be shorter,

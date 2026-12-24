@@ -130,7 +130,43 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         bindTexture(gl, textures[texture].texture)
     }
 
+    private var frameWidth = 0
+    private var frameHeight = 0
+
+    /** Where groups are drawn. It is made when the first one begins. */
+    private var group: JsAny? = null
+    private var groupTexture = -1
+    private var groupWidth = 0
+    private var groupHeight = 0
+    private var framesWithoutGroup = 0
+
+    override fun beginGroup() {
+        framesWithoutGroup = 0
+        if (groupTexture < 0) {
+            groupTexture = createTexture()
+            group = createGroup(gl, textures[groupTexture].texture)
+        }
+        if (groupWidth != frameWidth || groupHeight != frameHeight) resizeGroup(frameWidth, frameHeight)
+        startGroup(gl, checkNotNull(group))
+    }
+
+    override fun endGroup(): Int {
+        finishGroup(gl, checkNotNull(group), groupWidth, groupHeight)
+        return groupTexture
+    }
+
+    private fun resizeGroup(width: Int, height: Int) {
+        resizeTexture(groupTexture, width, height)
+        allocateGroup(gl, checkNotNull(group), width, height)
+        groupWidth = width
+        groupHeight = height
+    }
+
     override fun beginFrame(width: Int, height: Int, rgb: Int) {
+        frameWidth = width
+        frameHeight = height
+        // The pictures of a group take more memory than the screen, so they don't stay for nothing.
+        if (framesWithoutGroup++ == KEEP_GROUP_FRAMES && groupWidth > 1) resizeGroup(1, 1)
         clear(gl, width, height, (rgb shr 16 and 0xFF) / 255f, (rgb shr 8 and 0xFF) / 255f, (rgb and 0xFF) / 255f)
     }
 
@@ -154,6 +190,7 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
     private companion object {
         const val HEADER = "#version 300 es\nprecision highp float;\nprecision highp int;\n"
         const val STAGING_INTS = 1 shl 16
+        const val KEEP_GROUP_FRAMES = 300
     }
 }
 
@@ -239,6 +276,45 @@ private fun byteAttribute(gl: JsAny, location: Int, size: Int, stride: Int, offs
 
 private fun writeBufferFromMemory(gl: JsAny, offset: Int, memory: JsAny, address: Int, count: Int): Unit =
     js("gl.bufferSubData(gl.ARRAY_BUFFER, offset, new Int32Array(memory.buffer, address, count))")
+
+/** One frame with smooth edges to draw in, and one with the texture that gets the result. */
+private fun createGroup(gl: JsAny, texture: JsAny): JsAny = js(
+    """{
+    const group = { smooth: gl.createFramebuffer(), pixels: gl.createRenderbuffer(), plain: gl.createFramebuffer() };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, group.smooth);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, group.pixels);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, group.pixels);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, group.plain);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return group;
+}""",
+)
+
+private fun allocateGroup(gl: JsAny, group: JsAny, width: Int, height: Int): Unit = js(
+    """{
+    gl.bindRenderbuffer(gl.RENDERBUFFER, group.pixels);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, gl.getParameter(gl.SAMPLES), gl.RGBA8, width, height);
+}""",
+)
+
+private fun startGroup(gl: JsAny, group: JsAny): Unit = js(
+    """{
+    gl.bindFramebuffer(gl.FRAMEBUFFER, group.smooth);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+}""",
+)
+
+private fun finishGroup(gl: JsAny, group: JsAny, width: Int, height: Int): Unit = js(
+    """{
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, group.smooth);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, group.plain);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}""",
+)
 
 private fun clear(gl: JsAny, width: Int, height: Int, red: Float, green: Float, blue: Float): Unit = js(
     """{

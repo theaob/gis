@@ -23,6 +23,9 @@ public interface ShapePainter {
  *
  * Call [MapScene.advanceGlobe] first in each frame. The globe itself, a disc of [MapView.globeRadius]
  * pixels, is not part of any mesh. [GlobeLook] has its colours.
+ *
+ * Draw the layers in the order of [MapScene.layers]. A layer that is not shown gives nothing to draw. Its
+ * [MapLayer.opacity] is up to the caller.
  */
 public class MeshBuilder(private val scene: MapScene) {
     /** `x, y` in pixels, from the top left. The use depends on the last call. */
@@ -56,6 +59,7 @@ public class MeshBuilder(private val scene: MapScene) {
      * on top, with the positions, sizes and colours that [ItemClustering] gives.
      */
     public fun buildItems(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
+        if (!scene.showsItems) return 0
         val items = scene.items
         val records = items.records
         val icons = scene.icons
@@ -84,6 +88,7 @@ public class MeshBuilder(private val scene: MapScene) {
      */
     public fun buildHeadings(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
         val headings = scene.headings ?: return 0
+        if (!scene.showsItems) return 0
         val records = scene.items.records
         val icons = scene.icons
         scene.refreshItems(nowMillis, sizePixels, iconScale)
@@ -149,7 +154,7 @@ public class MeshBuilder(private val scene: MapScene) {
      */
     public fun buildHighlights(nowMillis: Int, iconScale: Float = 1f): Int {
         val highlights = scene.highlights ?: return 0
-        if (highlights.count == 0) return 0
+        if (highlights.count == 0 || !scene.showsItems) return 0
         val scale = highlights.scale(iconScale)
         val icon = highlights.icon
         reserve(highlights.count)
@@ -271,7 +276,7 @@ public class MeshBuilder(private val scene: MapScene) {
      */
     public fun buildLabels(nowMillis: Int, sizePixels: Float, iconScale: Float = 1f): Int {
         val labels = scene.labels ?: return 0
-        scene.refreshItems(nowMillis, sizePixels, iconScale)
+        if (scene.showsItems) scene.refreshItems(nowMillis, sizePixels, iconScale)
         labels.build(scene, nowMillis, sizePixels, iconScale)
         return buildQuads(labels.quads, labels.quadCount)
     }
@@ -310,7 +315,7 @@ public class MeshBuilder(private val scene: MapScene) {
      */
     public fun buildShapes(layer: ShapeLayer, painter: ShapePainter) {
         layer.update()
-        if (!layer.visible) return
+        if (!layer.isShownAt(scene.view.metresPerPixel)) return
         val view = scene.view
         val place = ScreenPlacement(scene, 0)
         val world = (WorldGrid.RANGE * place.scale).toFloat()

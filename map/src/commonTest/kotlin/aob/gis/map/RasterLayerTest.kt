@@ -278,6 +278,8 @@ class RasterLayerTest {
         override fun writeTexture(texture: Int, image: RasterImage) = check(texture < textures)
         override fun bindTexture(texture: Int) = check(texture in 0 until textures)
         override fun beginFrame(width: Int, height: Int, rgb: Int) = Unit
+        override fun beginGroup() = Unit
+        override fun endGroup() = 0
         override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) = Unit
     }
 }

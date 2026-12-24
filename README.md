@@ -31,6 +31,10 @@ title to sort by that column, click again to reverse it, and drag it to move the
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
 
+**Layers** lists everything on the map from top to bottom. Drag a layer by its dots to put it above or below
+others, switch it on or off, and set its opacity. The button at the end of each line sets the zoom levels at which
+the layer is shown. In the browser, the arrow keys also move a layer.
+
 ### Measure the drawing speed
 
 Press **Run benchmark** in the browser, or M on the desktop. The same eight steps run in every
@@ -111,7 +115,7 @@ python3 -m http.server -d build/site
 | `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances and directions | 55 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 278 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 310 KB |
 | `drawing` | Drawing and editing shapes by pointer, and saving them as GeoJSON. Optional | 45 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
@@ -133,11 +137,31 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
 - **Coordinates go to the graphics card as 32-bit whole numbers**, accurate to about 1 cm anywhere
   in the world, so items don't shake when zoomed in.
 - **One renderer, thin platforms.** The shaders and the renderer are shared. A platform only
-  implements `GraphicsDevice`, about 100 lines.
+  implements `GraphicsDevice`, about 150 lines.
 - On a crowded map, with more than 50,000 items near the screen, only the ones that can be seen are
   drawn: the top item of each square a quarter of a symbol wide. The others stay in the data, the item
   list and `itemAt`. The choice is made again ten times per second, so a change can take a tenth of a
   second to appear, or a little longer with a million items.
+
+## Layers
+
+```kotlin
+scene.layers                                     // everything on the map, from bottom to top
+scene.moveLayer(satellite, 0)                    // to the bottom
+scene.moveLayer(coastlines, scene.layers.lastIndex)
+
+satellite.opacity = 0.6f
+coastlines.isVisible = false
+scene.itemLayer.maxMetresPerPixel = 5_000.0      // no moving items when zoomed out further
+texts.shownWith = shapes                         // hidden whenever that layer is
+```
+
+- Raster maps, lines and shapes are layers, and so are the moving items, with their heading lines, groups and labels.
+- `isVisible`, `opacity`, `minMetresPerPixel` and `maxMetresPerPixel` work for each of them, at any time.
+- `itemAt` and `shapeAt` find nothing in a layer that is not shown, and a raster layer that is not shown loads nothing.
+- The opacity counts for the layer as a whole, so symbols that overlap don't shine through each other. While it is
+  between 0 and 1, a layer other than a raster map is first drawn in a picture of its own. That costs graphics
+  memory, about five times the screen. A layer that is shown in full costs nothing extra.
 
 ## 3D globe
 

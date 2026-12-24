@@ -23,6 +23,7 @@ import aob.gis.map.ShapeStyle
 class Drawing(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) : MapTool {
     /** Above the items, because 100,000 of them would hide it. */
     val layer = ShapeLayer(font, aboveItems = true).also {
+        it.name = "Drawings"
         it.pixelScale = pixelRatio
         scene.addShapes(it)
     }
@@ -43,7 +44,11 @@ class Drawing(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) 
 
     override fun activate(on: Boolean) {
         isActive = on
-        if (on) return
+        if (on) {
+            // Nobody wants to draw what they can't see.
+            layer.isVisible = true
+            return
+        }
         editor.tool = DrawingTool.SELECT
         editor.select(-1)
     }
