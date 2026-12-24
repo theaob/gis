@@ -34,9 +34,12 @@ class LongRun(
 
     /** What one line of the report covers. */
     private class Part {
-        val intervals = Histogram()
         val readings = ArrayList<Reading>()
         var updates = 0L
+        var frames = 0
+        var medianMillis = 0.0
+        var slowMillis = 0.0
+        var slowestMillis = 0.0
     }
 
     private val view get() = demo.scene.view
@@ -50,6 +53,9 @@ class LongRun(
     private val readings = ArrayList<Reading>()
     private val partMinutes = if (minutes >= 120) 60.0 else minutes / 8
     private val parts = arrayListOf(Part())
+
+    /** Of the last part. There is only one, because the test must not fill the memory itself. */
+    private val intervals = Histogram()
 
     // Times in which nothing was drawn.
     private var pauses = 0
@@ -91,7 +97,7 @@ class LongRun(
         } else {
             activeMillis += intervalMillis
             // The clean-up before a reading stops the map, which is not its own fault.
-            if (!skipsInterval) part.intervals.add(intervalMillis)
+            if (!skipsInterval) intervals.add(intervalMillis)
         }
         skipsInterval = false
         if (wantsReading) return
@@ -112,11 +118,19 @@ class LongRun(
         val minute = activeMillis / 60_000
         val reading = Reading(minute, dataBytes / MEGABYTE, programBytes / MEGABYTE)
         readings += reading
-        parts.last().readings += reading
+        val part = parts.last()
+        part.readings += reading
+        part.frames = intervals.count
+        part.medianMillis = intervals.percentile(0.5)
+        part.slowMillis = intervals.percentile(0.99)
+        part.slowestMillis = intervals.max
         round = (activeMillis / 1000 / ROUND_SECONDS).toInt()
         nextStep = 0
         if (minute >= minutes) isFinished = true
-        else if (minute >= parts.size * partMinutes) parts += Part()
+        else if (minute >= parts.size * partMinutes) {
+            parts += Part()
+            intervals.clear()
+        }
     }
 
     /** What an operator does in one round. It touches every feature that keeps something in memory. */
@@ -287,8 +301,7 @@ class LongRun(
     private fun rows(): List<String> = parts.filter { it.readings.isNotEmpty() }.map { part ->
         val cells = listOf(
             tenths(median(part.readings.map { it.data })), tenths(median(part.readings.map { it.program })),
-            "${part.intervals.count}", tenths(part.intervals.percentile(0.5)), tenths(part.intervals.percentile(0.99)),
-            tenths(part.intervals.max), "${part.updates}",
+            "${part.frames}", tenths(part.medianMillis), tenths(part.slowMillis), tenths(part.slowestMillis), "${part.updates}",
         )
         duration(part.readings.last().minute).padEnd(NAME_WIDTH) + cells.joinToString("") { it.padStart(CELL_WIDTH) }
     }
@@ -312,6 +325,12 @@ class LongRun(
             counts[(millis * 10).toInt().coerceIn(0, counts.size - 1)]++
             count++
             max = max(max, millis)
+        }
+
+        fun clear() {
+            counts.fill(0)
+            count = 0
+            max = 0.0
         }
 
         fun percentile(share: Double): Double {
