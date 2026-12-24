@@ -18,30 +18,49 @@ internal fun measuresAtOnce(args: Array<String>) = "--benchmark" in args
 /** With `--quick` the measurement takes a few seconds, only to see that everything works. */
 internal fun startBenchmark(demo: Demo, version: String, graphics: String, args: Array<String>): Benchmark {
     val quick = "--quick" in args
+    return Benchmark(demo, describeSurface(version, graphics), speed = if (quick) 10.0 else 1.0)
+}
+
+/** What draws the map and on which computer, for the top of a report. */
+internal fun describeSurface(version: String, graphics: String): String {
     val card = graphics.lines().map(String::trim).filter(String::isNotEmpty).joinToString(", ")
     val computer = "${property("os.name")} ${property("os.version")}, ${property("os.arch")}, " +
         "${Runtime.getRuntime().availableProcessors()} processors, Java ${property("java.version")}"
-    return Benchmark(demo, "Desktop, $version\nGraphics: $card\nComputer: $computer", speed = if (quick) 10.0 else 1.0)
+    return "Desktop, $version\nGraphics: $card\nComputer: $computer"
 }
 
 private fun property(name: String) = System.getProperty(name).orEmpty()
 
+internal val isMac = property("os.name").startsWith("Mac")
+internal val isWindows = property("os.name").startsWith("Windows")
+
+/** The place for a new report, in the user's home folder. */
+internal fun reportFile(name: String): File {
+    val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss"))
+    return File(File(System.getProperty("user.home"), "AoB GIS measurements"), "$time $name.txt")
+}
+
+internal fun saveReport(file: File, report: String) {
+    file.parentFile.mkdirs()
+    file.writeText(report.lines().joinToString(System.lineSeparator()) + System.lineSeparator())
+}
+
+internal fun openInEditor(file: File) {
+    val open = when {
+        isMac -> listOf("open", "-t", file.path)
+        isWindows -> listOf("notepad.exe", file.path)
+        else -> listOf("xdg-open", file.path)
+    }
+    ProcessBuilder(open).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+}
+
 /** Saves a report in the user's home folder and shows it in the text editor. */
 internal fun showReport(version: String, report: String) {
-    val folder = File(System.getProperty("user.home"), "AoB GIS measurements")
-    val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss"))
-    val file = File(folder, "$time $version.txt")
+    val file = reportFile(version)
     try {
-        folder.mkdirs()
-        file.writeText(report.lines().joinToString(System.lineSeparator()) + System.lineSeparator())
+        saveReport(file, report)
         println("Saved as $file")
-        val system = property("os.name").lowercase()
-        val open = when {
-            system.startsWith("mac") -> listOf("open", "-t", file.path)
-            system.startsWith("windows") -> listOf("notepad.exe", file.path)
-            else -> listOf("xdg-open", file.path)
-        }
-        ProcessBuilder(open).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        openInEditor(file)
     } catch (problem: java.io.IOException) {
         System.err.println("The report could not be saved or shown: ${problem.message}")
     }

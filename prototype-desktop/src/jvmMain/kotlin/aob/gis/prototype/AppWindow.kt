@@ -50,10 +50,14 @@ private fun open(args: Array<String>) {
         }
         return
     }
+    val longTest = LongTest.from(args)
+    if (longTest?.runsHere == false) return
     // The map would cover popups that Swing draws itself.
     JPopupMenu.setDefaultLightWeightPopupEnabled(false)
     ToolTipManager.sharedInstance().isLightWeightPopupEnabled = false
     val map = MapCanvas(demo, clock, args, waitsForScreen = true)
+    map.longTest = longTest
+    map.showProgress = { frame.title = "AoB GIS. $it. Leave the windows open, and don't minimize them." }
     val list = ItemListPanel(demo) { clock.millis().toInt() }
     val debug = DebugPanel(demo) { map.requestFocusInWindow() }
     val layers = LayerPanel(demo.layers) { map.requestFocusInWindow() }
@@ -87,7 +91,8 @@ private fun open(args: Array<String>) {
             split.revalidate()
         }
     })
-    val startMeasuring = {
+    val startMeasuring = start@{
+        if (longTest != null) return@start
         // One window at a time, so that the graphics card has nothing else to do.
         map.stop()
         list.isPaused = true
@@ -189,6 +194,8 @@ private class MapCanvas(
     var benchmark: Benchmark? = null
         private set
     var onProgress: (Benchmark) -> Unit = {}
+    var longTest: LongTest? = null
+    var showProgress: (String) -> Unit = {}
     var showStatus: (String) -> Unit = {}
 
     /** Gets the frames per second and the median processor time of a frame, once per second. */
@@ -277,9 +284,11 @@ private class MapCanvas(
         GL.createCapabilities()
         renderer = MapRenderer(OpenGlDevice(), demo.scene, Demo.BACKGROUND)
         if (isMeasuring && benchmark == null) {
-            benchmark = startBenchmark(demo, "OpenGL", "${glGetString(GL_RENDERER)}, OpenGL ${glGetString(GL_VERSION)}", args)
+            benchmark = startBenchmark(demo, "OpenGL", describeCard(), args)
         }
     }
+
+    private fun describeCard() = "${glGetString(GL_RENDERER)}, OpenGL ${glGetString(GL_VERSION)}"
 
     override fun paintGL() {
         val started = clock.millis()
@@ -295,6 +304,7 @@ private class MapCanvas(
         } else if (!interval.isNaN()) {
             demo.stats.intervals.add(interval)
         }
+        longTest?.frameStarted(demo, ::describeCard, interval, showProgress)
         demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
         demo.nowMillis = started.toInt()
         checkNotNull(renderer).draw(started.toInt(), demo.itemSize(pixelRatio), demo.iconScale())

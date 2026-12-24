@@ -1,0 +1,128 @@
+package aob.gis.prototype
+
+import java.io.File
+import java.io.IOException
+import kotlin.system.exitProcess
+
+/**
+ * The test that runs for eight hours, with `--long-test`. It runs in the normal window of the program and, at the same
+ * time, in a browser. Each has a report of its own, which is saved again every two minutes.
+ *
+ * - `--minutes=30` makes it shorter, and `--items=5000` easier, for a computer without a graphics card.
+ * - `--only=desktop` or `--only=browser` leaves out the other one.
+ * - `--exit` ends the program after the test, with the exit code 1 if the memory grew.
+ * - `--browser=path` names the browser. Without it, Edge or Chrome is used.
+ */
+internal class LongTest private constructor(private val args: Array<String>) {
+    private val only = option("only")
+    private val minutes = option("minutes")?.toDouble() ?: LongRun.FULL_MINUTES
+    private val exits = "--exit" in args
+
+    private val items = option("items")?.toInt() ?: Demo.ITEM_COUNT
+
+    /** True if the map in the window of the program is tested. */
+    val runsHere: Boolean = only != "browser"
+    private val runsInBrowser = only != "desktop"
+
+    private val waiting = HashSet<String>()
+    private var hasFailed = false
+
+    private var run: LongRun? = null
+    private var shownProgress = ""
+    private val hereFile = reportFile("long test, desktop")
+
+    private fun option(name: String) = args.firstOrNull { it.startsWith("--$name=") }?.substringAfter('=')
+
+    init {
+        if (runsHere) waiting += HERE
+        if (runsInBrowser) openBrowser()
+    }
+
+    private fun openBrowser() {
+        waiting += BROWSER
+        val file = reportFile("long test, browser")
+        val browser = BrowserMap(
+            minutes,
+            items,
+            save = { save(BROWSER, file, it, isFinished = NOT_FINISHED !in it) },
+            fail = { failed(file, "The test in the browser stopped. $it") },
+        )
+        try {
+            browser.open(args)
+        } catch (problem: Exception) {
+            failed(file, "The test in the browser could not start. ${problem.message}")
+            return
+        }
+        Thread {
+            while (browser.isOpen) Thread.sleep(1000)
+            if (isWaitingFor(BROWSER)) failed(file, "The browser was closed before the end of its test.")
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** What was measured until now stays in the file. */
+    private fun failed(file: File, problem: String) {
+        if (!isWaitingFor(BROWSER)) return
+        val before = if (file.exists()) "\n\n${file.readText()}" else ""
+        hasFailed = true
+        save(BROWSER, file, problem + before, isFinished = true)
+    }
+
+    @Synchronized
+    private fun isWaitingFor(name: String) = name in waiting
+
+    @Synchronized
+    private fun save(name: String, file: File, report: String, isFinished: Boolean) {
+        try {
+            saveReport(file, report)
+        } catch (problem: IOException) {
+            System.err.println("The report could not be saved: ${problem.message}")
+        }
+        if (!isFinished || !waiting.remove(name)) return
+        println("$report\n\nSaved as $file\n")
+        System.out.flush()
+        if (GROWS in report) hasFailed = true
+        if (!exits) {
+            try {
+                openInEditor(file)
+            } catch (problem: IOException) {
+                System.err.println("The report could not be shown: ${problem.message}")
+            }
+        } else if (waiting.isEmpty()) {
+            // Not from here, because the end of the program waits for this thread's locks.
+            Thread { exitProcess(if (hasFailed) 1 else 0) }.start()
+        }
+    }
+
+    /** Call it at the start of each frame. */
+    fun frameStarted(demo: Demo, graphics: () -> String, intervalMillis: Double, showProgress: (String) -> Unit) {
+        if (!runsHere) return
+        val run = run ?: start(demo, graphics())
+        if (run.isFinished) return
+        run.frameStarted(intervalMillis)
+        if (run.progress != shownProgress) {
+            shownProgress = run.progress
+            StayAwake.forNow()
+            showProgress(shownProgress)
+        }
+        if (!run.wantsReading) return
+        run.addReading(ProgramMemory.cleanedHeap().toDouble(), ProgramMemory.outsideHeap().toDouble())
+        save(HERE, hereFile, run.report(), run.isFinished)
+        if (run.isFinished) showProgress(run.progress)
+    }
+
+    private fun start(demo: Demo, graphics: String): LongRun {
+        // Loads it. The test shows it later.
+        demo.chooseTerrain(TerrainLook.RELIEF)
+        demo.terrain.look = TerrainLook.HIDDEN
+        return LongRun(demo, describeSurface("OpenGL", graphics), minutes, items).also { run = it }
+    }
+
+    companion object {
+        private const val HERE = "desktop"
+        private const val BROWSER = "browser"
+        private const val NOT_FINISHED = "NOT FINISHED"
+        private const val GROWS = "MEMORY GROWS"
+
+        fun from(args: Array<String>): LongTest? = if ("--long-test" in args) LongTest(args) else null
+    }
+}

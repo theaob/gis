@@ -21,4 +21,17 @@ class DemoSymbolsTest {
         demo.showArrows()
         assertEquals(0, demo.scene.items.icon(0))
     }
+
+    @Test
+    fun switchingToSymbolsAgainTakesNoMoreMemory() {
+        val land = """{"type":"LineString","coordinates":[[0,0],[10,10]]}""".encodeToByteArray()
+        val demo = Demo(land, itemCount = 500, width = 800, height = 600)
+        demo.showSymbols(JavaSymbolSource())
+        val pictures = demo.scene.icons.size
+        repeat(200) {
+            demo.showArrows()
+            demo.showSymbols(JavaSymbolSource())
+        }
+        assertEquals(pictures, demo.scene.icons.size)
+    }
 }

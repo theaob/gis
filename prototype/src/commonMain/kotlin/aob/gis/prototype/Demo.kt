@@ -66,6 +66,9 @@ class Demo(
     val list = ItemList(this, highlights)
 
     private var symbols: SymbolIcons? = null
+
+    /** Kept while arrows are shown, because the atlas can't forget pictures. */
+    private var knownSymbols: SymbolIcons? = null
     val staticPoints: Int get() = land.pointCount + grid.pointCount
 
     /** Position of the current projection in [PROJECTIONS]. */
@@ -158,11 +161,12 @@ class Demo(
     var symbolSource: SymbolSource? = null
         private set
 
-    /** Draws the items as MIL-STD-2525D symbols. */
+    /** Draws the items as MIL-STD-2525D symbols. The first [source] stays, with the pictures that it has drawn. */
     fun showSymbols(source: SymbolSource) {
-        val symbols = SymbolIcons(source, icons, (SYMBOL_SIZE * pixelRatio).roundToInt())
+        val symbols = knownSymbols ?: SymbolIcons(source, icons, (SYMBOL_SIZE * pixelRatio).roundToInt())
+        if (knownSymbols == null) symbolSource = source
+        knownSymbols = symbols
         this.symbols = symbols
-        symbolSource = source
         for (item in 0 until items.capacity) setSymbol(item, symbols)
     }
 
