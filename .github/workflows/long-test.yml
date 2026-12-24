@@ -46,15 +46,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
-          xvfb-run -a -s "-screen 0 1600x1000x24" "prototype-desktop/build/apps/AoB GIS/bin/AoB GIS" $OPTIONS --browser-option=--use-angle=gl --browser-option=--ignore-gpu-blocklist
+          xvfb-run -a -s "-screen 0 1600x1000x24" "prototype-desktop/build/apps/The AoB's GIS/bin/The AoB's GIS" $OPTIONS --browser-option=--use-angle=gl --browser-option=--ignore-gpu-blocklist
       - name: Run on Windows
         if: runner.os == 'Windows'
         run: |
-          "prototype-desktop/build/apps/AoB GIS/AoB GIS.exe" $OPTIONS --browser-option=--use-angle=swiftshader --browser-option=--enable-unsafe-swiftshader 2>&1 | cat
+          "prototype-desktop/build/apps/The AoB's GIS/The AoB's GIS.exe" $OPTIONS --browser-option=--use-angle=swiftshader --browser-option=--enable-unsafe-swiftshader 2>&1 | cat
       - name: Show the report
         if: ${{ !cancelled() }}
         run: |
-          for file in "$HOME/AoB GIS measurements"/*.txt; do
+          for file in "$HOME/The AoB's GIS measurements"/*.txt; do
             { echo '```'; cat "$file"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             echo "::notice title=${{ matrix.map }}, ${{ runner.os }}::$(tr -d '\r' < "$file" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
           done

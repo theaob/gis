@@ -345,7 +345,7 @@ private fun parsing(land: ByteArray) {
         for (i in 0 until read.geometries.size) sum += read.properties(i).size
         sum.toDouble()
     }
-    println("    AoB GIS when every property is read too: ${withProperties.rounded()} ms (${data.geometries.size} features)")
+    println("    The AoB's GIS when every property is read too: ${withProperties.rounded()} ms (${data.geometries.size} features)")
 }
 
 private fun parseFeatures(text: String): Double =

@@ -186,7 +186,7 @@ class Benchmark(
         val view = demo.scene.view
         val head = listOf("Median", "95% within", "Slowest", "Ours of it", "Processor", "Smooth").joinToString("") { it.padStart(CELL_WIDTH) }
         return """
-            |AoB GIS 0.1, measurement of the map
+            |The AoB's GIS 0.1, measurement of the map
             |$surface
             |${view.width} x ${view.height} pixels, ${demo.staticPoints} points of coastlines and grid, one update per second for each item
             |${if (demo.symbolSource == null) "Without the military symbols, which were not loaded\n" else ""}${if (speed == 1.0) "" else "A short run, only to see that everything works\n"}

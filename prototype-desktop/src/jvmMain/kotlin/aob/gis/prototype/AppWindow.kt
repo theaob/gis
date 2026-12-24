@@ -38,7 +38,7 @@ internal fun openAppWindow(args: Array<String>) = SwingUtilities.invokeLater {
 }
 
 private fun open(args: Array<String>) {
-    val frame = JFrame("AoB GIS")
+    val frame = JFrame("The AoB's GIS")
     val ratio = frame.graphicsConfiguration.defaultTransform.scaleX.toFloat()
     val demo = createDemo(WINDOW_WIDTH, WINDOW_HEIGHT, ratio)
     demo.openFile(args)
@@ -57,7 +57,7 @@ private fun open(args: Array<String>) {
     ToolTipManager.sharedInstance().isLightWeightPopupEnabled = false
     val map = MapCanvas(demo, clock, args, waitsForScreen = true)
     map.longTest = longTest
-    map.showProgress = { frame.title = "AoB GIS. $it. Leave the windows open, and don't minimize them." }
+    map.showProgress = { frame.title = "The AoB's GIS. $it. Leave the windows open, and don't minimize them." }
     val list = ItemListPanel(demo) { clock.millis().toInt() }
     val debug = DebugPanel(demo) { map.requestFocusInWindow() }
     val layers = LayerPanel(demo.layers) { map.requestFocusInWindow() }
@@ -136,7 +136,7 @@ private fun open(args: Array<String>) {
  * @param onDone gets the report, or null if the user closed the window or pressed Escape.
  */
 private fun measure(demo: Demo, clock: Clock, args: Array<String>, onDone: (String?) -> Unit) {
-    val frame = JFrame("AoB GIS")
+    val frame = JFrame("The AoB's GIS")
     // Without waiting for the screen, the time between two frames is the time that a frame takes.
     val map = MapCanvas(demo, clock, args, waitsForScreen = false)
     map.preferredSize = Dimension(MEASURED_WIDTH, MEASURED_HEIGHT)
@@ -155,7 +155,7 @@ private fun measure(demo: Demo, clock: Clock, args: Array<String>, onDone: (Stri
         // Only at the start of a step, because a new title takes time from the frame.
         if (running.progress != lastProgress) {
             lastProgress = running.progress
-            frame.title = "AoB GIS. $lastProgress. Leave the window in front. Escape stops."
+            frame.title = "The AoB's GIS. $lastProgress. Leave the window in front. Escape stops."
         }
         // The map is still drawing when the last frame reports.
         running.report?.let { report -> SwingUtilities.invokeLater { close(report) } }

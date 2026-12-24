@@ -35,10 +35,12 @@ private fun property(name: String) = System.getProperty(name).orEmpty()
 internal val isMac = property("os.name").startsWith("Mac")
 internal val isWindows = property("os.name").startsWith("Windows")
 
-/** The place for a new report, in the user's home folder. */
+/** The place for a new report, in the user's home folder. A folder from before the product's new name stays in use. */
 internal fun reportFile(name: String): File {
     val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss"))
-    return File(File(System.getProperty("user.home"), "AoB GIS measurements"), "$time $name.txt")
+    val home = File(System.getProperty("user.home"))
+    val folder = File(home, "AoB GIS measurements").takeIf(File::isDirectory) ?: File(home, "The AoB's GIS measurements")
+    return File(folder, "$time $name.txt")
 }
 
 internal fun saveReport(file: File, report: String) {
@@ -75,6 +77,6 @@ internal fun <T> showingProblems(args: Array<String>, run: () -> T): T = try {
         problem.printStackTrace()
         exitProcess(1)
     }
-    if (!measuresAtOnce(args)) showReport("problem", "AoB GIS stopped.\n\n${problem.stackTraceToString()}")
+    if (!measuresAtOnce(args)) showReport("problem", "The AoB's GIS stopped.\n\n${problem.stackTraceToString()}")
     throw problem
 }

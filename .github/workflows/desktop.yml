@@ -42,9 +42,9 @@ jobs:
       - name: Try the Mac program
         if: runner.os == 'macOS'
         run: |
-          app="$APPS/AoB GIS.app"
+          app="$APPS/The AoB's GIS.app"
           codesign --verify --deep --strict "$app" && echo "The program is signed"
-          "$app/Contents/MacOS/AoB GIS" --benchmark --quick > report.txt 2>&1 &
+          "$app/Contents/MacOS/The AoB's GIS" --benchmark --quick > report.txt 2>&1 &
           program=$!
           for second in $(seq 120); do kill -0 $program 2>/dev/null || break; sleep 1; done
           kill -0 $program 2>/dev/null && { sample $program 1 | head -60; kill -9 $program; }
@@ -58,12 +58,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
-          timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APPS/AoB GIS/bin/AoB GIS" --benchmark --quick 2>&1 | tee report.txt
+          timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APPS/The AoB's GIS/bin/The AoB's GIS" --benchmark --quick 2>&1 | tee report.txt
           grep -q "^8  " report.txt
       - name: Try the Windows program
         if: runner.os == 'Windows'
         run: |
-          timeout 180 "$APPS/AoB GIS/AoB GIS.exe" --benchmark --quick 2>&1 | tee report.txt || true
+          timeout 180 "$APPS/The AoB's GIS/The AoB's GIS.exe" --benchmark --quick 2>&1 | tee report.txt || true
           # These runners have no OpenGL driver. Any other problem still fails.
           grep -q "^8  " report.txt || {
             grep -q "Exception while creating the OpenGL context" report.txt
@@ -76,9 +76,9 @@ jobs:
           mkdir -p packed && cd "$APPS"
           out="$GITHUB_WORKSPACE/packed/aob-gis-desktop-${{ matrix.name }}"
           case "$RUNNER_OS" in
-            macOS) ditto -c -k --keepParent "AoB GIS.app" "$out.zip" ;;
-            Windows) 7z a -bso0 "$out.zip" "AoB GIS" ;;
-            Linux) tar czf "$out.tar.gz" "AoB GIS" ;;
+            macOS) ditto -c -k --keepParent "The AoB's GIS.app" "$out.zip" ;;
+            Windows) 7z a -bso0 "$out.zip" "The AoB's GIS" ;;
+            Linux) tar czf "$out.tar.gz" "The AoB's GIS" ;;
           esac
           ls -l "$GITHUB_WORKSPACE/packed"
       - uses: actions/upload-artifact@v7
