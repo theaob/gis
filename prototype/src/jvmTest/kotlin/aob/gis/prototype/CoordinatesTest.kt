@@ -131,4 +131,30 @@ class CoordinatesTest {
         assertTrue(abs(place[0] - 29.0) in 1e-4..2e-3 && abs(place[1] - 41.0) in 1e-4..3e-3, place.joinToString())
         assertNull(coordinates.fileSystem(1, 0.0, 0.0))
     }
+
+    @Test
+    fun aNationalGridBendsIntoTheGlobeAndBack() {
+        demo.globeMillis = 0
+        for ((code, place) in listOf(2056 to "47, 8", 5254 to "41, 29", 2193 to "-41, 174", 3035 to "50, 12", 31982 to "-15, -50")) {
+            coordinates.goTo(place)
+            coordinates.choose(code)
+            coordinates.showOnMap()
+            val (longitude, latitude) = view.middle()
+            demo.showsGlobe = true
+            demo.scene.view.middle().let { assertTrue(abs(it[0] - longitude) < 0.1 && abs(it[1] - latitude) < 0.1, "$code ${it.joinToString()}") }
+            coordinates.showOnMap()
+            assertFalse(demo.showsGlobe, "$code")
+            assertMiddle(longitude, latitude, 0.1)
+            assertEquals(Demo.OWN_PROJECTION, demo.projection)
+        }
+    }
+
+    @Test
+    fun aGridFarAwayMovesTheMapThere() {
+        coordinates.goTo("-15, -50")
+        coordinates.choose(2056)
+        coordinates.showOnMap()
+        val (longitude, latitude) = view.middle()
+        assertTrue(longitude in 5.0..11.0 && latitude in 45.0..48.0, "$longitude $latitude")
+    }
 }
