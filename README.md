@@ -38,7 +38,9 @@ command. It takes about 30 seconds and prints a report. Run it on a computer wit
 card, and keep the window visible.
 
 **Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
-file from your computer. On the desktop, B also changes the background, and `-Pfile=map.mbtiles` opens a file.
+file from your computer. **Blue Marble**, NASA's picture of the Earth, comes with the app and needs no
+internet connection. A pixel of it is 4 km wide. **Satellite** loads the same picture from NASA with 500 m per pixel.
+On the desktop, B also changes the background, and `-Pfile=map.mbtiles` opens a file.
 
 **Terrain** shows heights from DTED files as a coloured map, a gray height map or hill shading, with
 the height under the pointer. It starts with a part of the Alps. **Open map file** also takes DTED
@@ -129,6 +131,8 @@ val photo = GeoTiffSource.open(FileSource(File("photo.tif")))
   larger than the memory.
 - GeoTIFF works with up to 8 bits per colour, uncompressed or with Deflate, LZW, PackBits or JPEG, in
   EPSG:4326, 3857, 6933, 3413, 3031, UTM and UPS. Add overviews to large files with `gdaladdo`.
+- To ship a map inside your app, use `ResourceSource` on the desktop, for tiles in the JAR, and `XyzSource` in the
+  browser, with an address relative to the page.
 - Your own source is a class with one function, `TileSource.load`.
 - Show `attribution` on the map. In a browser, a server must allow other websites to use it (CORS).
 
