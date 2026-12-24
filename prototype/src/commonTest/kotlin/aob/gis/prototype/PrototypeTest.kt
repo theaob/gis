@@ -133,7 +133,7 @@ class PrototypeTest {
         assertContains(report, "1  200 arrows, whole world")
         assertContains(report, "8  300 symbols, moving the map")
         assertContains(report, "One projection change: ")
-        assertContains(report, Regex("16\\.0 +16\\.0 +16\\.0 +2\\.0 +yes"))
+        assertContains(report, Regex("16\\.0 +16\\.0 +16\\.0 +2\\.0 +2\\.0 +yes"))
         assertEquals(100, demo.itemCount)
         assertEquals(1, demo.projection)
         assertFalse(demo.showsGlobe)

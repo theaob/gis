@@ -11,12 +11,11 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Version | Command |
 | --- | --- |
 | Browser (WebGL 2) | `./gradlew :prototype:wasmJsBrowserDevelopmentRun` |
-| Desktop, direct OpenGL | `./gradlew :prototype-desktop:runOpenGl` |
-| Desktop, Skia (the engine inside Compose) | `./gradlew :prototype-desktop:runSkia` |
+| Desktop (OpenGL 3.3) | `./gradlew :prototype-desktop:runDesktop` |
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
-name, and in the Skia window also its key. An icon with a small corner opens a menu. The OpenGL window
-has only the keys. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
+name, and on the desktop also its key. An icon with a small corner opens a menu. On a Mac, the desktop
+window has only the keys for now. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
@@ -35,20 +34,44 @@ on the map, or double-click it to centre the map there. Clicking a symbol on the
 
 ### Measure the drawing speed
 
-Press **Run benchmark** in the browser, or M in a desktop window. The same eight steps run in every
+Press **Run benchmark** in the browser, or M on the desktop. The same eight steps run in every
 version, with 100,000 and 1 million items, and take about a minute. Run them on a computer with a real
 graphics card, and keep the window in front. On the desktop, the report opens by itself and is saved in
 `AoB GIS measurements` in your home folder. Escape stops early.
 
-- The desktop versions don't wait for the screen while they are measured, so a frame can take less than
+- The desktop version doesn't wait for the screen while it is measured, so a frame can take less than
   1/60 second. A browser always waits, so its times are never shorter than one refresh of the screen.
-- To compare OpenGL and Skia, use the same screen for both. The report names the size in pixels.
-- `-Pbenchmark` on a desktop command measures at once, prints the report and closes. With `-Pquick` as
+- **Ours of it** tells how much of the slowest frame was our own code. The rest is the graphics driver and
+  the system.
+- `-Pbenchmark` on the desktop command measures at once, prints the report and closes. With `-Pquick` as
   well, it takes seconds and only shows that everything works.
 
-### Desktop programs without a separate Java
+#### Why the desktop uses OpenGL
 
-`./gradlew :prototype-desktop:apps` makes both desktop versions for the system it runs on, in
+Measured on 24 December 2026, with the first version of the desktop window: Windows 11, NVIDIA GeForce RTX 5090,
+1920 x 1200 pixels, 108,174 points of coastlines and grid, one update per second for each item. Times are
+milliseconds per frame, and smooth means at most 17 ms for 95% of the frames.
+
+| Step | OpenGL, median | OpenGL, 95% within | OpenGL, slowest | Skia, median | Skia, 95% within |
+| --- | --- | --- | --- | --- | --- |
+| 100,000 arrows, whole world | 0.5 | 1.7 | 12.2 | 164.9 | 177.6 |
+| 100,000 symbols, whole world | 0.4 | 1.5 | 73.1 | 195.8 | 207.0 |
+| 100,000 symbols, moving the map, labels | 0.3 | 1.0 | 12.6 | 18.3 | 118.0 |
+| 100,000 symbols, one region, all labels | 1.6 | 4.5 | 13.0 | 26.5 | 34.7 |
+| 100,000 symbols, changing projection | 0.4 | 1.6 | 74.2 | 128.2 | 216.1 |
+| 100,000 symbols, turning 3D globe | 0.4 | 1.6 | 21.1 | 157.0 | 186.1 |
+| 1,000,000 symbols, whole world | 0.9 | 8.0 | 133.8 | 270.6 | 292.8 |
+| 1,000,000 symbols, moving the map, labels | 1.6 | 14.1 | 75.9 | 183.2 | 291.3 |
+
+OpenGL was smooth in all steps and Skia in none, so the Skia version was removed. This is one of the fastest
+graphics cards. A laptop with a middle-class one has not been measured yet.
+
+One projection change took OpenGL 54.8 ms in the median, because all items and coastlines are projected
+again in one frame. The other rare slow frames are only partly explained. See **Ours of it** in a new report.
+
+### A desktop program without a separate Java
+
+`./gradlew :prototype-desktop:app` makes the desktop program for the system it runs on, in
 `prototype-desktop/build/apps`. The workflow **Desktop programs** does it for Mac (Apple chips), Windows
 and Linux, and keeps the files under Artifacts on the page of the run. They are not signed by a known developer, so Mac and
 Windows ask before they start one for the first time.
@@ -315,7 +338,7 @@ scene.clustering = null                                                      // 
 - `keepSingle` names items that are always shown by themselves.
 - `groupAt` finds the group under a pixel, and `items` lists what is in it.
 - Items are grouped again four times per second. In between, a marker moves with its items.
-- With `MeshBuilder`, for example in Skia, the app draws the markers. `SkiaMain.kt` shows how.
+- With `MeshBuilder`, for other drawing libraries, the app draws the markers itself.
 
 ## Test and measure
 

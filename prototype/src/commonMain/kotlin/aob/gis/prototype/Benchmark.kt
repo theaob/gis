@@ -52,6 +52,11 @@ class Benchmark(
     private var lastChange = 0.0
     private var changeStarted = Double.NaN
     private var frames = 0
+    private var lastWork = 0.0
+
+    // Of the current step: the longest time between two frames, and how much of it was our own code.
+    private var slowest = 0.0
+    private var workInSlowest = 0.0
     private val changes = Samples()
     private val rows = ArrayList<String>()
 
@@ -79,11 +84,17 @@ class Benchmark(
                 isSettled = true
                 frames = 0
                 changes.clear()
+                slowest = 0.0
+                workInSlowest = 0.0
                 demo.stats.clear()
             }
         } else if (frames > 0) {
             // The first interval still belongs to the time before.
             demo.stats.intervals.add(intervalMillis)
+            if (intervalMillis > slowest) {
+                slowest = intervalMillis
+                workInSlowest = lastWork
+            }
         }
         if (!changeStarted.isNaN()) {
             // The next frame starts only once the changed one has been handed over for display.
@@ -104,6 +115,7 @@ class Benchmark(
     }
 
     fun frameFinished(workMillis: Double) {
+        lastWork = workMillis
         if (report == null) demo.stats.work.add(workMillis)
     }
 
@@ -158,7 +170,7 @@ class Benchmark(
         val intervals = demo.stats.intervals
         val slow = intervals.percentile(0.95)
         val cells = listOf(
-            ms(intervals.percentile(0.5)), ms(slow), ms(intervals.max), ms(demo.stats.work.percentile(0.5)),
+            ms(intervals.percentile(0.5)), ms(slow), ms(intervals.max), ms(workInSlowest), ms(demo.stats.work.percentile(0.5)),
             if (slow <= SMOOTH_MILLIS) "yes" else "NO",
         )
         rows += "${position + 1}  ${title(steps[position]).padEnd(NAME_WIDTH)}" + cells.joinToString("") { it.padStart(CELL_WIDTH) }
@@ -169,7 +181,7 @@ class Benchmark(
 
     private fun report(): String {
         val view = demo.scene.view
-        val head = listOf("Median", "95% within", "Slowest", "Processor", "Smooth").joinToString("") { it.padStart(CELL_WIDTH) }
+        val head = listOf("Median", "95% within", "Slowest", "Ours of it", "Processor", "Smooth").joinToString("") { it.padStart(CELL_WIDTH) }
         return """
             |AoB GIS 0.1, measurement of the map
             |$surface
@@ -178,6 +190,7 @@ class Benchmark(
             |${"Time per frame in milliseconds".padEnd(NAME_WIDTH + 3)}$head
             |${rows.joinToString("\n")}
             |
+            |Ours of it: the part of the slowest frame that our own code took. The rest is the graphics driver and the system.
             |Processor: the part of our own code. The graphics card works on after that.
             |Smooth: 95% of the frames are fast enough for 60 per second.
         """.trimMargin()

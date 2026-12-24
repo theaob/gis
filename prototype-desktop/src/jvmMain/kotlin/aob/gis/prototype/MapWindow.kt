@@ -11,8 +11,11 @@ import org.lwjgl.system.MemoryStack
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-/** Desktop route 1: direct OpenGL in a GLFW window. */
-fun main(args: Array<String>) = showingProblems(VERSION, args) {
+/**
+ * The map alone, in a GLFW window with keys and no toolbar. It is for the Mac, where Swing and GLFW can't
+ * both have a window, and OpenGL inside a Swing window has not been tried yet.
+ */
+internal fun openMapWindow(args: Array<String>) = showingProblems(args) {
     // Only draws letters and symbols into pictures here. Its windows would wait for the thread that GLFW uses.
     System.setProperty("java.awt.headless", "true")
     run(args)
@@ -26,13 +29,13 @@ private fun run(args: Array<String>) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE)
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE)
     glfwWindowHint(GLFW_SAMPLES, 4)
-    // The same size as the Skia version on screens with large text.
+    // As large as other windows on screens with large text.
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE)
-    var window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS, OpenGL: $HELP", 0, 0)
+    var window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS: $HELP", 0, 0)
     if (window == 0L) {
         // Some graphics cards can't smooth edges this way.
         glfwWindowHint(GLFW_SAMPLES, 0)
-        window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS, OpenGL: $HELP", 0, 0)
+        window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS: $HELP", 0, 0)
     }
     check(window != 0L) { "No window with OpenGL 3.3 could be opened" }
     glfwMakeContextCurrent(window)
@@ -51,7 +54,7 @@ private fun run(args: Array<String>) {
         glfwSetWindowSize(window, (MEASURED_WIDTH * scale).roundToInt(), (MEASURED_HEIGHT * scale).roundToInt())
         // Without waiting for the screen, the time between two frames is the time that a frame takes.
         glfwSwapInterval(0)
-        benchmark = startBenchmark(demo, VERSION, "${glGetString(GL_RENDERER)}, OpenGL ${glGetString(GL_VERSION)}", args)
+        benchmark = startBenchmark(demo, "OpenGL", "${glGetString(GL_RENDERER)}, OpenGL ${glGetString(GL_VERSION)}", args)
     }
     fun stopMeasuring() {
         benchmark?.cancel()
@@ -64,6 +67,7 @@ private fun run(args: Array<String>) {
     if (measuresAtOnce(args)) startMeasuring()
     var lastFrame = clock.millis()
     var lastTitle = 0.0
+    var lastProgress = ""
     while (!glfwWindowShouldClose(window)) {
         val running = benchmark
         val started = clock.millis()
@@ -86,22 +90,24 @@ private fun run(args: Array<String>) {
             println(report)
             if (measuresAtOnce(args)) break
             stopMeasuring()
-            showReport(VERSION, report)
-        } else if (started - lastTitle > 1000 && running != null) {
-            lastTitle = started
-            glfwSetWindowTitle(window, "AoB GIS, OpenGL. ${running.progress}. Leave the window in front. Escape stops.")
+            showReport("OpenGL", report)
+        } else if (running != null) {
+            // Only at the start of a step, because a new title takes time from the frame.
+            if (running.progress != lastProgress) {
+                glfwSetWindowTitle(window, "AoB GIS. ${running.progress}. Leave the window in front. Escape stops.")
+            }
+            lastProgress = running.progress
         } else if (started - lastTitle > 1000 && demo.stats.intervals.size > 0) {
             lastTitle = started
+            lastProgress = ""
             val rate = (1000 / demo.stats.intervals.percentile(0.5)).roundToInt()
-            glfwSetWindowTitle(window, "AoB GIS, OpenGL, ${demo.describe()}, $rate fps: $HELP")
+            glfwSetWindowTitle(window, "AoB GIS, ${demo.describe()}, $rate fps: $HELP")
             demo.stats.clear()
         }
     }
     glfwDestroyWindow(window)
     glfwTerminate()
 }
-
-private const val VERSION = "OpenGL"
 
 private val DRAWING_KEYS = mapOf(
     GLFW_KEY_D to DrawingKey.NEXT_TOOL, GLFW_KEY_ENTER to DrawingKey.FINISH, GLFW_KEY_ESCAPE to DrawingKey.CANCEL,

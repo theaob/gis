@@ -5,8 +5,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /*
- * What the measurement needs apart from the map itself, the same for both desktop versions. The steps
- * are in Benchmark, which the web version uses too.
+ * What the measurement needs apart from the map itself. The steps are in Benchmark, which the web version uses too.
  */
 
 /** Size of the map while it is measured, in the units of the window system. */
@@ -49,9 +48,9 @@ internal fun showReport(version: String, report: String) {
 }
 
 /** A program that was started with a double click has no other place to say what went wrong. */
-internal fun <T> showingProblems(version: String, args: Array<String>, run: () -> T): T = try {
+internal fun <T> showingProblems(args: Array<String>, run: () -> T): T = try {
     run()
 } catch (problem: Throwable) {
-    if (!measuresAtOnce(args)) showReport("$version problem", "AoB GIS, $version stopped.\n\n${problem.stackTraceToString()}")
+    if (!measuresAtOnce(args)) showReport("problem", "AoB GIS stopped.\n\n${problem.stackTraceToString()}")
     throw problem
 }

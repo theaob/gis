@@ -1,7 +1,7 @@
 name: Desktop programs
 
-# Makes both desktop versions for each system and starts them once. The programs are at the bottom of
-# the page of each run, under Artifacts.
+# Makes the desktop program for each system and starts it once. The programs are at the bottom of the
+# page of each run, under Artifacts.
 on:
   workflow_dispatch:
   pull_request:
@@ -37,46 +37,39 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew :prototype-desktop:apps
-      # A runner has no real graphics card, so the numbers mean nothing. This only shows that the programs work.
-      - name: Try the Mac programs
+      - run: ./gradlew --console=plain :prototype-desktop:app
+      # A runner has no real graphics card, so the numbers mean nothing. This only shows that the program works.
+      - name: Try the Mac program
         if: runner.os == 'macOS'
         run: |
-          for version in Skia OpenGL; do
-            app="$APPS/AoB GIS $version.app"
-            codesign --verify --deep --strict "$app" && echo "$version is signed"
-            "$app/Contents/MacOS/AoB GIS $version" --benchmark --quick > "$version.txt" 2>&1 &
-            program=$!
-            for second in $(seq 120); do kill -0 $program 2>/dev/null || break; sleep 1; done
-            kill -0 $program 2>/dev/null && { sample $program 1 | head -60; kill -9 $program; }
-            cat "$version.txt"
-          done
-          grep -q "^8  " Skia.txt
-          # These runners offer no OpenGL graphics. Any other problem of the OpenGL version still fails.
-          grep -q "^8  " OpenGL.txt || {
-            grep -q "NSGL: Failed to find a suitable pixel format" OpenGL.txt
-            echo "::warning::This Mac runner has no OpenGL graphics, so the OpenGL version was only built"
+          app="$APPS/AoB GIS.app"
+          codesign --verify --deep --strict "$app" && echo "The program is signed"
+          "$app/Contents/MacOS/AoB GIS" --benchmark --quick > report.txt 2>&1 &
+          program=$!
+          for second in $(seq 120); do kill -0 $program 2>/dev/null || break; sleep 1; done
+          kill -0 $program 2>/dev/null && { sample $program 1 | head -60; kill -9 $program; }
+          cat report.txt
+          # These runners offer no OpenGL graphics. Any other problem still fails.
+          grep -q "^8  " report.txt || {
+            grep -q "NSGL: Failed to find a suitable pixel format" report.txt
+            echo "::warning::This Mac runner has no OpenGL graphics, so the program was only built"
           }
-      - name: Try the Linux programs
+      - name: Try the Linux program
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
-          for version in Skia OpenGL; do
-            timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APPS/AoB GIS $version/bin/AoB GIS $version" --benchmark --quick 2>&1 | tee "$version.txt"
+          for window in "" --map-only; do
+            timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APPS/AoB GIS/bin/AoB GIS" --benchmark --quick $window 2>&1 | tee report.txt
+            grep -q "^8  " report.txt
           done
-          grep -q "^8  " Skia.txt && grep -q "^8  " OpenGL.txt
-      - name: Try the Windows programs
+      - name: Try the Windows program
         if: runner.os == 'Windows'
         run: |
-          for version in Skia OpenGL; do
-            timeout 180 "$APPS/AoB GIS $version/AoB GIS $version.exe" --benchmark --quick 2>&1 | tee "$version.txt" || true
-          done
-          ls "$USERPROFILE/AoB GIS measurements" && cat "$USERPROFILE/AoB GIS measurements/"* || true
-          grep -q "^8  " Skia.txt
-          # These runners have no OpenGL driver. Any other problem of the OpenGL version still fails.
-          grep -q "^8  " OpenGL.txt || {
-            grep -q "The driver does not appear to support OpenGL" OpenGL.txt
-            echo "::warning::This Windows runner has no OpenGL driver, so the OpenGL version was only built"
+          timeout 180 "$APPS/AoB GIS/AoB GIS.exe" --benchmark --quick 2>&1 | tee report.txt || true
+          # These runners have no OpenGL driver. Any other problem still fails.
+          grep -q "^8  " report.txt || {
+            grep -qE "The driver does not appear to support OpenGL|Exception while creating the OpenGL context" report.txt
+            echo "::warning::This Windows runner has no OpenGL driver, so the program was only built"
           }
       # Also after a failed try, which can come from the runner: some have no OpenGL.
       - name: Pack
@@ -85,9 +78,9 @@ jobs:
           mkdir -p packed && cd "$APPS"
           out="$GITHUB_WORKSPACE/packed/aob-gis-desktop-${{ matrix.name }}"
           case "$RUNNER_OS" in
-            macOS) mkdir "AoB GIS" && mv *.app "AoB GIS" && ditto -c -k --keepParent "AoB GIS" "$out.zip" ;;
-            Windows) 7z a -bso0 "$out.zip" "AoB GIS OpenGL" "AoB GIS Skia" ;;
-            Linux) tar czf "$out.tar.gz" "AoB GIS OpenGL" "AoB GIS Skia" ;;
+            macOS) ditto -c -k --keepParent "AoB GIS.app" "$out.zip" ;;
+            Windows) 7z a -bso0 "$out.zip" "AoB GIS" ;;
+            Linux) tar czf "$out.tar.gz" "AoB GIS" ;;
           esac
           ls -l "$GITHUB_WORKSPACE/packed"
       - uses: actions/upload-artifact@v7
