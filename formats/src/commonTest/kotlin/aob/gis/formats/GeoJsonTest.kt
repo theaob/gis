@@ -13,6 +13,22 @@ import kotlin.test.assertNull
 
 class GeoJsonTest {
     @Test
+    fun readsIdsAndMembersOfTheCollection() {
+        val data = GeoJson.read(
+            """{"numberMatched": 120, "type": "FeatureCollection", "features": [
+              {"type": "Feature", "id": "roads.7", "properties": null, "geometry": null},
+              {"type": "Feature", "id": 42, "properties": null, "geometry": null},
+              {"type": "Feature", "properties": null, "geometry": null}
+            ], "crs": {"type": "name"}, "timeStamp": null}""",
+        )
+        assertEquals(listOf("roads.7", "42", null), List(3, data::id))
+        assertEquals(120.0, data.member("numberMatched"))
+        assertEquals(mapOf("type" to "name"), data.member("crs"))
+        assertNull(data.member("timeStamp"))
+        assertNull(data.member("features"))
+    }
+
+    @Test
     fun readsAFeatureCollection() {
         val data = GeoJson.read(
             """

@@ -10,6 +10,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.round
 import kotlin.math.sqrt
@@ -174,6 +175,84 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     }
 
     /**
+     * The longitudes and latitudes on the screen, and a little more, in degrees. Around longitude 180 the
+     * range reaches past 180. While the map changes between flat and round, it is empty or too small.
+     */
+    public fun visibleArea(): Bounds {
+        val longitudes = ArrayList<Double>()
+        var south = Double.POSITIVE_INFINITY
+        var north = Double.NEGATIVE_INFINITY
+        // The furthest that latitude changes from one place to the next.
+        var edge = 0.0
+        /** Latitude of a place, or `NaN` if there is none. */
+        fun look(x: Double, y: Double): Double {
+            val (longitude, latitude) = toGeographic(x, y)
+            if (longitude.isNaN() || latitude !in -90.0..90.0) return Double.NaN
+            longitudes += longitude - 360 * floor((longitude + 180) / 360)
+            south = minOf(south, latitude)
+            north = maxOf(north, latitude)
+            return latitude
+        }
+        for (column in 0..VISIBLE_STEPS) {
+            val x = width.toDouble() * column / VISIBLE_STEPS
+            var last = Double.NaN
+            for (row in 0..VISIBLE_STEPS) {
+                val y = height.toDouble() * row / VISIBLE_STEPS
+                val latitude = look(x, y)
+                if (row > 0 && latitude.isNaN() != last.isNaN()) {
+                    // The map ends between these two. It can be steep there, so find the place.
+                    var inside = if (latitude.isNaN()) y - height.toDouble() / VISIBLE_STEPS else y
+                    var outside = if (latitude.isNaN()) y else y - height.toDouble() / VISIBLE_STEPS
+                    repeat(END_ROUNDS) {
+                        val middle = (inside + outside) / 2
+                        if (look(x, middle).isNaN()) outside = middle else inside = middle
+                    }
+                } else if (!latitude.isNaN() && !last.isNaN()) {
+                    edge = maxOf(edge, abs(latitude - last))
+                }
+                last = latitude
+            }
+        }
+        if (longitudes.isEmpty()) return Bounds.EMPTY
+        longitudes.sort()
+        // The largest step between two longitudes is what is not on the screen, and the next one tells how
+        // far apart the places are that were looked at.
+        var gap = longitudes.first() + 360 - longitudes.last()
+        var west = longitudes.first()
+        var spacing = 0.0
+        for (i in 1 until longitudes.size) {
+            val step = longitudes[i] - longitudes[i - 1]
+            if (step > gap) {
+                spacing = maxOf(spacing, gap)
+                gap = step
+                west = longitudes[i]
+            } else {
+                spacing = maxOf(spacing, step)
+            }
+        }
+        val isNorthSeen = isPoleSeen(90.0)
+        val isSouthSeen = isPoleSeen(-90.0)
+        south = if (isSouthSeen) -90.0 else maxOf(south - edge, -90.0)
+        north = if (isNorthSeen) 90.0 else minOf(north + edge, 90.0)
+        val across = 360 - gap + 2 * spacing
+        if (isNorthSeen || isSouthSeen || across >= 360) return Bounds(-180.0, south, 180.0, north)
+        west -= spacing
+        if (west < -180) west += 360
+        return Bounds(west, south, west + across, north)
+    }
+
+    /** True if a pole is on the screen, in a projection that shows it as a point. */
+    private fun isPoleSeen(latitude: Double): Boolean =
+        // One of these longitudes can lie in the gap of a conic map.
+        isOnePointOnScreen(0.0, 90.0, latitude) || isOnePointOnScreen(180.0, -90.0, latitude)
+
+    private fun isOnePointOnScreen(longitude: Double, otherLongitude: Double, latitude: Double): Boolean {
+        val (x, y) = toPixel(longitude, latitude)
+        val (otherX, otherY) = toPixel(otherLongitude, latitude)
+        return hypot(x - otherX, y - otherY) < 1 && x in 0.0..width.toDouble() && y in 0.0..height.toDouble()
+    }
+
+    /**
      * The pixel at a longitude and latitude, as `x, y`, or `NaN` if the projection cannot show it or
      * it is on the far side of the globe. Of a world that repeats, it is the copy nearest to the middle of the screen.
      */
@@ -317,6 +396,8 @@ public class MapView(projection: Projection, width: Int, height: Int) {
         private const val MIN_METRES_PER_PIXEL = 0.05
         private const val AREA_STEPS = 8
         private const val NEAREST_STEPS = 64
+        private const val VISIBLE_STEPS = 16
+        private const val END_ROUNDS = 12
         private const val STEP = 1e-4
         private const val MAX_SCALE_LATITUDE = 89.9
 

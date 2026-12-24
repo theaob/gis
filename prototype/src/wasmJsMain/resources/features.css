@@ -1,0 +1,27 @@
+/* Data from a server (WFS). The page itself is styled in index.html. */
+#features, #feature { padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b; }
+#features { width: 440px; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+#features[hidden], #feature[hidden], #features [hidden] { display: none; }
+#features h2, #feature h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+#features form { display: flex; gap: 8px; }
+#features input { flex: 1; width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid #37596b; background: #0b1a24; color: inherit; font: inherit; }
+#features p, #feature p { margin: 0; color: #b4cbd6; font-size: 14px; overflow-wrap: anywhere; }
+#features .problem { color: #ffb59e; }
+#features ul { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
+#features li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; padding: 6px 0; border-top: 1px solid #37596b; }
+#features li div { min-width: 0; }
+#features li p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+#features li button { min-height: 32px; min-width: 84px; padding: 0 10px; font-size: 14px; }
+#features :focus-visible, #feature :focus-visible { outline: 3px solid #ffd166; outline-offset: -2px; }
+
+#feature {
+  position: absolute; right: 16px; top: 16px; width: min(320px, calc(100% - 32px)); max-height: calc(100% - 32px);
+  display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px;
+}
+#feature dl { margin: 0; overflow-y: auto; font-size: 14px; }
+#feature dl div { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; padding: 4px 0; border-top: 1px solid #37596b; }
+#feature dt { color: #b4cbd6; overflow-wrap: anywhere; }
+#feature dd { margin: 0; overflow-wrap: anywhere; }
+#feature button { justify-self: start; }
+
+@media (pointer: coarse) { #features li button { min-height: 40px; } }
