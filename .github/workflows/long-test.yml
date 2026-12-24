@@ -23,8 +23,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest]
-        map: [desktop]
+        include:
+          - { runner: ubuntu-latest, map: desktop }
+          - { runner: ubuntu-latest, map: browser }
+          # GitHub's Windows machines have no OpenGL for the desktop map. Edge brings its own.
+          - { runner: windows-latest, map: browser }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     defaults:
@@ -32,7 +35,7 @@ jobs:
         shell: bash
     env:
       # These machines have no graphics card, so there are fewer symbols than in the full test.
-      OPTIONS: --long-test --exit --items=5000 --only=${{ matrix.map }} --minutes=${{ inputs.minutes || '14' }}
+      OPTIONS: --long-test --exit --items=5000 --only=${{ matrix.map }} --minutes=${{ inputs.minutes || '330' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -49,19 +52,7 @@ jobs:
       - name: Run on Windows
         if: runner.os == 'Windows'
         run: |
-          app="prototype-desktop/build/apps/AoB GIS"
-          if [ "${{ matrix.map }}" = desktop ]; then
-            # OpenGL without a graphics card, from the packages of MSYS2. Windows finds it as the driver.
-            /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa > /dev/null
-            cp /c/msys64/ucrt64/bin/libgallium_wgl.dll /c/Windows/System32/
-            export PATH="$PATH:/c/msys64/ucrt64/bin"
-            key='HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers\MSOGL'
-            MSYS_NO_PATHCONV=1 reg add "$key" /v DLL /t REG_SZ /d libgallium_wgl.dll /f
-            MSYS_NO_PATHCONV=1 reg add "$key" /v DriverVersion /t REG_DWORD /d 1 /f
-            MSYS_NO_PATHCONV=1 reg add "$key" /v Flags /t REG_DWORD /d 1 /f
-            MSYS_NO_PATHCONV=1 reg add "$key" /v Version /t REG_DWORD /d 2 /f
-          fi
-          "$app/AoB GIS.exe" $OPTIONS --browser-option=--use-angle=swiftshader --browser-option=--enable-unsafe-swiftshader 2>&1 | cat
+          "prototype-desktop/build/apps/AoB GIS/AoB GIS.exe" $OPTIONS --browser-option=--use-angle=swiftshader --browser-option=--enable-unsafe-swiftshader 2>&1 | cat
       - name: Show the report
         if: ${{ !cancelled() }}
         run: |

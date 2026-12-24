@@ -36,6 +36,12 @@ internal class LongTest private constructor(private val args: Array<String>) {
     init {
         if (runsHere) waiting += HERE
         if (runsInBrowser) openBrowser()
+        Thread {
+            while (isWaitingFor(HERE) || isWaitingFor(BROWSER)) {
+                StayAwake.forNow()
+                Thread.sleep(AWAKE_MILLIS)
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun openBrowser() {
@@ -102,7 +108,6 @@ internal class LongTest private constructor(private val args: Array<String>) {
         run.frameStarted(intervalMillis)
         if (run.progress != shownProgress) {
             shownProgress = run.progress
-            StayAwake.forNow()
             showProgress(shownProgress)
         }
         if (!run.wantsReading) return
@@ -121,6 +126,9 @@ internal class LongTest private constructor(private val args: Array<String>) {
     companion object {
         private const val HERE = "desktop"
         private const val BROWSER = "browser"
+
+        /** Shorter than the shortest time after which Windows switches off the screen. */
+        private const val AWAKE_MILLIS = 30_000L
         private const val NOT_FINISHED = "NOT FINISHED"
         private const val GROWS = "MEMORY GROWS"
 

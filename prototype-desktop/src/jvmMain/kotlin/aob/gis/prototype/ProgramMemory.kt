@@ -57,7 +57,9 @@ internal object StayAwake {
     }
 
     fun forNow() {
-        if (setState != 0L) JNI.invokeI(SYSTEM_REQUIRED or DISPLAY_REQUIRED, setState)
+        if (setState == 0L) return
+        val before = JNI.invokeI(SYSTEM_REQUIRED or DISPLAY_REQUIRED, setState)
+        if (before == 0) System.err.println("The computer could not be kept awake")
     }
 
     private const val SYSTEM_REQUIRED = 1
