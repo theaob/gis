@@ -138,6 +138,12 @@ here too.
 corners of a polygon. Shift adds to what is highlighted, and Alt takes away. On the desktop, A starts it and goes
 through the kinds of area, and Enter closes a polygon.
 
+**Line of sight** works on the terrain that is open. Click an observer and a target to find out if one can see
+the other, and what is in the way. **Profile** shows the heights along a route. **Viewshed** colours the land
+around an observer: green can be seen, dark is hidden. The heights of the observer and the target are in metres
+above the ground. Points can be dragged afterwards. On the desktop, V goes from one to the next, and the keys for
+undo work here too.
+
 ## Web page
 
 `site/index.html` is the project page, <https://theaob.github.io/gis/>. Each push to `main` publishes
@@ -159,7 +165,7 @@ python3 -m http.server -d build/site
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights, slopes and contour lines from DTED. Optional | 267 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight and viewsheds. Optional | 314 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -349,6 +355,32 @@ terrain.contours(Bounds(7.0, 46.0, 8.0, 47.0), 100.0)        // the lines withou
 - From far away, heights are averages. Of level 2 files, only some columns are read then, so that
   many files can be shown at once.
 - Checksums in the files are not verified.
+
+### Elevation profiles, lines of sight and viewsheds
+
+```kotlin
+val profile = TerrainProfile.of(terrain, doubleArrayOf(7.5, 46.5, 7.9, 46.6))    // suspends, as do all of these
+profile.heights                                              // also distances, range, climb and descent
+val line = profile.lineOfSight(observerHeight = 2.0, targetHeight = 10.0)
+line.sight                                                   // VISIBLE, HIDDEN or UNKNOWN
+line.neededHeight                                            // metres above the ground to be seen
+
+val viewshed = Viewshed.of(terrain, 7.5, 46.5, observerHeight = 2.0, radius = 20_000.0)!!
+viewshed.sight(7.6, 46.55, targetHeight = 10.0)
+viewshed.area(Sight.VISIBLE, targetHeight = 10.0)            // square metres
+scene.addRaster(RasterLayer(viewshed.picture(targetHeight = 10.0)))
+```
+
+- The curve of the earth counts, and so does the air, which bends light and radar around it.
+  `Refraction.LIGHT` uses the same number as GDAL, `Refraction.RADAR` the usual 4/3 of the earth's radius.
+- A viewshed keeps the height that is needed at each place. A new target height needs no new calculation.
+- Compared with GDAL 3.12 at three places in the Alps, with a radius of 20 km on level 1 terrain, 98.7 to 99.8 %
+  of all places get the same answer. Lines of sight worked out one by one agree with 98.5 to 99.9 %.
+  The differences lie on the edges between visible and hidden.
+- Up to 1,500 heights in each direction, every height in the file counts. With a larger radius they are averaged,
+  so narrow ridges get lower. The largest radius is 500 km.
+- Where a height is missing, the answer is `UNKNOWN`, unless the known land hides the place already.
+- DTED has the heights of the land, so buildings and trees count only as far as the files contain them.
 
 ## Shapes
 
@@ -588,6 +620,7 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
 | Selecting with a box among 100,000 items, flat map / 3D globe (24 December) | 1.3 / 5.7 ms | 3.0 / 6.4 ms |
 | The same with a polygon of 20 corners | 3.3 / 7.7 ms | 6.1 / 10.0 ms |
+| Viewshed, 20 km around an observer, DTED level 2, 3.6 million heights (24 December) | 230 ms | 550 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.9 ms (3.3×) | 4.9 ms (12.6×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.8×) | 43 ms (6.5×) |
 | Projection change, 10,000 shapes, Web Mercator / UTM / polar | 135 / 100 / 202 ms | 343 / 185 / 503 ms |

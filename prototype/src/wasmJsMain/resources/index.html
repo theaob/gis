@@ -122,6 +122,7 @@
     <button id="tacticalButton" class="tool" data-tip="Tactical graphics" aria-label="Tactical graphics" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#tactical"/></svg></button>
     <button id="measure" class="tool" data-tip="Measure distances and areas" aria-label="Measure distances and areas" aria-pressed="false" aria-controls="measuring" disabled><svg aria-hidden="true"><use href="icons.svg#measure"/></svg></button>
     <button id="select" class="tool" data-tip="Select items in an area" aria-label="Select items in an area" aria-pressed="false" aria-controls="selecting" disabled><svg aria-hidden="true"><use href="icons.svg#select-area"/></svg></button>
+    <button id="sight" class="tool" data-tip="Line of sight, elevation profile and viewshed" aria-label="Line of sight, elevation profile and viewshed" aria-pressed="false" aria-controls="sighting" disabled><svg aria-hidden="true"><use href="icons.svg#sight"/></svg></button>
   </div>
   <p id="status" role="status">Loading the map</p>
   <div class="tool-group" role="group" aria-label="Panels">
@@ -187,6 +188,7 @@
   import { createLayers } from "./layers.mjs";
   import { createList } from "./list.mjs";
   import { setupSelecting } from "./selecting.mjs";
+  import { setupSighting } from "./sighting.mjs";
   import { setupTactical } from "./tactical.mjs";
   import { setupTips } from "./toolbar.mjs";
 
@@ -493,12 +495,18 @@
     group.onclick = () => setGrouped(!grouped);
 
     // The tools that take the pointer from the map, each with its button. Only one is on at a time.
-    const toolButtons = [element("draw"), element("tacticalButton"), element("measure"), element("select")];
+    const toolButtons = [element("draw"), element("tacticalButton"), element("measure"), element("select"), element("sight")];
     const pointerTools = [
       setupDrawing(map, canvas, element("draw"), element("left"), () => ratio),
       setupTactical(map, canvas, element("tacticalButton"), element("left"), () => ratio),
       setupMeasuring(map, canvas, element("measure"), element("left"), () => ratio),
       setupSelecting(map, canvas, element("select"), element("left"), () => ratio, () => list.showPicked()),
+      setupSighting(map, canvas, element("sight"), element("left"), () => ratio, () => {
+        // Without files of their own, people can try it on the terrain that comes with the demo.
+        if (terrainState !== "none") return;
+        terrain.value = 1;
+        terrain.onchange();
+      }),
     ];
     const activeTool = () => pointerTools.find(tool => tool.active);
     function use(tool) {

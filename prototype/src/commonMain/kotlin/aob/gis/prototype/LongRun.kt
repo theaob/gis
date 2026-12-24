@@ -185,6 +185,8 @@ class LongRun(
             demo.terrain.contourChoice = 1
         },
         Step(58.0) { demo.terrain.look = TerrainLook.SLOPE },
+        Step(59.0) { demo.sighting.lookFrom(9.0, 46.5) },
+        Step(61.0) { demo.sighting.clear() },
         Step(62.0) {
             demo.terrain.look = TerrainLook.HIDDEN
             demo.terrain.contourChoice = 0
