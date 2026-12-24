@@ -109,6 +109,13 @@ public class ShapeEditor(
 
     /** True while a shape is being drawn. */
     public val isDrawing: Boolean get() = sketch.isNotEmpty()
+
+    /** The unfinished shape as the map shows it, up to the pointer, or null. */
+    public val unfinishedForm: ShapeForm? get() = sketchForm(final = false)
+
+    /** Goes up each time that the handles or the unfinished shape are drawn again. */
+    internal val revision: Int get() = overlay.version
+
     public val canUndo: Boolean get() = sketch.isNotEmpty() || undoable.isNotEmpty()
     public val canRedo: Boolean get() = redoable.isNotEmpty()
 

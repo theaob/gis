@@ -414,6 +414,9 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
                 demo.use(demo.drawing)
                 demo.drawing.nextTool()
             }
+            if (event.keyCode == KeyEvent.VK_R) {
+                if (demo.measuring.isActive) demo.measuring.nextMode() else demo.use(demo.measuring)
+            }
             if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, map.pixelRatio)
             val projection = event.keyCode - KeyEvent.VK_1

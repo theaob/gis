@@ -111,6 +111,7 @@
   </div>
   <div class="tool-group" role="group" aria-label="Tools">
     <button id="draw" class="tool" data-tip="Draw shapes" aria-label="Draw shapes" aria-pressed="false" aria-controls="drawing" disabled><svg aria-hidden="true"><use href="icons.svg#draw"/></svg></button>
+    <button id="measure" class="tool" data-tip="Measure distances and areas" aria-label="Measure distances and areas" aria-pressed="false" aria-controls="measuring" disabled><svg aria-hidden="true"><use href="icons.svg#measure"/></svg></button>
   </div>
   <p id="status" role="status">Loading the map</p>
   <div class="tool-group" role="group" aria-label="Panels">
@@ -163,6 +164,7 @@
 <aside id="list" aria-label="Item list" hidden></aside>
 <script type="module">
   import { setupDrawing } from "./drawing.mjs";
+  import { setupMeasuring } from "./measuring.mjs";
   import { createList } from "./list.mjs";
   import { setupTips } from "./toolbar.mjs";
 
@@ -437,10 +439,11 @@
     group.onclick = () => setGrouped(!grouped);
 
     // The tools that take the pointer from the map, each with its button. Only one is on at a time.
-    const drawButton = element("draw");
-    const toolButtons = [drawButton];
+    const drawButton = element("draw"), measureButton = element("measure");
+    const toolButtons = [drawButton, measureButton];
     const pointerTools = [
       setupDrawing(map, canvas, drawButton, element("left"), () => ratio),
+      setupMeasuring(map, canvas, measureButton, element("left"), () => ratio),
     ];
     const activeTool = () => pointerTools.find(tool => tool.active);
     function use(tool) {

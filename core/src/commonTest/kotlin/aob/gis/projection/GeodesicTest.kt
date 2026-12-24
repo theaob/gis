@@ -54,4 +54,46 @@ class GeodesicTest {
         assertTrue(abs(Geodesic.between(181.0, 10.0, -179.0, 10.0).distance) < 1e-6)
         assertTrue(abs(Geodesic.between(0.0, 90.0, 0.0, -90.0).distance - 20003931.459) < 120_000)
     }
+
+    /** Square metres and a ring. From tools/geodesic_reference.py. */
+    private val areas = listOf(
+        93.4353 to doubleArrayOf(29.0, 41.0, 29.0001, 41.0, 29.0001, 41.0001, 29.0, 41.0001),
+        20549111.0567 to doubleArrayOf(29.0, 41.0, 29.05, 41.01, 29.04, 41.06, 28.99, 41.03),
+        93362100042.7720 to doubleArrayOf(8.0, 60.0, 12.0, 60.0, 12.0, 64.0, 8.0, 64.0),
+        4010468286129.3784 to doubleArrayOf(170.0, -20.0, -170.0, -25.0, -175.0, 10.0),
+        149480133384390.0000 to doubleArrayOf(-60.0, -50.0, 60.0, -35.0, 100.0, 50.0, 0.0, 20.0, -80.0, 40.0),
+        7138035654964.0625 to doubleArrayOf(0.0, 70.0, 90.0, 75.0, 180.0, 65.0, -90.0, 80.0),
+        63758202715511.0547 to doubleArrayOf(0.0, 0.0, 90.0, 0.0, 0.0, 90.0),
+        51319680.6562 to doubleArrayOf(10.0, 89.95, 130.0, 89.9, -110.0, 89.97),
+        81402386505763.9062 to doubleArrayOf(0.0, -30.0, 120.0, -30.0, -120.0, -30.0),
+        940283397127.2500 to doubleArrayOf(0.0, 85.0, 179.0, 85.0, 150.0, 60.0),
+        122951189961.3962 to doubleArrayOf(20.0, -5.0, 21.0, 5.0, 22.0, -5.0),
+        6982014517.9078 to doubleArrayOf(156.451811, 58.869459, 157.213105, 58.869527, 157.97478, 58.468428, 157.21146, 58.072722, 156.451811, 57.644471),
+        303002595.4988 to doubleArrayOf(-109.754938, -12.111974, -109.678141, -12.127451, -109.589568, -12.202978, -109.698809, -12.258224, -109.754938, -12.281434, -109.857188, -12.303553),
+        2929820899.9912 to doubleArrayOf(-79.044044, 5.830115, -78.705154, 5.878748, -78.782082, 5.539429, -78.645034, 5.139293, -79.044044, 5.073431),
+        3104926205.4244 to doubleArrayOf(-21.185296, -50.32755, -20.801401, -50.361211, -20.485558, -50.605315, -20.942723, -50.761021, -21.185296, -50.813842, -21.468435, -50.786562, -21.823056, -50.605671),
+        129249837.1373 to doubleArrayOf(41.555547, -41.874987, 41.650227, -41.942527, 41.753757, -42.013082, 41.658249, -42.089705),
+        47080874730.4659 to doubleArrayOf(167.210895, -33.379596, 168.282029, -33.386999, 169.825683, -34.262316, 168.870972, -35.634476, 167.210895, -35.722115),
+    )
+
+    @Test
+    fun areasMatchGeographicLib() {
+        for ((expected, ring) in areas) {
+            val area = Geodesic.area(ring)
+            // The reference itself is only good to about 0.1 square metres for each point.
+            assertTrue(abs(area - expected) < 1.0 + expected * 1e-9, "$expected became $area")
+            val reversed = DoubleArray(ring.size) { ring[ring.size - 2 - it / 2 * 2 + it % 2] }
+            assertTrue(abs(Geodesic.area(reversed) - area) <= 1.0 + area * 1e-12)
+            assertTrue(abs(Geodesic.area(ring + doubleArrayOf(ring[0], ring[1])) - area) <= 1.0 + area * 1e-12, "closed ring")
+        }
+    }
+
+    @Test
+    fun smallAreasKeepTheirDigits() {
+        // 10 m to each side, far from the equator.
+        val ring = DoubleArray(8)
+        for (i in 0 until 4) Geodesic.destination(25.0, 65.0, 45.0 + 90.0 * i, 10.0, ring, i)
+        assertEquals(200.0, Geodesic.area(ring), 1e-6)
+        assertEquals(0.0, Geodesic.area(doubleArrayOf(1.0, 2.0, 3.0, 4.0)))
+    }
 }

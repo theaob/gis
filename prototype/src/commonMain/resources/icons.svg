@@ -12,6 +12,7 @@
   <symbol id="labels" viewBox="0 0 22 22"><path d="M3 3.5h7.5l8.5 8.5-7 7L3 11zM7 7.5h.1"/></symbol>
   <symbol id="group" viewBox="0 0 22 22"><path d="M11 3a3 3 0 1 0 .1 0zM6 12a3 3 0 1 0 .1 0zM16 12a3 3 0 1 0 .1 0z"/></symbol>
   <symbol id="draw" viewBox="0 0 22 22"><path d="M3 19l1-5L15 3l4 4L8 18zM12 6l4 4"/></symbol>
+  <symbol id="measure" viewBox="0 0 22 22"><path d="M2.5 15L15 2.5l4.5 4.5L7 19.5zM6 11.5l2 2M9 8.5l3 3M12 5.5l2 2"/></symbol>
   <symbol id="list" viewBox="0 0 22 22"><path d="M8 5h11M8 11h11M8 17h11M3.5 5h.1M3.5 11h.1M3.5 17h.1"/></symbol>
   <symbol id="debug" viewBox="0 0 22 22"><path d="M3 7h9M17 7h2M14.5 4.5v5M3 15h2M10 15h9M7.5 12.5v5"/></symbol>
   <symbol id="benchmark" viewBox="0 0 22 22"><path d="M11 6a6.5 6.5 0 1 0 .1 0zM11 12.5V9.5M8.5 3h5M11 3v3"/></symbol>
@@ -19,6 +20,8 @@
   <symbol id="undo" viewBox="0 0 22 22"><path d="M8 3.5l-4.5 4.5 4.5 4.5M3.5 8H13a5 5 0 0 1 0 10H8"/></symbol>
   <symbol id="redo" viewBox="0 0 22 22"><path d="M14 3.5l4.5 4.5-4.5 4.5M18.5 8H9a5 5 0 0 0 0 10h5"/></symbol>
   <symbol id="delete" viewBox="0 0 22 22"><path d="M4 6h14M8.5 6V3h5v3M6 6l1 13h8l1-13"/></symbol>
+  <symbol id="units" viewBox="0 0 22 22"><path d="M3 11h16M3 7v8M19 7v8M8.3 9v4M13.7 9v4"/></symbol>
+  <symbol id="clear" viewBox="0 0 22 22"><path d="M5 5l12 12M17 5L5 17"/></symbol>
   <symbol id="examples" viewBox="0 0 22 22"><path d="M11 4v14M4 11h14"/></symbol>
 
   <!-- The drawing tools, named like DrawingTool. -->
