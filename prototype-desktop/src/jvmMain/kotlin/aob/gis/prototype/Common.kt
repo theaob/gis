@@ -175,7 +175,7 @@ internal fun Demo.chooseContours(index: Int) {
 /** Opens the terrain that comes with the demo, if there is no other. */
 private fun Demo.openSample() {
     if (!terrain.isEmpty) return
-    terrain.open(Terrain.SAMPLE.map { it to MemorySource(loadResource("/terrain/$it")) }, Terrain.SAMPLE_CREDIT)
+    terrain.openIncluded(Terrain.SAMPLE.map { it to MemorySource(loadResource("/terrain/$it")) })
 }
 
 internal fun Demo.nextBackground(pixelRatio: Float) =
