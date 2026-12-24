@@ -104,11 +104,19 @@ internal class LayerPanel(private val list: LayerList, private val focusMap: () 
         private val first = levels { list.setFirstZoom(layer, it) }
         private val last = levels { list.setLastZoom(layer, it) }
         private val now = label("", MUTED)
+        private val note = label("", MUTED).apply { border = BorderFactory.createEmptyBorder(0, 24, 6, 0) }
+        private val remove = JButton("Remove layer").apply {
+            background = PANEL
+            foreground = TEXT
+            isFocusable = false
+            margin = Insets(2, 6, 2, 6)
+            addActionListener { change { list.added[layer]?.remove?.invoke() } }
+        }
         private val range = JPanel(FlowLayout(FlowLayout.LEFT, 8, 6)).apply {
             background = PANEL
             isVisible = false
             border = BorderFactory.createEmptyBorder(0, 24, 4, 0)
-            for (part in listOf(label("From zoom", TEXT), first, label("to", TEXT), last, now)) add(part)
+            for (part in listOf(label("From zoom", TEXT), first, label("to", TEXT), last, now, remove)) add(part)
         }
         private var isRefreshing = false
 
@@ -122,7 +130,11 @@ internal class LayerPanel(private val list: LayerList, private val focusMap: () 
                 background = PANEL
                 for (part in listOf(Handle(layer), visible, Box.createHorizontalGlue(), opacity, percent, Box.createHorizontalStrut(6), zoom)) add(part)
             })
-            add(range, BorderLayout.SOUTH)
+            add(JPanel(BorderLayout()).apply {
+                background = PANEL
+                add(note, BorderLayout.NORTH)
+                add(range)
+            }, BorderLayout.SOUTH)
             opacity.addChangeListener { if (!isRefreshing) change { layer.opacity = opacity.value / 100f } }
         }
 
@@ -159,6 +171,12 @@ internal class LayerPanel(private val list: LayerList, private val focusMap: () 
                 else -> "$from–$to"
             }
             now.text = "now ${"%.1f".format(Locale.ENGLISH, list.zoom)}"
+            val added = list.added[layer]
+            remove.isVisible = added != null
+            val text = added?.note?.invoke().orEmpty()
+            if (note.text != text) note.text = text
+            note.toolTipText = text.ifEmpty { null }
+            note.isVisible = text.isNotEmpty()
             isRefreshing = false
         }
     }

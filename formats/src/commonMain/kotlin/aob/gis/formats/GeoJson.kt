@@ -5,6 +5,7 @@ import aob.gis.geometry.GeometryBatch
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
+import kotlin.math.abs
 
 /** Geometries read from GeoJSON, with the properties of each feature. */
 public class GeoJsonData internal constructor(
@@ -13,7 +14,28 @@ public class GeoJsonData internal constructor(
     private val source: ByteArray,
     /** Start of each feature's properties object in [source], or -1 if it has none. */
     private val propertyStarts: IntArray,
+    /** Start of each feature's id in [source], or -1 if it has none. */
+    private val idStarts: IntArray,
+    /** Start of each value that belongs to the whole collection, by its name. */
+    private val memberStarts: Map<String, Int>,
 ) {
+    /** The id of one feature, or null if it has none. A number becomes text. */
+    public fun id(feature: Int): String? {
+        val start = idStarts[feature]
+        if (start < 0) return null
+        return when (val value = JsonReader(source, start).readValue()) {
+            is String -> value
+            is Double -> if (value % 1.0 == 0.0 && abs(value) < 1e15) value.toLong().toString() else value.toString()
+            else -> null
+        }
+    }
+
+    /**
+     * A value of the feature collection itself, such as the `numberMatched` that many servers send, or
+     * null if there is none. The types are those of [properties].
+     */
+    public fun member(name: String): Any? = memberStarts[name]?.let { JsonReader(source, it).readValue() }
+
     /**
      * The properties of one feature. Values are `String`, `Double`, `Boolean`, `Map`, `List` or
      * null. They are read from the original text on each call, so keep the result if you need it
@@ -146,6 +168,8 @@ private class GeoJsonParser(private val bytes: ByteArray) {
     // Roughly 25 to 40 bytes of text per point is typical. The builder grows if that is too low.
     private val builder = GeometryBuilder(expectedPoints = bytes.size / 32 + 1)
     private var propertyStarts = IntArray(16)
+    private var idStarts = IntArray(16)
+    private val memberStarts = HashMap<String, Int>()
     private var features = 0
 
     fun read(): GeoJsonData {
@@ -155,12 +179,12 @@ private class GeoJsonParser(private val bytes: ByteArray) {
             "Feature" -> readFeature()
             in GEOMETRY_TYPES -> {
                 json.position = start
-                addFeature(readGeometry(), -1)
+                addFeature(readGeometry(), -1, -1)
             }
             else -> formatError("Unknown GeoJSON type \"$type\"")
         }
         if (!json.atEnd()) json.fail("unexpected text after the end")
-        return GeoJsonData(builder.build(), bytes, propertyStarts.copyOf(features))
+        return GeoJsonData(builder.build(), bytes, propertyStarts.copyOf(features), idStarts.copyOf(features), memberStarts)
     }
 
     /** Returns the `type` of the object that starts here, without moving. */
@@ -184,6 +208,8 @@ private class GeoJsonParser(private val bytes: ByteArray) {
                 found = true
                 json.readArray { readFeature() }
             } else {
+                json.peek()
+                memberStarts[name] = json.position
                 json.skipValue()
             }
         }
@@ -195,6 +221,7 @@ private class GeoJsonParser(private val bytes: ByteArray) {
         var isFeature = false
         var hasGeometry = false
         var properties = -1
+        var id = -1
         json.readObject { name ->
             when (name) {
                 "type" -> isFeature = json.readString() == "Feature"
@@ -207,17 +234,26 @@ private class GeoJsonParser(private val bytes: ByteArray) {
                     properties = json.position
                     json.skipValue()
                 }
+                "id" -> {
+                    json.peek()
+                    id = json.position
+                    json.skipValue()
+                }
                 else -> json.skipValue()
             }
         }
         if (!isFeature) formatError("The object at byte $start is not a feature")
-        addFeature(hasGeometry, properties)
+        addFeature(hasGeometry, properties, id)
     }
 
-    private fun addFeature(hasGeometry: Boolean, properties: Int) {
+    private fun addFeature(hasGeometry: Boolean, properties: Int, id: Int) {
         if (!hasGeometry) builder.beginGeometry(GeometryType.NONE)
-        if (features == propertyStarts.size) propertyStarts = propertyStarts.copyOf(features * 2)
-        propertyStarts[features++] = properties
+        if (features == propertyStarts.size) {
+            propertyStarts = propertyStarts.copyOf(features * 2)
+            idStarts = idStarts.copyOf(features * 2)
+        }
+        propertyStarts[features] = properties
+        idStarts[features++] = id
     }
 
     private fun readGeometry(): Boolean {

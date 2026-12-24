@@ -228,6 +228,10 @@ public class MeshBuilder(private val scene: MapScene) {
                 cellX[corner] = x + if (corner == 0) 0 else cells[way]
                 cellY[corner] = y + if (corner == 0) 0 else cells[way + 1]
             }
+            // What fills the hole at a pole grows out of the edge of the flat map.
+            if (globe != null && Float.fromBits(cells[at + RasterTile.PICTURE_SIZE + 1]) == 0f) {
+                for (corner in 0 until 4) cellY[corner] = y + (cellY[corner] - y) * view.globeBend
+            }
             if (globe == null) {
                 for (corner in 0 until 4) {
                     cellX[corner] *= scale

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "aob-gis"
 
-include(":core", ":index", ":formats", ":map", ":drawing", ":raster", ":symbols", ":table", ":prototype", ":prototype-desktop", ":benchmarks")
+include(":core", ":index", ":formats", ":map", ":drawing", ":raster", ":symbols", ":table", ":wfs", ":prototype", ":prototype-desktop", ":benchmarks")

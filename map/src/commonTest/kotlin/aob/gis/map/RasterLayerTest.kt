@@ -122,6 +122,53 @@ class RasterLayerTest {
     }
 
     @Test
+    fun aGlobeHasNoHolesAtThePoles() {
+        // A few levels are enough for the other grid, which reaches the poles by itself.
+        for (grid in listOf(TileGrid.webMercator(), TileGrid.geographic(maxZoom = 5))) {
+            for ((latitude, scale) in listOf(90.0 to 20_000.0, -90.0 to 20_000.0, 86.0 to 300.0, -89.9 to 10.0, 60.0 to 9_000.0)) {
+                val source = TestSource(grid)
+                val layer = RasterLayer(source)
+                val scene = scene(layer, WebMercator)
+                scene.showGlobe()
+                scene.view.lookAt(29.3, latitude, scale)
+                val shapes = scene.draw(layer)
+                val name = "${grid.projection.name}, $latitude, scale $scale"
+                for (x in 3 until 1000 step 37) for (y in 3 until 800 step 41) {
+                    val pixelX = x + 0.37f
+                    val pixelY = y + 0.41f
+                    if (hypot(pixelX - 500, pixelY - 400) > scene.view.globeRadius * 0.98) continue
+                    assertEquals(1, shapes.coverage(pixelX, pixelY), "$name, pixel $x, $y")
+                }
+                // What reaches from all columns to the pole must not load each of them in full detail.
+                if (grid.projection === WebMercator) assertTrue(source.requests.size < 150, "$name: ${source.requests.size} tiles")
+            }
+        }
+    }
+
+    @Test
+    fun thePolesFillGraduallyWhenAFlatMapBecomesAGlobe() {
+        val layer = RasterLayer(TestSource(TileGrid.webMercator()))
+        val scene = scene(layer, WebMercator, 700, 700)
+        val before = scene.draw(layer).maxOf { (corners, _) -> corners.max() }
+        scene.showGlobe(1000)
+        scene.advanceGlobe(0)
+        scene.advanceGlobe(10)
+        val after = scene.draw(layer).maxOf { (corners, _) -> corners.max() }
+        assertEquals(before, after, 2f)
+    }
+
+    @Test
+    fun aSourceThatEndsBeforeThePoleIsNotStretchedToIt() {
+        val source = TestSource(TileGrid.webMercator(area = Bounds(0.0, 0.0, 2e6, 2e6)))
+        val layer = RasterLayer(source)
+        val scene = scene(layer, WebMercator)
+        scene.showGlobe()
+        scene.view.lookAt(5.0, 89.0, 100.0)
+        assertEquals(0, scene.draw(layer).size)
+        assertEquals(0, source.requests.size)
+    }
+
+    @Test
     fun nothingRepeatsAboveTheTopOfTheWorld() {
         val layer = RasterLayer(TestSource(TileGrid.webMercator()))
         val scene = scene(layer, WebMercator, 700, 700)

@@ -615,7 +615,12 @@ void main() {
         return;
     }
     ivec2 corner = gl_VertexID == 0 ? ivec2(0) : gl_VertexID == 1 ? bottomRight : gl_VertexID == 2 ? topLeft : topRight;
-    vec2 units = vec2(bottomLeft - ints.xy) + vec2(corner) - floats[0].xy;
+    vec2 way = vec2(corner);
+#ifdef GLOBE
+    // What fills the hole at a pole grows out of the edge of the flat map.
+    if (pictureSize.y == 0.0) way.y *= floats[3].w;
+#endif
+    vec2 units = vec2(bottomLeft - ints.xy) + way - floats[0].xy;
     units.x += floats[0].w;
     fromCentre = units.x;
     vec2 inTile = picture + pictureSize * vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
@@ -635,7 +640,11 @@ in float fromCentre;
 out vec4 color;
 void main() {
     HIDE_FAR_SIDE
-    // Half a world from the centre the other edge begins, which is drawn from its own copy.
+    // Half a world from the centre the other edge begins, which is drawn from its own copy. A finished
+    // ball has no edges and no copies.
+#ifdef GLOBE
+    if (floats[3].w < 1.0)
+#endif
     if (abs(fromCentre) > 2147483648.0) discard;
     color = texture(image, place) * floats[1].z;
 }

@@ -60,6 +60,7 @@ class Demo(
         labels = labels,
     ).also { it.itemLayer.name = "Moving items" }
     val layers = LayerList(scene, pixelRatio)
+    val services = FeatureServices(scene, layers, pixelRatio)
     val feed = SimulatedFeed(scene.items)
     val stats = FrameStats()
 
