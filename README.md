@@ -309,7 +309,7 @@ terrain.contours(Bounds(7.0, 46.0, 8.0, 47.0), 100.0)        // the lines withou
   are left out, and `shownInterval` tells what is drawn.
 - From far away, heights are averages. Of level 2 files, only some columns are read then, so that
   many files can be shown at once.
-- **`DtedPack` holds the whole world** at level 0 in 165 MB of small files, a fifth of the size of the DTED files. The library
+- **`DtedPack` holds the whole world** at level 0 in 165 MB of small files, about a third of the size of the DTED files. The library
   does not contain them: `tools/dted_world.py` makes them, and an app that wants them brings them along. Only the
   files for the places in view are loaded, 1 MB for the whole world and up to 0.5 MB for each square of 5 degrees up close.
   `DtedSource(files + DtedPack.open { path -> ... }.files)` puts finer files on top. The sea has the height 0, and
