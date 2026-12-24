@@ -53,9 +53,9 @@ jobs:
           app="prototype-desktop/build/apps/AoB GIS"
           if [ "${{ matrix.map }}" = desktop ]; then
             # OpenGL without a graphics card, from the packages of MSYS2.
-            /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-mesa > /dev/null
-            cp /c/msys64/mingw64/bin/{opengl32,libgallium_wgl}.dll "$app/"
-            export PATH="$PATH:/c/msys64/mingw64/bin"
+            /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa > /dev/null
+            cp /c/msys64/ucrt64/bin/{opengl32,libgallium_wgl}.dll "$app/"
+            export PATH="$PATH:/c/msys64/ucrt64/bin"
           fi
           "$app/AoB GIS.exe" $OPTIONS $BROWSER 2>&1 | cat
       - name: Show the report

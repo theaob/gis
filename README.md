@@ -49,6 +49,23 @@ graphics card, and keep the window in front. On the desktop, the report opens by
 - `-Pbenchmark` on the desktop command measures at once, prints the report and closes. With `-Pquick` as
   well, it takes seconds and only shows that everything works.
 
+### Run it for 8 hours
+
+Operators leave a map open for a whole shift, so its memory must not grow. Start **AoB GIS 8-hour test**, next to
+the desktop program, or run `./gradlew :prototype-desktop:longTest`. It opens the map in its own window and
+in Edge or Chrome, and tests both at the same time.
+
+- 100,000 military symbols get a new position every second. A simulated operator goes through the same
+  two minutes again and again: moving the map, labels, drawing, measuring, selecting, terrain, grouping, projections, the globe
+  and the item list. At the end of each round the memory is cleaned up and measured.
+- Leave both windows open and don't minimize them. Other windows may cover them. The test keeps the
+  computer awake. Time in which the map could not draw does not count.
+- Each map has a report in `AoB GIS measurements` in your home folder. It is saved every two
+  minutes, says itself whether the test is complete, and opens at the end.
+- `-Poptions="--minutes=30 --items=5000 --only=browser"` makes the test shorter or easier, or leaves out one of the maps.
+- The workflow **Long test** runs it on GitHub's machines for up to 5.5 hours, with 5,000 symbols because
+  they have no graphics card.
+
 #### Why the desktop uses OpenGL
 
 Measured on 24 December 2026, with the first version of the desktop window: Windows 11, NVIDIA GeForce RTX 5090,
