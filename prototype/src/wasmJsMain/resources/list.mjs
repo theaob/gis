@@ -49,7 +49,6 @@ export function createList(map, panel, button) {
   const status = make("p", { className: "list-status" });
   status.setAttribute("role", "status");
   const center = make("button", { textContent: "Centre", title: "Centre the map on the highlighted items" });
-  const all = make("button", { textContent: "Highlight all", title: "Highlight all items in the list" });
   const none = make("button", { textContent: "Clear", title: "Clear highlights" });
   const unfilter = make("button", { textContent: "✕", title: "Clear search and filters", hidden: true });
   unfilter.setAttribute("aria-label", unfilter.title);
@@ -65,7 +64,7 @@ export function createList(map, panel, button) {
   edge.setAttribute("aria-orientation", "vertical");
   edge.setAttribute("aria-label", "Width of the list");
   panel.append(
-    make("div", { className: "list-tools" }, search, filterButton, unfilter, chooser, center, all, none),
+    make("div", { className: "list-tools" }, search, filterButton, unfilter, chooser, center, none),
     make("div", { className: "list-main" }, scroll, drawer), status, edge,
   );
 
@@ -323,7 +322,6 @@ export function createList(map, panel, button) {
     const next = performance.now() < messageUntil ? message : picked ? `${total}, ${number(picked)} highlighted` : total;
     if (status.textContent !== next) status.textContent = next;
     center.disabled = none.disabled = picked === 0;
-    all.disabled = count === 0;
     unfilter.hidden = !filtered;
     const sorted = map.listSort();
     for (const column of layout) {
@@ -386,7 +384,6 @@ export function createList(map, panel, button) {
   center.onclick = () => {
     if (!map.centerPicked()) say("These items are not on the map in this projection.");
   };
-  all.onclick = () => { map.pickAllItems(); paint(); };
   none.onclick = () => { map.clearPicked(); paint(); };
   unfilter.onclick = () => {
     search.value = "";
@@ -410,9 +407,8 @@ export function createList(map, panel, button) {
       if (map.currentItem() >= 0) centre(map.currentItem());
     } else if (event.key === "Escape") {
       map.clearPicked();
-    } else if (event.key === "a" && (event.ctrlKey || event.metaKey)) {
-      map.pickAllItems();
-    } else {
+    } else if (event.key !== "a" || !(event.ctrlKey || event.metaKey)) {
+      // What is left is "select all", which would mark the text of the whole page.
       return;
     }
     event.preventDefault();
