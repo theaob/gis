@@ -14,7 +14,7 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Desktop (OpenGL 3.3) | `./gradlew :prototype-desktop:runDesktop` |
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
-name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
+name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 8 on the desktop, and 0 shows
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
@@ -143,7 +143,7 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances, directions and areas | 60 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, UTM, polar stereographic, distances, directions and areas | 60 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 339 KB |
@@ -164,6 +164,10 @@ military symbols are another 1.5 MB compressed, which the browser loads only whe
   every item and line is projected again before the next frame.
 - **Equal areas or plain degrees.** `LambertCylindrical()` shows every area at its true size compared with the
   others. `Equirectangular` is the geographic projection, longitude and latitude as x and y.
+- **Charts and true distances.** `LambertConformalConic.around(29.0, 41.0)` is a chart for the surroundings of a place,
+  with standard parallels 10 degrees north and south of it. Give the parallels yourself for a national grid, for example
+  `LambertConformalConic(10.0, 52.0, 35.0, 65.0, 4_000_000.0, 2_800_000.0)` for the parameters of EPSG:3034. On
+  `AzimuthalEquidistant(29.0, 41.0)`, every distance and direction from that place is true, up to 15,000 km.
 - **The graphics card moves the items.** An update stores a position and a speed. Between updates
   the shader works out where each item is, so an item without news costs nothing.
 - **Coordinates go to the graphics card as 32-bit whole numbers**, accurate to about 1 cm anywhere

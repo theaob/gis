@@ -1,7 +1,9 @@
 package aob.gis.map
 
 import aob.gis.geometry.Bounds
+import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.TransverseMercator
@@ -29,6 +31,8 @@ class VisibleAreaTest {
         val projections = listOf(
             WebMercator, Equirectangular, LambertCylindrical(), TransverseMercator.utm(35, north = true),
             PolarStereographic.ARCTIC, PolarStereographic.ANTARCTIC,
+            LambertConformalConic.around(27.0, 40.0), LambertConformalConic.around(180.0, 40.0),
+            LambertConformalConic.around(-90.0, -30.0), AzimuthalEquidistant(27.0, 40.0), AzimuthalEquidistant(179.0, -60.0),
         )
         for (projection in projections) for (scale in listOf(100.0, 3_000.0, 20_000.0)) {
             for ((longitude, latitude) in listOf(27.0 to 40.0, 179.5 to 60.0, -179.5 to -65.0, 0.0 to 89.0)) {
@@ -60,6 +64,19 @@ class VisibleAreaTest {
         assertEquals(90.0, area.maxY)
         val world = MapView(WebMercator, 1000, 700).visibleArea()
         assertEquals(-180.0 to 180.0, world.minX to world.maxX)
+    }
+
+    @Test
+    fun aPoleBesideTheGapOfAFanIsFound() {
+        // Longitude 0 lies in the gap of the first map, and longitude 90 in that of the second.
+        // The pole is just below the upper edge of the screen.
+        for (longitude in listOf(180.0, -90.0)) {
+            val view = MapView(LambertConformalConic.around(longitude, 45.0), 1000, 700)
+            view.lookAt(longitude, 80.0, 6200.0)
+            val area = view.visibleArea()
+            assertEquals(360.0, area.width)
+            assertEquals(90.0, area.maxY)
+        }
     }
 
     @Test

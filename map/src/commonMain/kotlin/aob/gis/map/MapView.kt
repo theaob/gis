@@ -4,6 +4,8 @@ import aob.gis.geometry.Bounds
 import aob.gis.projection.Equirectangular
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
+import aob.gis.projection.forward
+import aob.gis.projection.inverse
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -156,7 +158,8 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     }
 
     /**
-     * Longitude and latitude at a pixel. Both are `NaN` beside the globe, and while the map changes
+     * Longitude and latitude at a pixel. Both are `NaN` where there is no place on earth, such as beside
+     * the globe or in the gap of a conic map, and while the map changes
      * between flat and round, except in the middle of the screen.
      */
     public fun toGeographic(pixelX: Double, pixelY: Double): DoubleArray {
@@ -239,9 +242,13 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     }
 
     /** True if a pole is on the screen, in a projection that shows it as a point. */
-    private fun isPoleSeen(latitude: Double): Boolean {
-        val (x, y) = toPixel(0.0, latitude)
-        val (otherX, otherY) = toPixel(90.0, latitude)
+    private fun isPoleSeen(latitude: Double): Boolean =
+        // One of these longitudes can lie in the gap of a conic map.
+        isOnePointOnScreen(0.0, 90.0, latitude) || isOnePointOnScreen(180.0, -90.0, latitude)
+
+    private fun isOnePointOnScreen(longitude: Double, otherLongitude: Double, latitude: Double): Boolean {
+        val (x, y) = toPixel(longitude, latitude)
+        val (otherX, otherY) = toPixel(otherLongitude, latitude)
         return hypot(x - otherX, y - otherY) < 1 && x in 0.0..width.toDouble() && y in 0.0..height.toDouble()
     }
 
@@ -327,13 +334,29 @@ public class MapView(projection: Projection, width: Int, height: Int) {
         )
     }
 
-    /** Longitude and latitude in the middle of the screen. */
-    private fun middle(): DoubleArray {
+    /** Longitude and latitude in the middle of the screen, or near it if there is nothing in the middle. */
+    public fun middle(): DoubleArray {
         val place = toGeographic(width / 2.0, height / 2.0)
+        if (place[0].isNaN()) return nearestPlace()
         val projection = projection
         // Every longitude is right at a pole, but only one keeps the picture from turning.
         if (projection is PolarStereographic && abs(place[1]) > 89.999) place[0] = projection.centralMeridian
         return place
+    }
+
+    /** The first place on the way from a point beside the map to the middle of what the map shows. */
+    private fun nearestPlace(): DoubleArray {
+        val area = projection.area
+        val point = doubleArrayOf((area.minX + area.maxX) / 2, (area.minY + area.maxY) / 2)
+        val inside = projection.forward(point)
+        for (step in 1..NEAREST_STEPS) {
+            val share = step / NEAREST_STEPS.toDouble()
+            val place = projection.inverse(
+                doubleArrayOf(centerX + (inside[0] - centerX) * share, centerY + (inside[1] - centerY) * share),
+            )
+            if (!projection.forward(place)[0].isNaN()) return place
+        }
+        return point
     }
 
     /** How far from the middle of the screen a place on the globe can be seen, in radians. */
@@ -372,6 +395,7 @@ public class MapView(projection: Projection, width: Int, height: Int) {
     internal companion object {
         private const val MIN_METRES_PER_PIXEL = 0.05
         private const val AREA_STEPS = 8
+        private const val NEAREST_STEPS = 64
         private const val VISIBLE_STEPS = 16
         private const val END_ROUNDS = 12
         private const val STEP = 1e-4

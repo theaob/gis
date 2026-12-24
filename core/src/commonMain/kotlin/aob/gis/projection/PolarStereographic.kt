@@ -9,7 +9,6 @@ import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tan
 
 /**
  * Ellipsoidal polar stereographic projection on WGS 84. It shows one hemisphere, with the pole in
@@ -52,7 +51,7 @@ public class PolarStereographic private constructor(
             val lambda = (source[2 * (sourceOffset + i)] - centralMeridian) * DEGREES_TO_RADIANS
             val at = 2 * (targetOffset + i)
             if (latitude in 0.0..90.0) {
-                val radius = radiusFactor * halfColatitudeTangent(latitude)
+                val radius = radiusFactor * Wgs84.halfColatitudeTangent(latitude)
                 target[at] = falseEasting + radius * sin(lambda)
                 target[at + 1] = falseNorthing - sign * radius * cos(lambda)
             } else {
@@ -101,7 +100,7 @@ public class PolarStereographic private constructor(
             val parallelRadius = Wgs84.A * cos / sqrt(1.0 - Wgs84.E2 * sin * sin)
             return PolarStereographic(
                 name, standardParallel > 0.0, centralMeridian, 0.0, 0.0,
-                parallelRadius / halfColatitudeTangent(latitude),
+                parallelRadius / Wgs84.halfColatitudeTangent(latitude),
             )
         }
 
@@ -121,12 +120,5 @@ public class PolarStereographic private constructor(
         /** WGS 84 / Antarctic Polar Stereographic (EPSG:3031). */
         public val ANTARCTIC: PolarStereographic =
             withStandardParallel("Antarctic Polar Stereographic", -71.0, 0.0)
-
-        /** Tangent of half the angle between the pole and the conformal latitude. */
-        private fun halfColatitudeTangent(latitude: Double): Double {
-            if (latitude == 90.0) return 0.0
-            val tau = Wgs84.conformalTangent(tan(latitude * DEGREES_TO_RADIANS))
-            return 1.0 / (tau + sqrt(1.0 + tau * tau))
-        }
     }
 }
