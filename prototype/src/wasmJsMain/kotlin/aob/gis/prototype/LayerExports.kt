@@ -8,7 +8,8 @@ import kotlin.math.roundToInt
 
 /**
  * One line per layer, from top to bottom, with parts between tabs: number, name, visible (1 or 0),
- * opacity in percent, first and last zoom level (0 for no limit), and 1 if this view shows it.
+ * opacity in percent, first and last zoom level (0 for no limit), 1 if this view shows it, 1 if it can be
+ * removed, and a note, which can be empty.
  */
 @JsExport
 fun layerList(): String {
@@ -17,7 +18,8 @@ fun layerList(): String {
         listOf(
             list.number(layer), layer.name.replace('\t', ' ').replace('\n', ' '), if (layer.isVisible) 1 else 0,
             (layer.opacity * 100).roundToInt(), list.firstZoom(layer) ?: 0, list.lastZoom(layer) ?: 0,
-            if (list.isShown(layer)) 1 else 0,
+            if (list.isShown(layer)) 1 else 0, if (layer in list.added) 1 else 0,
+            list.added[layer]?.note?.invoke().orEmpty().replace(Regex("\\s+"), " "),
         ).joinToString("\t")
     }
 }
@@ -38,6 +40,11 @@ fun moveLayer(number: Int, row: Int) {
 @JsExport
 fun showLayer(number: Int, visible: Boolean) {
     demo.layers.layer(number)?.isVisible = visible
+}
+
+@JsExport
+fun removeLayer(number: Int) {
+    demo.layers.layer(number)?.let { demo.layers.added[it] }?.remove?.invoke()
 }
 
 @JsExport

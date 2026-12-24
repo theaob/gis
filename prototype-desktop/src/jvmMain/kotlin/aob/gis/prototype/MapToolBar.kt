@@ -33,6 +33,7 @@ internal class MapToolBar(
     private val list: JComponent,
     private val debug: JComponent,
     private val layers: JComponent,
+    private val features: JComponent,
     private val startMeasuring: () -> Unit,
     private val focusMap: () -> Unit,
 ) : JPanel() {
@@ -60,6 +61,7 @@ internal class MapToolBar(
             demo.chooseTerrain(TerrainLook.entries[it])
         })
         main.add(button("open", "Open map file: MBTiles, GeoTIFF or DTED") { openFile() })
+        main.add(toggle("features", "Data from a server: WFS (F)", { features.isVisible }) { features.isVisible = !features.isVisible })
         main.addGap()
         main.add(toggle("symbols", "Military symbols (S)", { demo.showsSymbols }) { demo.switchSymbols() })
         main.add(toggle("headings", "Heading lines (H)", { demo.showsHeadings }) { demo.showsHeadings = !demo.showsHeadings })

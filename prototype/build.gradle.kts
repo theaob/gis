@@ -24,6 +24,7 @@ kotlin {
             api(project(":raster"))
             api(project(":symbols"))
             api(project(":table"))
+            api(project(":wfs"))
             implementation(project(":formats"))
         }
         commonTest.dependencies {

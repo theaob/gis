@@ -28,6 +28,9 @@
 .layer-zoom[hidden] { display: none; }
 #layers select { min-height: 32px; font-size: 14px; }
 .layer-zoom p { flex-basis: 100%; margin: 0; color: #b4cbd6; font-variant-numeric: tabular-nums; }
+.layer-note { margin: -4px 0 8px 34px; font-size: 13px; color: #b4cbd6; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#layers .layer-remove { padding: 0 10px; }
+#layers .layer-note[hidden], #layers .layer-remove[hidden] { display: none; }
 #layers :focus-visible { outline: 3px solid #ffd166; outline-offset: -2px; }
 
 @media (pointer: coarse) {
