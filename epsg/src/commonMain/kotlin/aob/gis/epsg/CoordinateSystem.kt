@@ -17,28 +17,26 @@ import aob.gis.projection.TransverseMercator
 import kotlin.math.abs
 
 /** One coordinate system of an [EpsgRegister], such as the national grid of a country. */
-public class CoordinateSystem internal constructor(private val register: EpsgRegister, line: String) {
-    private val fields = line.split('|')
-    private val kind = fields[0][0]
-    private val datumCode = fields[3].toInt()
-    private val datum = register.datums.getValue(datumCode)
-    private val values = fields[4].split(',').filter { it.isNotEmpty() }.map(String::toDouble)
-    private val flags = fields[6]
+public class CoordinateSystem internal constructor(private val register: EpsgRegister, index: Int) {
+    private val kind = register.kinds[index]
+    private val datum = register.datums.getValue(register.datumCodes[index])
+    private val values = register.parameters[index]
+    private val flags = register.flags[index]
 
     /** EPSG number, such as 23035. */
-    public val code: Int = fields[1].toInt()
+    public val code: Int = register.codes[index]
 
     /** Name in the register, such as `ED50 / UTM zone 35N`. */
-    public val name: String = fields[2]
+    public val name: String = register.names[index]
 
     /** What its longitudes and latitudes are based on, such as `European Datum 1950`. */
     public val datumName: String get() = datum.name
 
     /** True for longitude and latitude, false for metres or feet on a map. */
-    public val isGeographic: Boolean get() = kind == 'G'
+    public val isGeographic: Boolean get() = kind == "G"
 
     /** The longitudes and latitudes it is made for. East can be above 180. */
-    public val area: Bounds = EpsgRegister.readArea(fields[7])
+    public val area: Bounds = register.areas[index]
 
     /**
      * True if the register puts north, or latitude, before east. Some services want numbers in that order. This library
@@ -47,7 +45,7 @@ public class CoordinateSystem internal constructor(private val register: EpsgReg
     public val isNorthFirst: Boolean get() = 'N' in flags
 
     /** Size of its unit: in metres, or for a geographic system in degrees. */
-    public val unit: Double = if (isGeographic) values[0] else fields[5].toDouble()
+    public val unit: Double = if (isGeographic) values[0] else register.units[index]
 
     /** True if it is longitude and latitude in degrees from Greenwich. A few old systems count from another place. */
     public val countsDegreesFromGreenwich: Boolean get() = isGeographic && unit == 1.0 && datum.primeMeridian == 0.0
@@ -117,18 +115,18 @@ public class CoordinateSystem internal constructor(private val register: EpsgReg
     private fun projection(earth: Ellipsoid): Projection {
         val v = values
         return when (kind) {
-            'G' -> Equirectangular
-            'C' -> checkNotNull(Epsg.projection(code))
-            'T' -> TransverseMercator(name, v[0], v[2], v[3], v[4], v[1], earth)
-            'L' -> LambertConformalConic(v[0], v[1], v[2], v[3], v[5], v[6], name, v[4], earth)
-            'A' -> AlbersEqualArea(v[0], v[1], v[2], v[3], v[4], v[5], name, earth)
-            'M' -> Mercator(v[0], v[1], v[2], v[3], name, earth)
-            'N' -> Mercator(v[0], Mercator.scaleFor(v[1], earth), v[2], v[3], name, earth)
-            'P' -> PolarStereographic.withPoleScale(name, v[1] > 0, v[0], v[2], v[3], v[4], earth)
-            'Q' -> PolarStereographic.withStandardParallel(name, v[1], v[0], v[2], v[3], earth)
-            'Z' -> LambertAzimuthal(v[0], v[1], v[2], v[3], name, earth)
-            'O' -> ObliqueStereographic(v[0], v[1], v[2], v[3], v[4], name, earth)
-            'H', 'I' -> ObliqueMercator(v[0], v[1], v[2], v[3], v[4], v[5], v[6], kind == 'I', name, earth)
+            "G" -> Equirectangular
+            "C" -> checkNotNull(Epsg.projection(code))
+            "T" -> TransverseMercator(name, v[0], v[2], v[3], v[4], v[1], earth)
+            "L" -> LambertConformalConic(v[0], v[1], v[2], v[3], v[5], v[6], name, v[4], earth)
+            "A" -> AlbersEqualArea(v[0], v[1], v[2], v[3], v[4], v[5], name, earth)
+            "M" -> Mercator(v[0], v[1], v[2], v[3], name, earth)
+            "N" -> Mercator(v[0], Mercator.scaleFor(v[1], earth), v[2], v[3], name, earth)
+            "P" -> PolarStereographic.withPoleScale(name, v[1] > 0, v[0], v[2], v[3], v[4], earth)
+            "Q" -> PolarStereographic.withStandardParallel(name, v[1], v[0], v[2], v[3], earth)
+            "Z" -> LambertAzimuthal(v[0], v[1], v[2], v[3], name, earth)
+            "O" -> ObliqueStereographic(v[0], v[1], v[2], v[3], v[4], name, earth)
+            "H", "I" -> ObliqueMercator(v[0], v[1], v[2], v[3], v[4], v[5], v[6], kind == "I", name, earth)
             else -> error("EPSG:$code has the unknown projection $kind")
         }
     }
