@@ -197,7 +197,11 @@ public class MapRenderer(
         if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
         for (layer in scene.shapes) if (layer.aboveItems) drawShapes(layer)
         if (highlights != null && highlights.drawnCount > 0) {
+            // Shapes above the items leave their own values here.
+            floats[3] = itemSizePixels
+            floats[6] = MovingItems.MAX_PREDICTION_SECONDS
             floats[7] = highlights.scale(iconScale)
+            device.bindTexture(iconTexture)
             device.draw(pipelines.item, highlightBuffer, highlights.drawnCount, ints, floats)
         }
         scene.areaSelector?.let(::drawOutline)

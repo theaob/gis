@@ -211,4 +211,31 @@ class AreaSelectorTest {
         assertEquals(0, selector.cornerCount)
         assertTrue(areas.isEmpty())
     }
+
+    @Test
+    fun framesOfHighlightedItemsMoveLikeTheItems() {
+        scene.highlights = ItemHighlights(items, scene.icons).also { it.set(intArrayOf(1, 2, 3)) }
+        scene.addShapes(ShapeLayer(aboveItems = true).also { it.add(Shape(EllipseForm(0.0, 0.0, 9_000_000.0))) })
+        val predictions = HashMap<Int, Float>()
+        val device = object : GraphicsDevice {
+            override fun createPipeline(
+                vertexShader: String, fragmentShader: String, attributes: List<Attribute>, blends: Boolean,
+            ) = 0
+            override fun createBuffer(pipeline: Int) = 0
+            override fun resizeBuffer(buffer: Int, size: Int) = Unit
+            override fun writeBuffer(buffer: Int, data: IntArray, from: Int, to: Int) = Unit
+            override fun createTexture(mipmaps: Boolean) = 0
+            override fun resizeTexture(texture: Int, width: Int, height: Int) = Unit
+            override fun writeTexture(
+                texture: Int, x: Int, y: Int, width: Int, height: Int, pixels: IntArray, from: Int,
+            ) = Unit
+            override fun bindTexture(texture: Int) = Unit
+            override fun beginFrame(width: Int, height: Int, rgb: Int) = Unit
+            override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
+                predictions[instances] = floats[6]
+            }
+        }
+        MapRenderer(device, scene, 0).draw(0, 5f)
+        assertEquals(MovingItems.MAX_PREDICTION_SECONDS, predictions[3])
+    }
 }

@@ -159,7 +159,10 @@ internal class MapToolBar(
         if (problem.isNotEmpty()) JOptionPane.showMessageDialog(this, problem)
     }
 
-    private fun line() = JPanel().apply {
+    private fun line() = object : JPanel() {
+        /** As wide as the window. */
+        override fun getMaximumSize() = Dimension(Int.MAX_VALUE, preferredSize.height)
+    }.apply {
         layout = BoxLayout(this, BoxLayout.X_AXIS)
         background = BACKGROUND
         border = BorderFactory.createCompoundBorder(
