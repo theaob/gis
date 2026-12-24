@@ -75,6 +75,7 @@ class Benchmark(
         demo.scene.clustering = null
         demo.background.choose(0, 1f)
         demo.terrain.look = TerrainLook.HIDDEN
+        demo.terrain.contourChoice = 0
         demo.feed.updatesPerSecond = 1.0
     }
 

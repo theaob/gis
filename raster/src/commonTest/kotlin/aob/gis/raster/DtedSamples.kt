@@ -27,5 +27,5 @@ internal fun dted(
     return bytes.toByteArray()
 }
 
-internal fun open(vararg files: ByteArray) =
+internal fun openDted(vararg files: ByteArray) =
     DtedSource(files.map { await { DtedFile.open(MemorySource(it)) } })

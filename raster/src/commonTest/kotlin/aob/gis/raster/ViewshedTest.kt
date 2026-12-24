@@ -18,7 +18,7 @@ class ViewshedTest {
     private val step = Geodesic.between(10.0, 0.5, 10 + 1 / 120.0, 0.5).distance
 
     /** The sea from longitude 10 to 11, with a wall of 100 m from north to south at column 60. */
-    private val wall = open(dted(10, 0) { column, _ -> if (column == 60) 100 else 0 })
+    private val wall = openDted(dted(10, 0) { column, _ -> if (column == 60) 100 else 0 })
 
     private fun profile(terrain: DtedSource, vararg points: Double) = await { TerrainProfile.of(terrain, points) }
 
@@ -29,7 +29,7 @@ class ViewshedTest {
 
     @Test
     fun aProfileFollowsTheGround() {
-        val slope = open(dted(10, 0) { column, _ -> column * 10 })
+        val slope = openDted(dted(10, 0) { column, _ -> column * 10 })
         val there = profile(slope, 10.0, 0.5, 11.0, 0.5)
         assertEquals(120 * step, there.length, 1.0)
         assertEquals(0.0..1200.0, there.range)
@@ -46,7 +46,7 @@ class ViewshedTest {
 
     @Test
     fun manyHeightsAtOnceAreTheSameAsSingleOnes() {
-        val terrain = open(
+        val terrain = openDted(
             dted(179, 10, columns = 61) { column, row -> column * 7 % 50 + row }, dted(-180, 10) { column, row -> 200 + column + row },
             dted(-180, 11) { _, _ -> 900 },
         )
@@ -79,7 +79,7 @@ class ViewshedTest {
 
     @Test
     fun theHorizonIsWhereTheEarthBendsAway() {
-        val sea = open(dted(10, 0) { _, _ -> 0 })
+        val sea = openDted(dted(10, 0) { _, _ -> 0 })
         for (refraction in listOf(Refraction.LIGHT, Refraction.RADAR)) {
             val horizon = sqrt(2 * 6_371_008.8 * refraction.earthFactor * 30)
             val view = assertNotNull(viewshed(sea, 10.5, 0.5, 30.0, 40_000.0, refraction))
@@ -115,7 +115,7 @@ class ViewshedTest {
 
     @Test
     fun missingHeightsMakeTheAnswerUnknown() {
-        val gap = open(dted(10, 0) { column, _ -> if (column in 60..62) null else if (column == 70) 500 else 0 })
+        val gap = openDted(dted(10, 0) { column, _ -> if (column in 60..62) null else if (column == 70) 500 else 0 })
         val start = 10 + 55 / 120.0
         val beyond = assertNotNull(profile(gap, start, 0.5, 10 + 66 / 120.0, 0.5).lineOfSight(50.0, 0.0))
         assertEquals(Sight.UNKNOWN, beyond.sight)
@@ -135,10 +135,10 @@ class ViewshedTest {
 
     @Test
     fun worksAtTheDateLineAndNearAPole() {
-        val flat = open(dted(179, 0) { _, _ -> 10 }, dted(-180, 0) { _, _ -> 10 })
+        val flat = openDted(dted(179, 0) { _, _ -> 10 }, dted(-180, 0) { _, _ -> 10 })
         val view = assertNotNull(viewshed(flat, 180.0, 0.5, 2000.0, 30_000.0))
         assertEquals(0.0, view.area(Sight.UNKNOWN) + view.area(Sight.HIDDEN))
-        val north = open(*Array(12) { dted(it, 89, columns = 21) { _, _ -> 10 } })
+        val north = openDted(*Array(12) { dted(it, 89, columns = 21) { _, _ -> 10 } })
         val cold = assertNotNull(viewshed(north, 6.0, 89.5, 2000.0, 3_000.0))
         assertEquals(0.0, cold.area(Sight.UNKNOWN) + cold.area(Sight.HIDDEN))
     }
@@ -160,7 +160,7 @@ class ViewshedTest {
     @Test
     fun aLargePictureIsMadeSmaller() {
         // 300 cells to each side need three levels.
-        val fine = open(dted(10, 0, columns = 1201, rows = 1201) { _, _ -> 0 })
+        val fine = openDted(dted(10, 0, columns = 1201, rows = 1201) { _, _ -> 0 })
         val view = assertNotNull(viewshed(fine, 10.5, 0.5, 5000.0, 28_000.0))
         val picture = view.picture(style = ViewshedStyle(visibleOpacity = 1f))
         assertEquals(2, picture.grid.maxZoom)

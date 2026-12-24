@@ -8,6 +8,8 @@ import aob.gis.map.MapView
 import aob.gis.map.Shape
 import aob.gis.map.ShapeLayer
 import aob.gis.map.ShapeStyle
+import aob.gis.map.coversPlaces
+import aob.gis.map.withRoom
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -100,9 +102,9 @@ public class WfsLayer(
         val area = view.visibleArea()
         if (area.isEmpty) return
         isChecked = true
-        val wanted = withRoom(area)
+        val wanted = area.withRoom(ROOM)
         val before = shown
-        if (!isStale && failures == 0 && before != null && before.area.covers(area)) {
+        if (!isStale && failures == 0 && before != null && before.area.coversPlaces(area)) {
             val isCloser = wanted.width * wanted.height < before.area.width * before.area.height * CLOSER
             if (before.isComplete || !isCloser) return
         }
@@ -113,7 +115,7 @@ public class WfsLayer(
     }
 
     private suspend fun load(area: Bounds): Loaded {
-        val holdsAll = type.area?.let { area.covers(it) } ?: (area == WORLD)
+        val holdsAll = type.area?.let { area.coversPlaces(it) } ?: (area == WORLD)
         val boxes = when {
             holdsAll -> listOf(null)
             area.maxX > 180 -> listOf(area.copy(maxX = 180.0), area.copy(minX = -180.0, maxX = area.maxX - 360))
@@ -212,22 +214,6 @@ public class WfsLayer(
                     else -> area
                 }
             }
-        }
-
-        internal fun withRoom(area: Bounds): Bounds {
-            val acrossRoom = area.width * ROOM
-            val upRoom = area.height * ROOM
-            val south = maxOf(area.minY - upRoom, -90.0)
-            val north = minOf(area.maxY + upRoom, 90.0)
-            if (area.width + 2 * acrossRoom >= 360) return Bounds(-180.0, south, 180.0, north)
-            val west = (area.minX - acrossRoom).let { if (it < -180) it + 360 else it }
-            return Bounds(west, south, west + area.width + 2 * acrossRoom, north)
-        }
-
-        /** True if all of [other] is inside. Both can reach past longitude 180. */
-        internal fun Bounds.covers(other: Bounds): Boolean {
-            if (other.minY < minY || other.maxY > maxY) return false
-            return width >= 360 || listOf(-360, 0, 360).any { other.minX + it >= minX && other.maxX + it <= maxX }
         }
     }
 }

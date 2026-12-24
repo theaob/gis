@@ -110,8 +110,9 @@ file from your computer. **Blue Marble**, NASA's picture of the Earth, comes wit
 internet connection. A pixel of it is 4 km wide. **Satellite** loads the same picture from NASA with 500 m per pixel.
 On the desktop, B also changes the background, and `-Pfile=map.mbtiles` opens a file.
 
-**Terrain** shows heights from DTED files as a coloured map, a gray height map or hill shading, with
-the height under the pointer. It starts with a part of the Alps. **Open map file** also takes DTED
+**Terrain** shows heights from DTED files as a coloured map, a gray height map, hill shading, a slope map or a
+map of the directions that slopes face, with the height and the slope under the pointer. **Contour lines**, or O on the
+desktop, draws lines of equal height, over any of these or alone. It starts with a part of the Alps. **Open map file** also takes DTED
 files, several at once. On the desktop, T also changes the terrain, and `-Pfile=folder` opens all DTED files
 in a folder.
 
@@ -155,9 +156,9 @@ python3 -m http.server -d build/site
 | `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, UTM, polar stereographic, distances, directions and areas | 60 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 339 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights from DTED, elevation profiles, lines of sight and viewsheds. Optional | 247 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight and viewsheds. Optional | 310 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -286,8 +287,15 @@ val layer = RasterLayer(terrain)
 scene.addRaster(layer)
 
 terrain.heightAt(7.5, 46.5)                                  // metres above sea level, or null
-terrain.style = HeightStyle.SHADING                          // or RELIEF, gray(0.0, 4000.0), or your own
-layer.reload()
+terrain.slopeAt(7.5, 46.5)                                   // degrees, percent and the direction it faces
+terrain.style = SlopeStyle.STEEPNESS                         // or HeightStyle.RELIEF, SHADING, gray(0.0, 4000.0),
+layer.reload()                                               // AspectStyle.DIRECTIONS, or your own
+
+val contours = ContourLayer(terrain, AwtLabelFont(font))     // in the browser: CanvasLabelFont
+scene.addShapes(contours.shapes)
+contours.interval = 50.0                                     // null, the default, follows the zoom
+contours.update(scene.view, nowMillis)                       // before each frame
+terrain.contours(Bounds(7.0, 46.0, 8.0, 47.0), 100.0)        // the lines without a map. Suspends
 ```
 
 - Reads DTED levels 0, 1 and 2, piece by piece. Files of different levels can be mixed. The finest one
@@ -295,6 +303,14 @@ layer.reload()
 - `heightAt` gives the heights in the file, and mixes the four nearest ones in between.
 - A `HeightStyle` sets the colours for heights, and the strength and direction of the light.
   `HeightStyle.SHADING` has no colours, so it can lie over a satellite picture.
+- A `SlopeStyle` has a colour for each range of slopes in degrees, and an `AspectStyle` one for each direction.
+  Ranges without a colour stay clear, for example to mark only what is too steep for a vehicle.
+- Slopes are measured between neighbouring heights of the file, 90 m apart in level 1, so smaller cliffs look
+  gentler than they are. On the map, zoomed out, they are measured between averages, which are gentler still.
+  `slopeAt` always uses the finest file.
+- **Contour lines are shapes**, made for what is on the screen when the map comes to rest. They stay sharp and follow the
+  projection. Every fifth one is thicker and has its height on it. Lines that would lie too close together
+  are left out, and `shownInterval` tells what is drawn.
 - From far away, heights are averages. Of level 2 files, only some columns are read then, so that
   many files can be shown at once.
 - Checksums in the files are not verified.
@@ -591,9 +607,11 @@ in each frame:
 WorldWind gives each item its own drawing command. Neither the graphics driver nor the graphics card is in
 these numbers. WorldWind is a full 3D globe with terrain and tilted views, which AoB GIS does not have.
 
-On a Mac mini with an Apple M4, the browser version draws a million moving items in 5.6 ms per frame,
-with the whole world in view and one update per second for each item. With heading lines it takes
-11.9 ms, and with the labels of all items as well, 20 to 30 ms.
+On a Mac mini with an Apple M4, the browser version draws a million moving items in 4.6 ms per frame,
+with the whole world in view, military symbols and one update per second for each item. With heading
+lines it takes 8.3 ms, and with the labels of all items as well, 15 ms. These are averages at 1920 x 1032
+pixels, measured on 24 December 2026 with up to two frames under way at once. One frame alone takes
+longer from its start until it is finished: about 16 ms, or 22 ms with heading lines.
 
 ## Known limits of 0.1
 

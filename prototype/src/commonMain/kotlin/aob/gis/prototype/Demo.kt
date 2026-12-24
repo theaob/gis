@@ -105,7 +105,7 @@ class Demo(
     var nowMillis = 0
 
     val background = Background(scene) { if (projection != 0) changeProjection(0) }
-    val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
+    val terrain = Terrain(scene, labelFont, pixelRatio) { if (projection != 0) changeProjection(0) }
     val sighting = Sighting(scene, terrain, pixelRatio)
 
     val drawing = Drawing(scene, labelFont, pixelRatio)

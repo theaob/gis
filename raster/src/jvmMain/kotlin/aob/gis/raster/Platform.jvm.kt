@@ -88,3 +88,5 @@ private fun notAPicture(bytes: ByteArray): String {
         "A map picture has a format that is not supported on the desktop"
     }
 }
+
+internal actual val hasFileThread: Boolean get() = true

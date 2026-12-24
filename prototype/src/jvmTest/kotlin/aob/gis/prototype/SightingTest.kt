@@ -31,7 +31,7 @@ class SightingTest {
         val end = System.nanoTime() + 30_000_000_000
         do {
             demo.tools.forEach(MapTool::update)
-            demo.terrain.update()
+            demo.terrain.update((System.nanoTime() / 1_000_000).toInt())
             check(System.nanoTime() < end) { "It did not finish: ${sighting.result}" }
             Thread.sleep(2)
         } while (!isDone())
