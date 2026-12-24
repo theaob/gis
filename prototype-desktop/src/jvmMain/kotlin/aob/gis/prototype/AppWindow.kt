@@ -54,7 +54,13 @@ private fun open(args: Array<String>) {
     ToolTipManager.sharedInstance().isLightWeightPopupEnabled = false
     val map = MapCanvas(demo, clock, args, waitsForScreen = true)
     val list = ItemListPanel(demo) { clock.millis().toInt() }
-    val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, map, list).apply {
+    val debug = DebugPanel(demo) { map.requestFocusInWindow() }
+    val mapSide = JPanel(BorderLayout()).apply {
+        minimumSize = Dimension(0, 0)
+        add(debug, BorderLayout.WEST)
+        add(map)
+    }
+    val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, mapSide, list).apply {
         resizeWeight = 1.0
         border = null
     }
@@ -92,8 +98,9 @@ private fun open(args: Array<String>) {
             }
         }
     }
-    val tools = MapToolBar(demo, { map.pixelRatio }, list, startMeasuring) { map.requestFocusInWindow() }
+    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, startMeasuring) { map.requestFocusInWindow() }
     map.showStatus = tools::showStatus
+    map.showSpeed = debug::update
     map.afterFrame = list::continueRefresh
     frame.contentPane = JPanel(BorderLayout()).apply {
         add(tools, BorderLayout.NORTH)
@@ -178,6 +185,9 @@ private class MapCanvas(
         private set
     var onProgress: (Benchmark) -> Unit = {}
     var showStatus: (String) -> Unit = {}
+
+    /** Gets the frames per second and the median processor time of a frame, once per second. */
+    var showSpeed: (Int, Double) -> Unit = { _, _ -> }
 
     /** Small pieces of other work, which must not hold up the map. */
     var afterFrame: () -> Unit = {}
@@ -291,6 +301,7 @@ private class MapCanvas(
             lastStatus = started
             val rate = (1000 / demo.stats.intervals.percentile(0.5)).roundToInt()
             showStatus("${demo.describe()}, $rate fps")
+            showSpeed(rate, demo.stats.work.percentile(0.5))
             demo.stats.clear()
         }
         afterFrame()

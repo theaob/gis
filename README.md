@@ -23,8 +23,8 @@ browser, click a symbol to switch its label off or to write a note in it. On the
 click switches a label on or off, S switches between symbols and arrows, H switches the heading lines,
 and L goes from the labels that fit to all labels and to none. **Labels** in the toolbar does the same.
 
-**Debug** in the browser changes the number of symbols and how often each one is updated, while the
-map is running. On the desktop, `+` and `-` change the number, and `.` and `,` the update rate.
+**Debug** changes the number of symbols and how often each one is updated, while the map is running. On
+the desktop, `+` and `-` also change the number, and `.` and `,` the update rate.
 
 **Item list** shows or hides the list of all items next to the map. Click any column
 title to sort by that column, click again to reverse it, and drag it to move the column. **Filters** opens a drawer with a filter for each column, for
