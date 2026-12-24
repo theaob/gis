@@ -51,7 +51,12 @@ jobs:
             kill -0 $program 2>/dev/null && { sample $program 1 | head -60; kill -9 $program; }
             cat "$version.txt"
           done
-          grep -q "^8  " Skia.txt && grep -q "^8  " OpenGL.txt
+          grep -q "^8  " Skia.txt
+          # These runners offer no OpenGL graphics. Any other problem of the OpenGL version still fails.
+          grep -q "^8  " OpenGL.txt || {
+            grep -q "NSGL: Failed to find a suitable pixel format" OpenGL.txt
+            echo "::warning::This Mac runner has no OpenGL graphics, so the OpenGL version was only built"
+          }
       - name: Try the Linux programs
         if: runner.os == 'Linux'
         run: |
@@ -67,8 +72,12 @@ jobs:
             timeout 180 "$APPS/AoB GIS $version/AoB GIS $version.exe" --benchmark --quick 2>&1 | tee "$version.txt" || true
           done
           ls "$USERPROFILE/AoB GIS measurements" && cat "$USERPROFILE/AoB GIS measurements/"* || true
-          grep -q "^8  " OpenGL.txt || echo "::warning::The OpenGL version was not tried on Windows, see the log for the reason"
           grep -q "^8  " Skia.txt
+          # These runners have no OpenGL driver. Any other problem of the OpenGL version still fails.
+          grep -q "^8  " OpenGL.txt || {
+            grep -q "The driver does not appear to support OpenGL" OpenGL.txt
+            echo "::warning::This Windows runner has no OpenGL driver, so the OpenGL version was only built"
+          }
       # Also after a failed try, which can come from the runner: some have no OpenGL.
       - name: Pack
         if: ${{ !cancelled() }}
