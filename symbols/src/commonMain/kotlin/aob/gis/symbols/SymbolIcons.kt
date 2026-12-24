@@ -9,26 +9,36 @@ public enum class Amplifier(internal val key: String) {
     REINFORCED_OR_REDUCED("F_REINFORCED_REDUCED"),
     STAFF_COMMENTS("G_STAFF_COMMENTS"),
     ADDITIONAL_INFORMATION("H_ADDITIONAL_INFO_1"),
+    ADDITIONAL_INFORMATION_2("H1_ADDITIONAL_INFO_2"),
     EVALUATION_RATING("J_EVALUATION_RATING"),
     COMBAT_EFFECTIVENESS("K_COMBAT_EFFECTIVENESS"),
     HIGHER_FORMATION("M_HIGHER_FORMATION"),
+
+    /** `ENY` for something of the enemy. */
+    HOSTILE("N_HOSTILE"),
     IFF("P_IFF_SIF_AIS"),
 
     /** Degrees clockwise from north. It is an arrow, not text. */
     DIRECTION_OF_MOVEMENT("Q_DIRECTION_OF_MOVEMENT"),
     UNIQUE_DESIGNATION("T_UNIQUE_DESIGNATION_1"),
+    UNIQUE_DESIGNATION_2("T1_UNIQUE_DESIGNATION_2"),
     EQUIPMENT_TYPE("V_EQUIP_TYPE"),
     DATE_TIME_GROUP("W_DTG_1"),
+
+    /** The end, if [DATE_TIME_GROUP] is the beginning. */
+    DATE_TIME_GROUP_2("W1_DTG_2"),
     ALTITUDE_OR_DEPTH("X_ALTITUDE_DEPTH"),
     LOCATION("Y_LOCATION"),
     SPEED("Z_SPEED"),
     HEADQUARTERS_NAME("AA_SPECIAL_C2_HQ"),
+    TARGET_NUMBER("AP_TARGET_NUMBER"),
+    TARGET_NUMBER_EXTENSION("AP1_TARGET_NUMBER_EXTENSION"),
     COUNTRY("AS_COUNTRY"),
 }
 
 /** Draws the picture of a symbol. The desktop has `JavaSymbolSource` and the browser `loadSymbolSource`. */
 public interface SymbolSource {
-    /** False if the standard doesn't have this symbol, or if it needs more than one point on the map. */
+    /** False if the standard doesn't have this symbol, or if it is a line or an area. [TacticalGraphic] draws those. */
     public fun canDraw(code: SymbolCode): Boolean
 
     /**
@@ -74,6 +84,6 @@ public class SymbolIcons(
         return icon
     }
 
-    /** False if the standard doesn't have this symbol, or if it needs more than one point on the map. */
+    /** False if the standard doesn't have this symbol, or if it is a line or an area. [TacticalGraphic] draws those. */
     public fun canDraw(code: SymbolCode): Boolean = source.canDraw(code)
 }

@@ -13,6 +13,8 @@ import aob.gis.map.Shape
 import aob.gis.map.ShapeForm
 import aob.gis.map.ShapeLayer
 import aob.gis.map.ShapeStyle
+import aob.gis.map.ShapeSymbol
+import aob.gis.map.SymbolSketch
 import aob.gis.projection.Geodesic
 import kotlin.math.hypot
 
@@ -84,10 +86,34 @@ public class ShapeEditor(
     /** The active tool. Changing it drops an unfinished shape. */
     public var tool: DrawingTool = DrawingTool.SELECT
         set(value) {
-            if (field == value) return
+            if (field == value && newSymbol == null) return
             cancel()
             field = value
+            newSymbol = null
             if (value != DrawingTool.SELECT) select(-1)
+        }
+
+    private var newSymbol: ShapeSymbol? = null
+
+    /**
+     * Draws the new shapes, for example as military lines. Setting it also chooses the tool that fits it,
+     * and the drawing ends by itself at the last point that it can have. Choosing a [tool] drops it.
+     */
+    public var symbol: ShapeSymbol?
+        get() = newSymbol
+        set(value) {
+            val before = newSymbol
+            if (value == before) return
+            if (value == null) {
+                tool = DrawingTool.SELECT
+                return
+            }
+            // Another colour or name must not drop the points so far.
+            val fits = before != null && before.sketch == value.sketch && before.minPoints == value.minPoints &&
+                before.maxPoints == value.maxPoints
+            if (!fits) tool = toolFor(value.sketch)
+            newSymbol = value
+            refresh()
         }
 
     /** True to keep a drawing tool after a shape is finished. Otherwise [SELECT][DrawingTool.SELECT] follows. */
@@ -256,13 +282,15 @@ public class ShapeEditor(
             finish()
             return
         }
-        if (tool == DrawingTool.POLYGON && points >= 3 && isNear(sketch[0], sketch[1], pixelX, pixelY)) {
+        if (tool == DrawingTool.POLYGON && points >= leastPoints(3) && isNear(sketch[0], sketch[1], pixelX, pixelY)) {
             finish()
             return
         }
         addToSketch(place)
-        onChange()
+        if (points + 1 == newSymbol?.maxPoints) finish() else onChange()
     }
+
+    private fun leastPoints(ofForm: Int): Int = maxOf(ofForm, newSymbol?.minPoints ?: 0)
 
     private fun addToSketch(place: DoubleArray) {
         sketch += place[0]
@@ -274,7 +302,7 @@ public class ShapeEditor(
     /** Ends the drawing with the points so far. Returns the new shape, or -1 if it needs more points. */
     public fun finish(): Int {
         val form = sketchForm(final = true) ?: return -1
-        val shape = Shape(form, sketchStyle(), greatCircle = greatCircle && (form is LineForm || form is PolygonForm))
+        val shape = Shape(form, sketchStyle(), greatCircle = greatCircle && (form is LineForm || form is PolygonForm), symbol = newSymbol)
         sketch.clear()
         hasHover = false
         val id = add(shape)
@@ -335,6 +363,7 @@ public class ShapeEditor(
     public fun removePointAt(pixelX: Float, pixelY: Float): Boolean {
         val shape = layer[selected] ?: return false
         val handle = handleAt(shape, pixelX, pixelY) as? Handle.Vertex ?: return false
+        if (pointsOf(shape.form) <= (shape.symbol?.minPoints ?: 0)) return false
         val form = withoutPoint(shape.form, handle) ?: return false
         change(selected, shape.copy(form = form))
         return true
@@ -407,6 +436,7 @@ public class ShapeEditor(
         val startY = points[1]
         val endX = points[points.size - 2]
         val endY = points[points.size - 1]
+        if (final && tool !in DRAG_TOOLS && tool != DrawingTool.POINT && count < leastPoints(2)) return null
         fun radius() = Geodesic.between(startX, startY, endX, endY).distance
         return when (tool) {
             DrawingTool.SELECT -> null
@@ -486,8 +516,10 @@ public class ShapeEditor(
     /** Leaves out middle handles that lie too close to their points to be of use. */
     private fun shownHandles(shape: Shape): List<Handle> {
         val offset = ROTATE_PIXELS * layer.pixelScale * scene.view.metresPerPixel
+        val isFull = shape.symbol.let { it != null && pointsOf(shape.form) >= it.maxPoints }
         return handlesOf(shape.form, offset).filter { handle ->
             if (handle !is Handle.Middle) return@filter true
+            if (isFull) return@filter false
             val a = scene.view.toPixel(handle.fromLongitude, handle.fromLatitude)
             val b = scene.view.toPixel(handle.longitude, handle.latitude)
             hypot(a[0] - b[0], a[1] - b[1]) > 1.5 * HANDLE_SIZE * layer.pixelScale
@@ -521,7 +553,11 @@ public class ShapeEditor(
         overlay.pixelScale = layer.pixelScale
         overlay.clear()
         val drawn = sketchForm(final = false)
-        if (drawn != null) overlay.add(Shape(drawn, sketchStyle(), greatCircle = greatCircle))
+        if (drawn != null) {
+            // With too few points for the symbol, a plain line shows where they are.
+            val isReady = tool in DRAG_TOOLS || pointsOf(drawn) >= leastPoints(2)
+            overlay.add(Shape(drawn, sketchStyle(), greatCircle = greatCircle, symbol = newSymbol.takeIf { isReady }))
+        }
         if (isDrawing && tool !in DRAG_TOOLS) {
             for (i in sketch.indices step 2) addHandle(sketch[i], sketch[i + 1], isSmall = false)
         }
@@ -540,6 +576,23 @@ public class ShapeEditor(
         val place = PointForm(longitude, latitude)
         overlay.add(Shape(place, ShapeStyle(HANDLE_BORDER_RGB, lineWidth = size + 3)))
         overlay.add(Shape(place, ShapeStyle(HANDLE_RGB, lineOpacity = if (isSmall) 0.8f else 1f, lineWidth = size)))
+    }
+
+    private fun pointsOf(form: ShapeForm): Int = when (form) {
+        is LineForm -> form.points.size / 2
+        is CorridorForm -> form.points.size / 2
+        is PolygonForm -> form.rings()[0].size / 2
+        else -> Int.MAX_VALUE
+    }
+
+    private fun toolFor(sketch: SymbolSketch): DrawingTool = when (sketch) {
+        SymbolSketch.LINE -> DrawingTool.LINE
+        SymbolSketch.AREA -> DrawingTool.POLYGON
+        SymbolSketch.CORRIDOR -> DrawingTool.CORRIDOR
+        SymbolSketch.RECTANGLE -> DrawingTool.RECTANGLE
+        SymbolSketch.CIRCLE -> DrawingTool.CIRCLE
+        SymbolSketch.ELLIPSE -> DrawingTool.ELLIPSE
+        SymbolSketch.SECTOR -> DrawingTool.SECTOR
     }
 
     private companion object {

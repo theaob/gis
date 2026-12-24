@@ -36,6 +36,9 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         var hasText = false
         var textX = 0
         var textY = 0
+
+        /** Only for a shape with a symbol. */
+        var symbol: PlacedSymbol? = null
     }
 
     private val entries = ArrayList<Entry>()
@@ -48,6 +51,11 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
     /** The first entry whose records may be at the wrong place, or [Int.MAX_VALUE]. */
     private var movedFrom = Int.MAX_VALUE
     private var hasStale = false
+
+    private var symbols: SymbolPlacer? = null
+
+    /** The scene that shows the layer. */
+    private var scene: MapScene? = null
 
     /** Multiplies the sizes of all styles. Give it the pixel ratio of the screen. */
     public var pixelScale: Float = 1f
@@ -159,9 +167,13 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
     // ---- For the map
 
-    internal fun changeProjection(projection: Projection, grid: WorldGrid) {
+    internal fun changeProjection(scene: MapScene) {
+        val projection = scene.view.projection
+        val grid = scene.grid
+        this.scene = scene
         this.projection = projection
         this.grid = grid
+        symbols = SymbolPlacer(scene)
         tessellator = ShapeTessellator(projection, grid)
         for (entry in entries) entry.isStale = true
         hasStale = true
@@ -169,6 +181,7 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
     /** Brings [records] up to date with the shapes. */
     internal fun update() {
+        findOldSymbols()
         if (!hasStale && movedFrom == Int.MAX_VALUE) return
         val tessellator = checkNotNull(tessellator) { "The layer is not on a map" }
         // Changed shapes that keep their size stay in place. The first that doesn't moves the rest.
@@ -192,6 +205,40 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         widest = entries.maxOfOrNull { it.widest } ?: 0.0
         movedFrom = Int.MAX_VALUE
         hasStale = false
+    }
+
+    /**
+     * True while symbols on the screen are still drawn for another zoom. The next frames redraw them,
+     * a few at a time, so an app that only draws when something changes should draw another one.
+     */
+    public var hasOldSymbols: Boolean = false
+        private set
+        get() = field || symbols?.hasWaiting == true
+
+    /** Marks the symbols that no longer fit the zoom, as many as there is time for in a frame. */
+    private fun findOldSymbols() {
+        hasOldSymbols = false
+        val symbols = symbols ?: return
+        if (!symbols.startFrame(pixelScale) || entries.none { it.symbol != null }) return
+        var room = symbols.roomInFrame()
+        for (entry in entries) {
+            val symbol = entry.symbol ?: continue
+            if (entry.isStale || entry.isHidden || !symbols.isOld(symbol)) continue
+            if (!symbols.isInSight(symbol) { isNear(entry, it) }) continue
+            if (room-- <= 0) {
+                hasOldSymbols = true
+                symbols.checkAgain()
+                return
+            }
+            entry.isStale = true
+            hasStale = true
+        }
+        hasOldSymbols = symbols.isMoving
+    }
+
+    private fun isNear(entry: Entry, place: ScreenPlacement): Boolean {
+        val view = checkNotNull(scene).view
+        return isNear(entry, place, view.width / 2f, view.height / 2f, view.width / 2f, view.height / 2f)
     }
 
     private fun rebuildFrom(first: Int, tessellator: ShapeTessellator) {
@@ -224,11 +271,15 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
     private fun build(entry: Entry, tessellator: ShapeTessellator) {
         tessellator.start()
-        if (!entry.isHidden) tessellator.add(entry.shape)
+        entry.symbol = null
+        if (!entry.isHidden) {
+            if (entry.shape.symbol == null) tessellator.add(entry.shape)
+            else entry.symbol = checkNotNull(symbols).draw(entry.shape, tessellator, pixelScale)
+        }
         entry.widest = tessellator.widest
         findBox(entry, tessellator)
         entry.hasText = false
-        if (font == null || entry.isHidden || entry.shape.text.isEmpty()) return
+        if (font == null || entry.isHidden || entry.shape.text.isEmpty() || entry.shape.symbol != null) return
         val place = entry.shape.form.center
         checkNotNull(projection).forward(place, 0, place, 0, 1)
         if (place[0].isNaN()) return
@@ -290,12 +341,12 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
     }
 
     /** Calls [action] with the range of records of each shape that may be on the screen, from bottom to top. */
-    internal fun forEachInSight(place: ScreenPlacement, view: MapView, action: (from: Int, to: Int) -> Unit) {
+    internal fun forEachInSight(place: ScreenPlacement, action: (from: Int, to: Int) -> Unit) {
         for (entry in entries) {
             if (place.globe != null) {
                 // Too few shapes are hidden behind the globe to look for them.
                 if (entry.count > 0) action(entry.offset, entry.offset + entry.count)
-            } else if (isNear(entry, place, view.width / 2f, view.height / 2f, view.width / 2f, view.height / 2f)) {
+            } else if (isNear(entry, place)) {
                 action(entry.offset, entry.offset + entry.count)
             }
         }
@@ -327,6 +378,7 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         if (place.globe != null) return shapeOnGlobe(place, pixelX, pixelY, radius)
         for (i in entries.indices.reversed()) {
             val entry = entries[i]
+            if (isOnText(entry, place, pixelX, pixelY, radius)) return entry.id
             if (!isNear(entry, place, pixelX, pixelY, radius, radius)) continue
             for (record in entry.offset until entry.offset + entry.count) {
                 if (isHit(record * SIZE, place, pixelX, pixelY, radius)) return entry.id
@@ -335,9 +387,24 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         return -1
     }
 
+    /** The name in the middle of a symbol without a filled inside is where people click it. */
+    private fun isOnText(entry: Entry, place: ScreenPlacement, pixelX: Float, pixelY: Float, radius: Float): Boolean {
+        val symbol = entry.symbol ?: return false
+        if (font == null || !isRoomFor(entry, TEXT_REACH * 2 * pixelScale, place)) return false
+        return symbol.texts.any {
+            if (!it.locate(place, it.text.angle, it.text.isUpright)) return@any false
+            val offsetX = (it.text.offsetX * pixelScale).toFloat()
+            val offsetY = (it.text.offsetY * pixelScale).toFloat()
+            val x = it.x + offsetX * it.rightX - offsetY * it.rightY - pixelX
+            val y = it.y + offsetX * it.rightY + offsetY * it.rightX - pixelY
+            hypot(x, y) <= radius + TEXT_REACH * pixelScale
+        }
+    }
+
     private fun shapeOnGlobe(place: ScreenPlacement, pixelX: Float, pixelY: Float, radius: Float): Int {
         for (i in entries.indices.reversed()) {
             val entry = entries[i]
+            if (isOnText(entry, place, pixelX, pixelY, radius)) return entry.id
             for (record in entry.offset until entry.offset + entry.count) {
                 if (isHitOnGlobe(record * SIZE, place, pixelX, pixelY, radius)) return entry.id
             }
@@ -409,10 +476,15 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
     internal var quadCount = 0
         private set
 
+    /** The icons of the pictures in symbols. */
+    private val pictures = HashMap<String, Int>()
+
     internal fun buildTexts(scene: MapScene, place: ScreenPlacement) {
         quadCount = 0
+        for (entry in entries) entry.symbol?.let { addPictures(entry, it, scene, place) }
         if (font == null) return
         val glyphs = glyphs ?: GlyphCache(font, scene.icons).also { glyphs = it }
+        for (entry in entries) entry.symbol?.let { addSymbolTexts(entry, it, scene, place, font, glyphs) }
         val halfWidth = scene.view.width / 2f
         val halfHeight = scene.view.height / 2f
         for (entry in entries) {
@@ -463,6 +535,98 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         }
     }
 
+    private fun addPictures(entry: Entry, symbol: PlacedSymbol, scene: MapScene, place: ScreenPlacement) {
+        for (picture in symbol.pictures) {
+            val image = picture.image
+            val icon = pictures.getOrPut(image.key) {
+                scene.icons.reserve().also { icon -> image.load { scene.icons.set(icon, it) } }
+            }
+            if (!scene.icons.isReady(icon)) continue
+            if (!isRoomFor(entry, image.width * pixelScale, place)) continue
+            if (!picture.locate(place, image.angle, isUpright = false)) continue
+            val halfWidth = image.width * pixelScale / 2
+            val halfHeight = image.height * pixelScale / 2
+            addTurnedQuad(
+                picture.x - scene.view.width / 2f, scene.view.height / 2f - picture.y, picture.alongX, picture.alongY,
+                -halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight, icon, -1,
+            )
+        }
+    }
+
+    /** Texts and pictures would hide a shape that is smaller than they are. */
+    private fun isRoomFor(entry: Entry, width: Float, place: ScreenPlacement): Boolean =
+        maxOf(entry.maxX - entry.minX, entry.maxY - entry.minY) * place.scale >= width
+
+    private fun addSymbolTexts(
+        entry: Entry, symbol: PlacedSymbol, scene: MapScene, place: ScreenPlacement, font: LabelFont, glyphs: GlyphCache,
+    ) {
+        val halfWidth = scene.view.width / 2f
+        val halfHeight = scene.view.height / 2f
+        for (placed in symbol.texts) {
+            val text = placed.text
+            var width = 0f
+            forEachCodePoint(text.text) { width += glyphs.get(it).advance }
+            if (!isRoomFor(entry, width, place) || !placed.locate(place, text.angle, text.isUpright)) continue
+            // The way from the place to the start of the text turns with the map, but not with the text.
+            val offsetX = (text.offsetX * pixelScale).toFloat()
+            val offsetY = (text.offsetY * pixelScale).toFloat()
+            var x = placed.x + offsetX * placed.rightX - offsetY * placed.rightY
+            var y = placed.y + offsetX * placed.rightY + offsetY * placed.rightX
+            // From the start to the middle of the letters, which stays in place if the text turns round.
+            val along = width * (0.5f - text.align)
+            val middle = font.ascent * CAPITAL_HEIGHT / 2
+            x += along * placed.alongX + middle * placed.alongY
+            y += along * placed.alongY - middle * placed.alongX
+            if (abs(x - halfWidth) > halfWidth + width || abs(y - halfHeight) > halfHeight + width) continue
+            if (placed.alongX < -0.02f) placed.turnRound()
+            val isLevel = placed.alongY == 0f
+            if (isLevel) {
+                // Letters are sharp only on whole pixels.
+                x = round(x - width / 2) + width / 2
+                y = round(y + middle) - middle
+            }
+            val color = ShapeTessellator.toColor(text.rgb, 1f)
+            val halo = premultiplied(textBackgroundRgb, 0.85f)
+            for (pass in 0..HALO.size / 2) {
+                val isHalo = pass < HALO.size / 2
+                if (isHalo && textBackgroundOpacity <= 0f) continue
+                val shiftX = if (isHalo) HALO[2 * pass] * pixelScale else 0f
+                val shiftY = if (isHalo) HALO[2 * pass + 1] * pixelScale else 0f
+                var at = -width / 2
+                forEachCodePoint(text.text) {
+                    val glyph = glyphs.get(it)
+                    if (glyph.icon != 0) {
+                        val height = scene.icons.height(glyph.icon).toFloat()
+                        val left = (if (isLevel) round(at + width / 2) - width / 2 else at) - scene.icons.centerX(glyph.icon)
+                        addTurnedQuad(
+                            x + shiftX - halfWidth, halfHeight - y - shiftY, placed.alongX, placed.alongY,
+                            left, scene.icons.centerY(glyph.icon) - height - middle,
+                            scene.icons.width(glyph.icon).toFloat(), height, glyph.icon, if (isHalo) halo else color,
+                        )
+                    }
+                    at += glyph.advance
+                }
+            }
+        }
+    }
+
+    /**
+     * Adds a rectangle whose sides are turned. [left] and [bottom] count from the point [x], [y], which
+     * is right and up from the middle of the screen. [alongX] and [alongY] are the direction to its
+     * right side, with y down.
+     */
+    private fun addTurnedQuad(
+        x: Float, y: Float, alongX: Float, alongY: Float,
+        left: Float, bottom: Float, width: Float, height: Float, icon: Int, color: Int,
+    ) {
+        addQuad(x + left * alongX + bottom * alongY, y - left * alongY + bottom * alongX, width, height, icon, color)
+        val at = (quadCount - 1) * ItemLabels.QUAD_SIZE
+        quads[at + 2] = (width * alongX).toRawBits()
+        quads[at + 3] = (-width * alongY).toRawBits()
+        quads[at + 4] = (height * alongY).toRawBits()
+        quads[at + 5] = (height * alongX).toRawBits()
+    }
+
     private fun addQuad(left: Float, bottom: Float, width: Float, height: Float, icon: Int, color: Int) {
         val size = ItemLabels.QUAD_SIZE
         if ((quadCount + 1) * size > quads.size) quads = quads.copyOf(maxOf(quads.size * 2, 64 * size))
@@ -488,5 +652,14 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
         /** Half the size of an arrowhead is at most this many line widths. */
         private const val ARROW_REACH = 4f
+
+        /** Pixels around the place of a text that belong to it. */
+        private const val TEXT_REACH = 12f
+
+        /** Height of a capital letter, as a part of the way from the baseline to the top of the line. */
+        private const val CAPITAL_HEIGHT = 0.75f
+
+        /** Where the dark edge of a letter is drawn, right and down of it. */
+        private val HALO = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     }
 }

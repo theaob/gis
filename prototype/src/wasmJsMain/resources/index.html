@@ -115,6 +115,7 @@
   </div>
   <div class="tool-group" role="group" aria-label="Tools">
     <button id="draw" class="tool" data-tip="Draw shapes" aria-label="Draw shapes" aria-pressed="false" aria-controls="drawing" disabled><svg aria-hidden="true"><use href="icons.svg#draw"/></svg></button>
+    <button id="tacticalButton" class="tool" data-tip="Tactical graphics" aria-label="Tactical graphics" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#tactical"/></svg></button>
     <button id="measure" class="tool" data-tip="Measure distances and areas" aria-label="Measure distances and areas" aria-pressed="false" aria-controls="measuring" disabled><svg aria-hidden="true"><use href="icons.svg#measure"/></svg></button>
     <button id="select" class="tool" data-tip="Select items in an area" aria-label="Select items in an area" aria-pressed="false" aria-controls="selecting" disabled><svg aria-hidden="true"><use href="icons.svg#select-area"/></svg></button>
   </div>
@@ -178,6 +179,7 @@
   import { createLayers } from "./layers.mjs";
   import { createList } from "./list.mjs";
   import { setupSelecting } from "./selecting.mjs";
+  import { setupTactical } from "./tactical.mjs";
   import { setupTips } from "./toolbar.mjs";
 
   const element = id => document.getElementById(id);
@@ -455,9 +457,10 @@
     group.onclick = () => setGrouped(!grouped);
 
     // The tools that take the pointer from the map, each with its button. Only one is on at a time.
-    const toolButtons = [element("draw"), element("measure"), element("select")];
+    const toolButtons = [element("draw"), element("tacticalButton"), element("measure"), element("select")];
     const pointerTools = [
       setupDrawing(map, canvas, element("draw"), element("left"), () => ratio),
+      setupTactical(map, canvas, element("tacticalButton"), element("left"), () => ratio),
       setupMeasuring(map, canvas, element("measure"), element("left"), () => ratio),
       setupSelecting(map, canvas, element("select"), element("left"), () => ratio, () => list.showPicked()),
     ];

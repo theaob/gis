@@ -119,7 +119,7 @@ public class MapScene(
      * everything. With an [index], it goes to that place among the layers of shapes.
      */
     public fun addShapes(layer: ShapeLayer, index: Int = shapes.size) {
-        layer.changeProjection(view.projection, grid)
+        layer.changeProjection(this)
         val above = shapes.getOrNull(index)
         order.add(
             when {
@@ -338,7 +338,7 @@ public class MapScene(
 
     private fun projectAll() {
         for (layer in rasters) layer.changeProjection(view.projection, grid)
-        for (layer in shapes) layer.changeProjection(view.projection, grid)
+        for (layer in shapes) layer.changeProjection(this)
         for (layer in lines) layer.changeProjection(view.projection, grid)
         items.changeProjection(view.projection, grid)
     }

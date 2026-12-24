@@ -15,6 +15,7 @@ import aob.gis.map.SectorForm
 import aob.gis.map.Shape
 import aob.gis.map.ShapeForm
 import aob.gis.map.ShapeStyle
+import aob.gis.map.ShapeSymbol
 
 /**
  * Saves shapes as GeoJSON and reads them back.
@@ -41,15 +42,20 @@ public object ShapeJson {
      * Reads any GeoJSON. A geometry with several parts becomes several shapes.
      *
      * @param defaults the look of shapes whose colours the file doesn't tell.
+     * @param readSymbol makes the symbol of a shape from its properties, or returns null if it has none.
+     * [write] has put the [ShapeSymbol.properties] there.
      * @throws FormatException if the text is not valid GeoJSON.
      */
-    public fun read(text: String, defaults: ShapeStyle = ShapeStyle()): List<Shape> {
+    public fun read(
+        text: String, defaults: ShapeStyle = ShapeStyle(), readSymbol: (Map<String, String>) -> ShapeSymbol? = { null },
+    ): List<Shape> {
         val data = GeoJson.read(text)
         val shapes = ArrayList<Shape>()
         for (feature in 0 until data.geometries.size) {
             val properties = data.properties(feature)
             val style = readStyle(properties, defaults)
             val title = properties["title"] as? String ?: properties["name"] as? String ?: ""
+            val symbol = readSymbol(properties.entries.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap())
             val greatCircle = properties["greatCircle"] == true
             val special = try {
                 readForm(properties)
@@ -57,7 +63,7 @@ public object ShapeJson {
                 throw FormatException("Feature $feature: ${problem.message}")
             }
             if (special != null) {
-                shapes += Shape(special, style, title, greatCircle)
+                shapes += Shape(special, style, title, greatCircle, symbol)
                 continue
             }
             val batch = data.geometries
@@ -71,7 +77,7 @@ public object ShapeJson {
                     PartType.POLYGON -> rings.filter { it.size >= 6 }
                         .takeIf { it.isNotEmpty() && rings[0].size >= 6 }?.let(::PolygonForm)
                 } ?: continue
-                shapes += Shape(form, if (form is PointForm && "stroke-width" !in properties) style.copy(lineWidth = 10f) else style, title, greatCircle)
+                shapes += Shape(form, if (form is PointForm && "stroke-width" !in properties) style.copy(lineWidth = 10f) else style, title, greatCircle, symbol)
             }
         }
         return shapes
@@ -117,6 +123,7 @@ public object ShapeJson {
         if (style.endArrow) append(""","endArrow":true""")
         if (shape.greatCircle) append(""","greatCircle":true""")
         if (shape.text.isNotEmpty()) append(""","title":${quoted(shape.text)}""")
+        shape.symbol?.properties?.forEach { (key, value) -> append(",${quoted(key)}:${quoted(value)}") }
         when (val form = shape.form) {
             is RectangleForm -> append(
                 ""","shape":"rectangle","center":[${form.longitude},${form.latitude}],"width":${form.width},"height":${form.height},"rotation":${form.rotation}""",

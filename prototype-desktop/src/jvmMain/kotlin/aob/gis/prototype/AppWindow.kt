@@ -57,11 +57,15 @@ private fun open(args: Array<String>) {
     val list = ItemListPanel(demo) { clock.millis().toInt() }
     val debug = DebugPanel(demo) { map.requestFocusInWindow() }
     val layers = LayerPanel(demo.layers) { map.requestFocusInWindow() }
+    val tactical = TacticalPanel(demo) { map.requestFocusInWindow() }
     val features = FeaturePanel(demo.services) { map.requestFocusInWindow() }
     val mapSide = JPanel(BorderLayout()).apply {
         minimumSize = Dimension(0, 0)
         add(JPanel(BorderLayout()).apply {
-            add(layers, BorderLayout.WEST)
+            add(JPanel(BorderLayout()).apply {
+                add(layers, BorderLayout.WEST)
+                add(tactical, BorderLayout.EAST)
+            }, BorderLayout.WEST)
             add(features)
             add(debug, BorderLayout.EAST)
         }, BorderLayout.WEST)
@@ -437,6 +441,7 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
                 demo.use(demo.drawing)
                 demo.drawing.nextTool()
             }
+            if (event.keyCode == KeyEvent.VK_C) demo.use(demo.tactical)
             if (event.keyCode == KeyEvent.VK_R) {
                 if (demo.measuring.isActive) demo.measuring.nextMode() else demo.use(demo.measuring)
             }

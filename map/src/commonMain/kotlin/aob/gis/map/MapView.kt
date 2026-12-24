@@ -394,7 +394,7 @@ public class MapView(projection: Projection, width: Int, height: Int) {
          * How many projected metres stand for one real metre at a position. Where that depends on the
          * direction, it is the middle between them: the square root of how much areas grow.
          */
-        private fun scaleFactor(projection: Projection, longitude: Double, latitude: Double): Double {
+        internal fun scaleFactor(projection: Projection, longitude: Double, latitude: Double): Double {
             // At a pole there is no east, so measure next to it.
             val from = latitude.coerceIn(-MAX_SCALE_LATITUDE, MAX_SCALE_LATITUDE)
             // A short step towards the equator, so that it never leaves the map over a pole.
