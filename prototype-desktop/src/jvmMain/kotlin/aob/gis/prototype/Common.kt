@@ -13,9 +13,6 @@ import kotlin.math.roundToInt
 
 internal const val WINDOW_WIDTH = 1280
 internal const val WINDOW_HEIGHT = 800
-internal const val HELP = "keys 1 to 6 change the projection, 0 shows the whole map, W switches the 3D globe, S switches symbols, H heading lines, L labels (where they fit, all, none), G groups, B the next background, T terrain, " +
-    "D draws shapes (next tool), Enter ends one, Escape cancels, Delete removes, Z and Y undo and redo, X adds examples, " +
-    "+ and - the number of items, . and , their update rate"
 
 /** Creates the demo with labels and symbols. */
 internal fun createDemo(width: Int, height: Int, pixelRatio: Float): Demo {
@@ -37,9 +34,9 @@ internal fun Demo.switchLabels() {
     }
 }
 
-private val ITEM_COUNTS =
+internal val ITEM_COUNTS =
     listOf(100, 1_000, 10_000, 25_000, 50_000, Demo.ITEM_COUNT, 200_000, 500_000, Demo.MAX_ITEM_COUNT)
-private val UPDATE_RATES = listOf(0.0, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, Demo.MAX_UPDATES_PER_SECOND)
+internal val UPDATE_RATES = listOf(0.0, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, Demo.MAX_UPDATES_PER_SECOND)
 
 /** Keys that change the load while the map is running. */
 internal fun Demo.debugKey(key: Char) {

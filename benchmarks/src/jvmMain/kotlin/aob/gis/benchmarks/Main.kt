@@ -9,10 +9,12 @@ import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.GeometryFactory
 import kotlin.math.round
 
-fun main() {
+fun main(args: Array<String>) {
     val land = Demo::class.java.getResourceAsStream("/land.geojson")!!.use { it.readBytes() }
+    if ("--worldwind" in args) return compareWithWorldWind(land)
     runBenchmarks("JVM ${System.getProperty("java.version")}", land)
     memory()
+    compareWithWorldWind(land)
 }
 
 /** Heap per point of 1,000 line strings with 1,000 points each. */

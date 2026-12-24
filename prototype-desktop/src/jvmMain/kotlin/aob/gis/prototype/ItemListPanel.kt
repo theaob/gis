@@ -39,6 +39,7 @@ import javax.swing.table.AbstractTableModel
 import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.TableColumn
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * The item list as a Swing panel. [ItemList] decides what is in it, as on the web page. Click a row
@@ -89,6 +90,7 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
     }
 
     private var isStale = true
+    private var isRefreshing = false
     private var isRebuilding = false
     private var lastRefresh = 0L
     private var lastPointer = 0L
@@ -240,11 +242,22 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
         messageUntil = System.currentTimeMillis() + 4000
     }
 
+    /** While the map is measured, the list must not take time from it. */
+    var isPaused = false
+
     private fun tick() {
+        if (isPaused) return
         val now = System.currentTimeMillis()
         val isHeld = now - lastPointer < 1000 && table.rowCount > 0
-        if (isStale || (now - lastRefresh >= 500 && !isHeld)) refresh()
+        if (isStale) refresh() else if (now - lastRefresh >= 500 && !isHeld) isRefreshing = true
         updateView()
+    }
+
+    /** Brings live values up to date, a little after each frame of the map. */
+    fun continueRefresh() {
+        if (!isRefreshing || isPaused) return
+        val before = grid.rowCount
+        if (table.refreshPart(REFRESH_PART)) refreshed(before)
     }
 
     /** After a change by the user, which has to show at once. */
@@ -257,7 +270,12 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
     private fun refresh() {
         val before = grid.rowCount
         table.refresh()
+        refreshed(before)
+    }
+
+    private fun refreshed(before: Int) {
         isStale = false
+        isRefreshing = false
         lastRefresh = System.currentTimeMillis()
         if (table.rowCount != before) model.fireTableDataChanged()
     }
@@ -471,6 +489,7 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
 
     private companion object {
         const val COLUMNS = "columns"
+        val REFRESH_PART = 3.milliseconds
         val PANEL = Color(0x0F212D)
         val HEAD = Color(0x17303F)
         val FIELD = Color(0x0B1A24)

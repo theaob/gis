@@ -20,6 +20,7 @@ kotlin {
         }
         jvmMain.dependencies {
             implementation(libs.jts.core)
+            implementation(libs.worldwind)
         }
     }
 }

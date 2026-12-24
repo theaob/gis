@@ -11,12 +11,10 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Version | Command |
 | --- | --- |
 | Browser (WebGL 2) | `./gradlew :prototype:wasmJsBrowserDevelopmentRun` |
-| Desktop, direct OpenGL | `./gradlew :prototype-desktop:runOpenGl` |
-| Desktop, Skia (the engine inside Compose) | `./gradlew :prototype-desktop:runSkia` |
+| Desktop (OpenGL 3.3) | `./gradlew :prototype-desktop:runDesktop` |
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
-name, and in the Skia window also its key. An icon with a small corner opens a menu. The OpenGL window
-has only the keys. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
+name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 6 on the desktop, and 0 shows
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
@@ -25,17 +23,57 @@ browser, click a symbol to switch its label off or to write a note in it. On the
 click switches a label on or off, S switches between symbols and arrows, H switches the heading lines,
 and L goes from the labels that fit to all labels and to none. **Labels** in the toolbar does the same.
 
-**Debug** in the browser changes the number of symbols and how often each one is updated, while the
-map is running. On the desktop, `+` and `-` change the number, and `.` and `,` the update rate.
+**Debug** changes the number of symbols and how often each one is updated, while the map is running. On
+the desktop, `+` and `-` also change the number, and `.` and `,` the update rate.
 
 **Item list** shows or hides the list of all items next to the map. Click any column
 title to sort by that column, click again to reverse it, and drag it to move the column. **Filters** opens a drawer with a filter for each column, for
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
 
-To measure drawing speed, press **Run benchmark** in the browser, or add `-Pbenchmark` to a desktop
-command. It takes about 30 seconds and prints a report. Run it on a computer with a real graphics
-card, and keep the window visible.
+### Measure the drawing speed
+
+Press **Run benchmark** in the browser, or M on the desktop. The same eight steps run in every
+version, with 100,000 and 1 million items, and take about a minute. Run them on a computer with a real
+graphics card, and keep the window in front. On the desktop, the report opens by itself and is saved in
+`AoB GIS measurements` in your home folder. Escape stops early.
+
+- The desktop version doesn't wait for the screen while it is measured, so a frame can take less than
+  1/60 second. A browser always waits, so its times are never shorter than one refresh of the screen.
+- **Ours of it** tells how much of the slowest frame was our own code. The rest is the graphics driver and
+  the system.
+- `-Pbenchmark` on the desktop command measures at once, prints the report and closes. With `-Pquick` as
+  well, it takes seconds and only shows that everything works.
+
+#### Why the desktop uses OpenGL
+
+Measured on 24 December 2026, with the first version of the desktop window: Windows 11, NVIDIA GeForce RTX 5090,
+1920 x 1200 pixels, 108,174 points of coastlines and grid, one update per second for each item. Times are
+milliseconds per frame, and smooth means at most 17 ms for 95% of the frames.
+
+| Step | OpenGL, median | OpenGL, 95% within | OpenGL, slowest | Skia, median | Skia, 95% within |
+| --- | --- | --- | --- | --- | --- |
+| 100,000 arrows, whole world | 0.5 | 1.7 | 12.2 | 164.9 | 177.6 |
+| 100,000 symbols, whole world | 0.4 | 1.5 | 73.1 | 195.8 | 207.0 |
+| 100,000 symbols, moving the map, labels | 0.3 | 1.0 | 12.6 | 18.3 | 118.0 |
+| 100,000 symbols, one region, all labels | 1.6 | 4.5 | 13.0 | 26.5 | 34.7 |
+| 100,000 symbols, changing projection | 0.4 | 1.6 | 74.2 | 128.2 | 216.1 |
+| 100,000 symbols, turning 3D globe | 0.4 | 1.6 | 21.1 | 157.0 | 186.1 |
+| 1,000,000 symbols, whole world | 0.9 | 8.0 | 133.8 | 270.6 | 292.8 |
+| 1,000,000 symbols, moving the map, labels | 1.6 | 14.1 | 75.9 | 183.2 | 291.3 |
+
+OpenGL was smooth in all steps and Skia in none, so the Skia version was removed. This is one of the fastest
+graphics cards. A laptop with a middle-class one has not been measured yet.
+
+One projection change took OpenGL 54.8 ms in the median, because all items and coastlines are projected
+again in one frame. The other rare slow frames are only partly explained. See **Ours of it** in a new report.
+
+### A desktop program without a separate Java
+
+`./gradlew :prototype-desktop:app` makes the desktop program for the system it runs on, in
+`prototype-desktop/build/apps`. The workflow **Desktop programs** does it for Mac (Apple chips), Windows
+and Linux, and keeps the files under Artifacts on the page of the run. They are not signed by a known developer, so Mac and
+Windows ask before they start one for the first time.
 
 **Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF
 file from your computer. **Blue Marble**, NASA's picture of the Earth, comes with the app and needs no
@@ -303,7 +341,7 @@ scene.clustering = null                                                      // 
 - `keepSingle` names items that are always shown by themselves.
 - `groupAt` finds the group under a pixel, and `items` lists what is in it.
 - Items are grouped again four times per second. In between, a marker moves with its items.
-- With `MeshBuilder`, for example in Skia, the app draws the markers. `SkiaMain.kt` shows how.
+- With `MeshBuilder`, for other drawing libraries, the app draws the markers itself.
 
 ## Test and measure
 
@@ -311,6 +349,8 @@ scene.clustering = null                                                      // 
 ./gradlew allTests                            # every test, on the JVM and in Wasm
 ./gradlew :benchmarks:runJvm                  # processor benchmarks on the JVM
 ./gradlew :benchmarks:wasmJsNodeProductionRun # the same in Wasm
+./gradlew :benchmarks:runJvm --args=--worldwind # only the comparison with WorldWind Kotlin
+./gradlew checkSizes                          # fails when the library or the web demo gets too large
 ```
 
 Projections are tested against PROJ to 1 mm, and WKB and WKT against JTS.
@@ -343,6 +383,20 @@ The two GeoJSON rows were measured again on 24 December 2026. The coastlines var
 the JVM, from 2.4× to 3.4×.
 
 AoB GIS reads properties only when you ask for them, which is part of its lead on features.
+
+Compared with WorldWind Kotlin 2.2.1, processor work per frame on JVM 21, measured on 24 December 2026 on
+the same kind of machine. Items are plain squares or arrows without labels, and 1 in 60 gets a new position
+in each frame:
+
+| Items | AoB GIS | WorldWind Kotlin |
+| --- | --- | --- |
+| 10,000, flat map | 0.11 ms | 3.8 ms, 10,600 drawing commands |
+| 10,000, 3D globe | 0.16 ms | 2.6 ms, 6,272 drawing commands |
+| 100,000, flat map | 0.22 ms | 62.8 ms, 105,600 drawing commands |
+| 100,000, 3D globe | 0.33 ms | 58.1 ms, 62,343 drawing commands |
+
+WorldWind gives each item its own drawing command. Neither the graphics driver nor the graphics card is in
+these numbers. WorldWind is a full 3D globe with terrain and tilted views, which AoB GIS does not have.
 
 On a Mac mini with an Apple M4, the browser version draws a million moving items in 5.6 ms per frame,
 with the whole world in view and one update per second for each item. With heading lines it takes
