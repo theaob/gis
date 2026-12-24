@@ -191,12 +191,6 @@ class LongRun(
         },
         // The map moves until 74.
         Step(74.0) { demo.groupItems(false, demo.pixelRatio) },
-        Step(76.0) { demo.changeProjection(1) },
-        Step(78.0) { demo.changeProjection(2) },
-        Step(80.0) { demo.changeProjection(3) },
-        Step(82.0) { demo.changeProjection(4) },
-        Step(84.0) { demo.changeProjection(5) },
-        Step(86.0) { demo.changeProjection(0) },
         Step(88.0) { demo.showsGlobe = true },
         // The globe turns until 98.
         Step(98.0) { demo.showsGlobe = false },
@@ -211,7 +205,10 @@ class LongRun(
             table.setFilter(table.column("name"), Filter.Contains("HOS"))
         },
         Step(114.0) { backToStart() },
-    )
+    ) + Demo.PROJECTIONS.indices.map { index ->
+        // All of them from 76 to 86, and then the first one again.
+        Step(76 + 10.0 * index / Demo.PROJECTIONS.size) { demo.changeProjection((index + 1) % Demo.PROJECTIONS.size) }
+    }
 
     private fun backToStart() {
         demo.list.table.clearFilters()
