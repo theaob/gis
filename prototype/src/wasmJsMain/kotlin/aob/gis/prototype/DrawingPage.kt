@@ -12,7 +12,7 @@ private val drawing get() = demo.drawing
 
 @JsExport
 fun setDrawing(on: Boolean) {
-    drawing.isActive = on
+    if (on) demo.use(drawing) else if (drawing.isActive) demo.use(null)
 }
 
 /** Goes up when [drawingState] has something new. */
@@ -27,10 +27,8 @@ fun drawingText(): String = drawing.selectedShape?.text ?: ""
 
 /** Returns true if the drag that follows belongs to the drawing, not to the map. */
 @JsExport
-fun drawingDown(x: Double, y: Double, touchRadius: Double): Boolean {
-    drawing.editor.touchRadius = touchRadius.toFloat()
-    return drawing.editor.pointerDown(x.toFloat(), y.toFloat())
-}
+fun drawingDown(x: Double, y: Double, touchRadius: Double): Boolean =
+    drawing.down(x.toFloat(), y.toFloat(), touchRadius.toFloat())
 
 @JsExport
 fun drawingMove(x: Double, y: Double): Unit = drawing.editor.pointerMove(x.toFloat(), y.toFloat())

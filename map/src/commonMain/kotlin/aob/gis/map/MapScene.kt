@@ -70,6 +70,9 @@ public class MapScene(
             field = value
         }
 
+    /** Draws the outline of the area that a user is selecting. Null, the default, draws none. */
+    public var areaSelector: AreaSelector? = null
+
     init {
         projectAll()
     }
@@ -225,6 +228,29 @@ public class MapScene(
             }
         }
         return nearest
+    }
+
+    /**
+     * Returns the items inside an area of the screen, by the middle of their symbols.
+     *
+     * It finds all items that are there, also the ones in a group of [clustering] and the ones that lie under
+     * others and are not drawn. Items on the far side of the globe are left out. While [itemLayer] is not shown, there are none.
+     *
+     * @param nowMillis the time that the last frame was drawn with.
+     */
+    public fun itemsIn(area: ScreenArea, nowMillis: Int): IntArray {
+        if (!showsItems) return IntArray(0)
+        val placement = ScreenPlacement(this, nowMillis)
+        val records = items.records
+        var found = IntArray(256)
+        var count = 0
+        for (item in 0 until items.capacity) {
+            if (!placement.locateRecord(records, item * MovingItems.RECORD_SIZE, Float.POSITIVE_INFINITY)) continue
+            if (!area.contains(placement.x, placement.y)) continue
+            if (count == found.size) found = found.copyOf(count * 2)
+            found[count++] = item
+        }
+        return found.copyOf(count)
     }
 
     /**

@@ -1,6 +1,7 @@
 package aob.gis.prototype
 
 import aob.gis.map.MapRenderer
+import aob.gis.table.PickMode
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL33C.GL_RENDERER
 import org.lwjgl.opengl.GL33C.GL_VERSION
@@ -286,7 +287,7 @@ private class MapCanvas(
         lastFrame = started
         demo.scene.view.resize(framebufferWidth, framebufferHeight)
         demo.background.update()
-        demo.drawing.update()
+        demo.tools.forEach(MapTool::update)
         demo.terrain.update()
         val running = benchmark
         if (running != null) {
@@ -295,6 +296,7 @@ private class MapCanvas(
             demo.stats.intervals.add(interval)
         }
         demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
+        demo.nowMillis = started.toInt()
         checkNotNull(renderer).draw(started.toInt(), demo.itemSize(pixelRatio), demo.iconScale())
         val work = clock.millis() - started
         if (running != null) running.frameFinished(work) else demo.stats.work.add(work)
@@ -346,15 +348,15 @@ private class FramePace {
     }
 }
 
-private val DRAWING_KEYS = mapOf(
-    KeyEvent.VK_D to DrawingKey.NEXT_TOOL, KeyEvent.VK_ENTER to DrawingKey.FINISH, KeyEvent.VK_ESCAPE to DrawingKey.CANCEL,
-    KeyEvent.VK_DELETE to DrawingKey.REMOVE, KeyEvent.VK_BACK_SPACE to DrawingKey.REMOVE, KeyEvent.VK_Z to DrawingKey.UNDO,
-    KeyEvent.VK_Y to DrawingKey.REDO, KeyEvent.VK_X to DrawingKey.EXAMPLES,
+private val TOOL_KEYS = mapOf(
+    KeyEvent.VK_ENTER to ToolKey.FINISH, KeyEvent.VK_ESCAPE to ToolKey.CANCEL, KeyEvent.VK_DELETE to ToolKey.REMOVE,
+    KeyEvent.VK_BACK_SPACE to ToolKey.REMOVE, KeyEvent.VK_Z to ToolKey.UNDO, KeyEvent.VK_Y to ToolKey.REDO,
 )
 
 private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, startMeasuring: () -> Unit) {
     val view = demo.scene.view
     val pointer = PointerInput(demo)
+    demo.selecting.onPick = list::showPicked
     val mouse = object : MouseAdapter() {
         private var lastX = 0
         private var lastY = 0
@@ -373,13 +375,22 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
         }
 
         override fun mouseClicked(event: MouseEvent) {
-            if (!SwingUtilities.isLeftMouseButton(event)) return
+            // A tool decides by itself what a click does.
+            if (!SwingUtilities.isLeftMouseButton(event) || demo.activeTool != null) return
             val scale = map.pixelRatio
             val item = demo.itemAt(event.x * scale, event.y * scale, clock.millis().toInt())
             if (item >= 0) list.pick(item, event)
         }
 
-        override fun mouseReleased(event: MouseEvent) = pointer.release()
+        override fun mouseReleased(event: MouseEvent) {
+            demo.selecting.heldMode = when {
+                event.isAltDown -> PickMode.REMOVE
+                event.isShiftDown || event.isControlDown || event.isMetaDown -> PickMode.ADD
+                else -> null
+            }
+            pointer.release()
+            demo.selecting.heldMode = null
+        }
 
         override fun mouseDragged(event: MouseEvent) {
             val scale = map.pixelRatio.toDouble()
@@ -413,7 +424,15 @@ private fun listenToInput(map: MapCanvas, demo: Demo, clock: Clock, list: ItemLi
             if (event.keyCode == KeyEvent.VK_S) demo.switchSymbols()
             if (event.keyCode == KeyEvent.VK_H) demo.showsHeadings = !demo.showsHeadings
             if (event.keyCode == KeyEvent.VK_L) demo.switchLabels()
-            DRAWING_KEYS[event.keyCode]?.let(demo::drawingKey)
+            TOOL_KEYS[event.keyCode]?.let(demo::press)
+            if (event.keyCode == KeyEvent.VK_D) {
+                demo.use(demo.drawing)
+                demo.drawing.nextTool()
+            }
+            if (event.keyCode == KeyEvent.VK_A) {
+                if (demo.selecting.isActive) demo.selecting.nextTool() else demo.use(demo.selecting)
+            }
+            if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, map.pixelRatio)
             val projection = event.keyCode - KeyEvent.VK_1
             if (projection in Demo.PROJECTIONS.indices) demo.changeProjection(projection)

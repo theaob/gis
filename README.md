@@ -93,6 +93,10 @@ in a folder.
 and **Open** for GeoJSON files. On the desktop, D goes through the tools, Enter ends a line or an area, Escape cancels, Delete removes
 the selected shape, Z and Y undo and redo, and X adds examples.
 
+**Select items in an area** highlights items on the map and in the list. Drag a box or a circle, or click the
+corners of a polygon. Shift adds to what is highlighted, and Alt takes away. On the desktop, A starts it and goes
+through the kinds of area, and Enter closes a polygon.
+
 ## Web page
 
 `site/index.html` is the project page, <https://theaob.github.io/gis/>. Each push to `main` publishes
@@ -111,7 +115,7 @@ python3 -m http.server -d build/site
 | `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, UTM, polar stereographic, distances and directions | 55 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, the globe, renderer for OpenGL and WebGL | 291 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 310 KB |
 | `drawing` | Drawing and editing shapes by pointer, and saving them as GeoJSON. Optional | 45 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 191 KB |
 | `symbols` | MIL-STD-2525D symbol codes and pictures. Optional | 27 KB, and 1.9 MB for mil-sym-java |
@@ -351,6 +355,23 @@ scene.centerOn(selection.items, nowMillis)  // zooms out if they don't fit
 - `layout` is the choice and order of the columns as text, to be saved for the next time.
 - For columns that don't change by themselves, call `invalidate` after a change.
 
+## Selecting items in an area
+
+```kotlin
+val selector = AreaSelector(scene, pixelRatio, onArea = { area ->
+    selection.pick(scene.itemsIn(area, nowMillis), PickMode.ADD)   // or REPLACE, or REMOVE
+})
+scene.areaSelector = selector                    // draws the outline
+selector.tool = AreaTool.POLYGON                 // or BOX, or CIRCLE
+if (!selector.pointerDown(x, y)) moveTheMap()    // also pointerMove and pointerUp, in pixels
+```
+
+- An area belongs to the screen, so a box selects what the user sees in it, in every projection and on the
+  globe. The far side of the globe is left out.
+- An item counts if the middle of its symbol is inside. Items in a group, or hidden under others, count too.
+- The map can be moved and zoomed between two corners of a polygon. Another projection drops the polygon.
+- `itemsIn` also works without the tool, with a `ScreenBox`, `ScreenCircle` or `ScreenPolygon` of your own.
+
 ## Clustering
 
 Clustering is optional and off by default. It shows items that are close together on the screen as
@@ -395,6 +416,8 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | Item list, 100,000 items sorted by a live value, twice per second | 8.3 ms | 29 ms |
 | The same, also filtered down to 25,000 | 4.5 ms | 15 ms |
 | Grouping 100,000 items once, whole world on the screen | 1.9 ms | 9.0 ms |
+| Selecting with a box among 100,000 items, flat map / 3D globe (24 December) | 1.3 / 5.7 ms | 3.0 / 6.4 ms |
+| The same with a polygon of 20 corners | 3.3 / 7.7 ms | 6.1 / 10.0 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.9 ms (3.3×) | 4.9 ms (12.6×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.8×) | 43 ms (6.5×) |
 | Projection change, 10,000 shapes, Web Mercator / UTM / polar | 135 / 100 / 202 ms | 343 / 185 / 503 ms |

@@ -2,6 +2,7 @@ package aob.gis.prototype
 
 import aob.gis.map.MovingItems
 import aob.gis.table.ChoiceColumn
+import aob.gis.table.PickMode
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -103,6 +104,43 @@ class PrototypeTest {
         demo.itemCount = 1
         table.refresh()
         assertTrue(table.rowCount <= 1)
+    }
+
+    @Test
+    fun anAreaOnTheMapHighlightsItemsInTheList() {
+        val demo = Demo(land, itemCount = 2000, width = 800, height = 600)
+        val selection = demo.list.selection
+        fun drag(fromX: Float, toX: Float) {
+            demo.selecting.down(fromX, 0f, 8f)
+            demo.selecting.move(toX, 600f)
+            demo.selecting.up(toX, 600f)
+        }
+        demo.use(demo.drawing)
+        demo.use(demo.selecting)
+        assertFalse(demo.drawing.isActive, "one tool at a time")
+        drag(0f, 800f)
+        val all = selection.size
+        assertTrue(all > 1000)
+        drag(0f, 400f)
+        val left = selection.items
+        demo.selecting.heldMode = PickMode.ADD
+        drag(400f, 800f)
+        assertEquals(all, selection.size)
+        demo.selecting.heldMode = null
+        demo.selecting.mode = PickMode.REMOVE
+        drag(400f, 800f)
+        assertTrue(selection.size in 1..left.size)
+        assertTrue(left.first() in assertNotNull(demo.scene.highlights))
+
+        demo.selecting.mode = PickMode.REPLACE
+        val pixel = demo.scene.view.toPixel(demo.scene.items.longitude(5), demo.scene.items.latitude(5))
+        demo.selecting.down(pixel[0].toFloat(), pixel[1].toFloat(), 8f)
+        demo.selecting.up(pixel[0].toFloat(), pixel[1].toFloat())
+        assertEquals(1, selection.size, "a click picks one item")
+        demo.press(ToolKey.CANCEL)
+        assertNull(demo.activeTool)
+        assertNull(demo.scene.areaSelector)
+        assertEquals(1, selection.size, "the items stay highlighted")
     }
 
     @Test

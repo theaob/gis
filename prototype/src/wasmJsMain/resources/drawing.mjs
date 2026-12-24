@@ -136,7 +136,6 @@ export function setupDrawing(map, canvas, button, parent, ratio) {
     canvas.style.cursor = "";
     shown = -1;
   }
-  button.onclick = () => setActive(!active);
 
   addEventListener("keydown", event => {
     if (!active || event.target.matches?.("input:not([type=range], [type=color]), select")) return;

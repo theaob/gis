@@ -86,6 +86,7 @@ public class MapRenderer(
     private val lineVersions = IntArray(scene.lines.size)
     private val itemBuffer = device.createBuffer(flat.item)
     private val quadBuffer = device.createBuffer(quadPipeline)
+    private val outlineBuffer = device.createBuffer(quadPipeline)
 
     /** What the graphics card has of a layer of shapes. */
     private class ShapeBuffers(val records: Int, val texts: Int) {
@@ -192,12 +193,14 @@ public class MapRenderer(
             if (sky != null && i == ground) drawSky(sky, isAbove = true)
         }
         if (highlights != null && highlights.drawnCount > 0) {
+            // Other layers leave their own values here.
             floats[3] = itemSizePixels
             floats[6] = MovingItems.MAX_PREDICTION_SECONDS
             floats[7] = highlights.scale(iconScale)
             device.bindTexture(iconTexture)
             device.draw(pipelines.item, highlightBuffer, highlights.drawnCount, ints, floats)
         }
+        scene.areaSelector?.let(::drawOutline)
     }
 
     private fun drawLayer(layer: MapLayer, clustering: ItemClustering?, itemSizePixels: Float, iconScale: Float) {
@@ -239,6 +242,14 @@ public class MapRenderer(
         }
         val quads = scene.labels?.quadCount ?: 0
         if (quads > 0) device.draw(quadPipeline, quadBuffer, quads, ints, floats)
+    }
+
+    private fun drawOutline(selector: AreaSelector) {
+        selector.build()
+        if (selector.quadCount == 0) return
+        replaceBuffer(outlineBuffer, selector.quads, selector.quadCount * ItemLabels.QUAD_SIZE)
+        device.bindTexture(iconTexture)
+        device.draw(quadPipeline, outlineBuffer, selector.quadCount, ints, floats)
     }
 
     /** False if the globe fills the screen, far from its edge. */

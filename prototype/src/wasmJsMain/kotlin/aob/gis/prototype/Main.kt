@@ -21,8 +21,7 @@ private var benchmark: Benchmark? = null
 private var lastReport = ""
 private var lastFrame = Double.NaN
 
-internal var lastDraw = 0
-    private set
+internal val lastDraw get() = demo.nowMillis
 private val terrainFiles = ArrayList<Pair<String, BlobSource>>()
 
 private fun now(): Double = js("performance.now()")
@@ -46,11 +45,11 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     val running = benchmark
     demo.scene.view.resize(width, height)
     demo.background.update()
-    demo.drawing.update()
+    demo.tools.forEach(MapTool::update)
     demo.terrain.update()
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
-    lastDraw = started.toInt()
+    demo.nowMillis = started.toInt()
     renderer.draw(lastDraw, demo.itemSize(pixelRatio.toFloat()), demo.iconScale())
     val work = now() - started
     if (running != null) running.frameFinished(work) else demo.stats.work.add(work)

@@ -20,7 +20,7 @@ import aob.gis.map.ShapeLayer
 import aob.gis.map.ShapeStyle
 
 /** The shapes of the demo, and the tools to draw them. */
-class Drawing(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) {
+class Drawing(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) : MapTool {
     /** Above the items, because 100,000 of them would hide it. */
     val layer = ShapeLayer(font, aboveItems = true).also {
         it.name = "Drawings"
@@ -33,22 +33,59 @@ class Drawing(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) 
     var version = 0
         private set
 
-    /** False leaves the pointer to the map. */
-    var isActive = false
-        set(value) {
-            field = value
-            // Nobody wants to draw what they can't see.
-            if (value) layer.isVisible = true
-            if (!value) {
-                editor.tool = DrawingTool.SELECT
-                editor.select(-1)
-            }
-        }
+    override var isActive = false
+        private set
 
     private var lastScale = 0.0
 
     init {
         editor.onChange = { version++ }
+    }
+
+    override fun activate(on: Boolean) {
+        isActive = on
+        if (on) {
+            // Nobody wants to draw what they can't see.
+            layer.isVisible = true
+            return
+        }
+        editor.tool = DrawingTool.SELECT
+        editor.select(-1)
+    }
+
+    override val status: String get() = "drawing: ${editor.tool.name.lowercase().replace('_', ' ')}"
+
+    override fun down(x: Float, y: Float, touchRadius: Float): Boolean {
+        editor.touchRadius = touchRadius
+        return editor.pointerDown(x, y)
+    }
+
+    override fun move(x: Float, y: Float): Unit = editor.pointerMove(x, y)
+    override fun up(x: Float, y: Float): Unit = editor.pointerUp(x, y)
+    override fun cancelPointer(): Unit = editor.pointerCancel()
+
+    override fun secondClick(x: Float, y: Float) {
+        editor.removePointAt(x, y)
+    }
+
+    override fun key(key: ToolKey): Boolean {
+        when (key) {
+            ToolKey.FINISH -> editor.finish()
+            // First the unfinished shape, then the tool, then drawing itself.
+            ToolKey.CANCEL -> when {
+                editor.isDrawing -> editor.cancel()
+                editor.tool != DrawingTool.SELECT -> editor.tool = DrawingTool.SELECT
+                else -> return false
+            }
+            ToolKey.REMOVE -> editor.remove(editor.selected)
+            ToolKey.UNDO -> editor.undo()
+            ToolKey.REDO -> editor.redo()
+        }
+        return true
+    }
+
+    fun nextTool() {
+        editor.tool = DrawingTool.entries[(editor.tool.ordinal + 1) % DrawingTool.entries.size]
     }
 
     val selectedShape: Shape? get() = layer[editor.selected]
@@ -67,8 +104,8 @@ class Drawing(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) 
         editor.change(editor.selected, shape.copy(text = text))
     }
 
-    /** Call it before each frame. Some handles depend on the zoom. */
-    fun update() {
+    /** Some handles depend on the zoom. */
+    override fun update() {
         if (scene.view.metresPerPixel == lastScale) return
         lastScale = scene.view.metresPerPixel
         editor.refresh()

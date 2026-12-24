@@ -84,6 +84,7 @@ class MapLayerTest {
         shapes.isVisible = false
         assertEquals(listOf("line"), draw())
         assertEquals(-1, scene.itemAt(400f, 300f, 0, 5f))
+        assertEquals(0, scene.itemsIn(ScreenBox(0f, 0f, 800f, 600f), 0).size)
         assertEquals(-1, scene.shapeAt(shapes, 411f, 307f, 1f))
         // What changes in the meantime is there when the layers come back.
         items.resize(50)

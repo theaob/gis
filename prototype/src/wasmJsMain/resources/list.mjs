@@ -469,6 +469,13 @@ export function createList(map, panel, button) {
       if (row >= 0) scrollToRow(row);
       paint();
     },
+    /** Shows what was picked on the map. */
+    showPicked() {
+      if (panel.hidden) return;
+      const row = map.firstPickedRow();
+      if (row >= 0) scrollToRow(row);
+      paint();
+    },
     /** The benchmark measures the map alone, at the full size of the window. */
     pause(on) {
       paused = on;
