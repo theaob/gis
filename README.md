@@ -50,7 +50,7 @@ graphics card, and keep the window in front. On the desktop, the report opens by
 
 `./gradlew :prototype-desktop:apps` makes both desktop versions for the system it runs on, in
 `prototype-desktop/build/apps`. The workflow **Desktop programs** does it for Mac (Apple chips), Windows
-and Linux, and puts the files in a draft release. They are not signed by a known developer, so Mac and
+and Linux, and keeps the files under Artifacts on the page of the run. They are not signed by a known developer, so Mac and
 Windows ask before they start one for the first time.
 
 **Background** puts a map picture under the items, and **Open map file** shows an MBTiles or GeoTIFF

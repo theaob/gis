@@ -28,7 +28,12 @@ private fun run(args: Array<String>) {
     glfwWindowHint(GLFW_SAMPLES, 4)
     // The same size as the Skia version on screens with large text.
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE)
-    val window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS, OpenGL: $HELP", 0, 0)
+    var window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS, OpenGL: $HELP", 0, 0)
+    if (window == 0L) {
+        // Some graphics cards can't smooth edges this way.
+        glfwWindowHint(GLFW_SAMPLES, 0)
+        window = glfwCreateWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "AoB GIS, OpenGL: $HELP", 0, 0)
+    }
     check(window != 0L) { "No window with OpenGL 3.3 could be opened" }
     glfwMakeContextCurrent(window)
     glfwSwapInterval(1)

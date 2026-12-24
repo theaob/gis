@@ -1,7 +1,7 @@
 name: Desktop programs
 
-# Makes both desktop versions for each system, starts them once, and puts them in a draft release,
-# which only people who can write to the repository see.
+# Makes both desktop versions for each system and starts them once. The programs are at the bottom of
+# the page of each run, under Artifacts.
 on:
   workflow_dispatch:
   pull_request:
@@ -67,8 +67,11 @@ jobs:
             timeout 180 "$APPS/AoB GIS $version/AoB GIS $version.exe" --benchmark --quick 2>&1 | tee "$version.txt" || true
           done
           ls "$USERPROFILE/AoB GIS measurements" && cat "$USERPROFILE/AoB GIS measurements/"* || true
+          grep -q "^8  " OpenGL.txt || echo "::warning::The OpenGL version was not tried on Windows, see the log for the reason"
           grep -q "^8  " Skia.txt
+      # Also after a failed try, which can come from the runner: some have no OpenGL.
       - name: Pack
+        if: ${{ !cancelled() }}
         run: |
           mkdir -p packed && cd "$APPS"
           out="$GITHUB_WORKSPACE/packed/aob-gis-desktop-${{ matrix.name }}"
@@ -79,27 +82,7 @@ jobs:
           esac
           ls -l "$GITHUB_WORKSPACE/packed"
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: aob-gis-desktop-${{ matrix.name }}
           path: packed/*
-
-  draft:
-    needs: build
-    # A pull request from a copy of the repository may not write here.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: packed
-          merge-multiple: true
-      - run: |
-          gh release view desktop-test > /dev/null 2>&1 || gh release create desktop-test --draft --prerelease \
-            --title "Desktop test versions" --notes "OpenGL and Skia versions of the demo, to measure on real graphics cards."
-          gh release upload desktop-test packed/* --clobber
