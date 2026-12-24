@@ -16,7 +16,7 @@ import kotlin.system.exitProcess
 internal class LongTest private constructor(private val args: Array<String>) {
     private val only = option("only")
     private val minutes = option("minutes")?.toDouble() ?: LongRun.FULL_MINUTES
-    private val exits = "--exit" in args
+    private val exits = exits(args)
 
     private val items = option("items")?.toInt() ?: Demo.ITEM_COUNT
 
@@ -122,6 +122,9 @@ internal class LongTest private constructor(private val args: Array<String>) {
         private const val BROWSER = "browser"
         private const val NOT_FINISHED = "NOT FINISHED"
         private const val GROWS = "MEMORY GROWS"
+
+        /** True if nobody sits in front of the program. */
+        fun exits(args: Array<String>): Boolean = "--long-test" in args && "--exit" in args
 
         fun from(args: Array<String>): LongTest? = if ("--long-test" in args) LongTest(args) else null
     }

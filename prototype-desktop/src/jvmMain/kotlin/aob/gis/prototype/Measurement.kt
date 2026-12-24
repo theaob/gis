@@ -3,6 +3,7 @@ package aob.gis.prototype
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.system.exitProcess
 
 /*
  * What the measurement needs apart from the map itself. The steps are in Benchmark, which the web version uses too.
@@ -70,6 +71,10 @@ internal fun showReport(version: String, report: String) {
 internal fun <T> showingProblems(args: Array<String>, run: () -> T): T = try {
     run()
 } catch (problem: Throwable) {
+    if (LongTest.exits(args)) {
+        problem.printStackTrace()
+        exitProcess(1)
+    }
     if (!measuresAtOnce(args)) showReport("problem", "AoB GIS stopped.\n\n${problem.stackTraceToString()}")
     throw problem
 }
