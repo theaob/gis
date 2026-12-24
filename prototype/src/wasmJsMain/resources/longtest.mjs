@@ -7,7 +7,7 @@ export async function runLongTest(map, minutes, card) {
   let shown = "";
   setInterval(async () => {
     const progress = map.longRunProgress();
-    if (progress !== shown) document.title = `AoB GIS. ${shown = progress}. Leave the windows open, and don't minimize them.`;
+    if (progress !== shown) document.title = `The AoB's GIS. ${shown = progress}. Leave the windows open, and don't minimize them.`;
     if (!map.longRunWantsReading() || isReading) return;
     isReading = true;
     try {

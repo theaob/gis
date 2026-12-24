@@ -1,4 +1,4 @@
-# AoB GIS
+# The AoB's GIS
 
 A pure Kotlin mapping library for command and control applications, on desktop (JVM) and in the
 browser (Kotlin/Wasm). This is release 0.1, the foundation: geometry, projections, file formats and
@@ -49,7 +49,8 @@ also has **Remove layer**.
 Press **Run benchmark** in the browser, or M on the desktop. The same eight steps run in every
 version, with 100,000 and 1 million items, and take about a minute. Run them on a computer with a real
 graphics card, and keep the window in front. On the desktop, the report opens by itself and is saved in
-`AoB GIS measurements` in your home folder. Escape stops early.
+`The AoB's GIS measurements` in your home folder. If you already have a folder `AoB GIS measurements`, from
+before the new name, reports still go there. Escape stops early.
 
 - The desktop version doesn't wait for the screen while it is measured, so a frame can take less than
   1/60 second. A browser always waits, so its times are never shorter than one refresh of the screen.
@@ -60,7 +61,7 @@ graphics card, and keep the window in front. On the desktop, the report opens by
 
 ### Run it for 8 hours
 
-Operators leave a map open for a whole shift, so its memory must not grow. Start **AoB GIS 8-hour test**, next to
+Operators leave a map open for a whole shift, so its memory must not grow. Start **The AoB's GIS 8-hour test**, next to
 the desktop program, or run `./gradlew :prototype-desktop:longTest`. It opens the map in its own window and
 in Edge or Chrome, and tests both at the same time.
 
@@ -69,7 +70,7 @@ in Edge or Chrome, and tests both at the same time.
   and the item list. At the end of each round the memory is cleaned up and measured.
 - Leave both windows open and don't minimize them. Other windows may cover them. The test keeps the
   computer awake. Time in which the map could not draw does not count.
-- Each map has a report in `AoB GIS measurements` in your home folder. It is saved every two
+- Each map has a report in the same folder as [the drawing speed](#measure-the-drawing-speed). It is saved every two
   minutes, says itself whether the test is complete, and opens at the end.
 - `-Poptions="--minutes=30 --items=5000 --only=browser"` makes the test shorter or easier, or leaves out one of the maps.
 - The workflow **Long test** runs it on GitHub's machines for up to 5.5 hours, with 5,000 symbols because
@@ -342,7 +343,7 @@ ShapeJson.read(text).forEach(editor::add)
 
 - Click or drag to draw. A selected shape has handles to move, resize and turn it, and to add points.
 - Files are GeoJSON with the simplestyle colours. Other programs show circles, sectors and corridors
-  too, as polygons, and AoB GIS reads them back as what they were.
+  too, as polygons, and The AoB's GIS reads them back as what they were.
 
 ## Measuring
 
@@ -558,13 +559,13 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 The two GeoJSON rows were measured again on 24 December 2026. The coastlines vary a lot between runs on
 the JVM, from 2.4× to 3.4×.
 
-AoB GIS reads properties only when you ask for them, which is part of its lead on features.
+The AoB's GIS reads properties only when you ask for them, which is part of its lead on features.
 
 Compared with WorldWind Kotlin 2.2.1, processor work per frame on JVM 21, measured on 24 December 2026 on
 the same kind of machine. Items are plain squares or arrows without labels, and 1 in 60 gets a new position
 in each frame:
 
-| Items | AoB GIS | WorldWind Kotlin |
+| Items | The AoB's GIS | WorldWind Kotlin |
 | --- | --- | --- |
 | 10,000, flat map | 0.11 ms | 3.8 ms, 10,600 drawing commands |
 | 10,000, 3D globe | 0.16 ms | 2.6 ms, 6,272 drawing commands |
@@ -572,7 +573,7 @@ in each frame:
 | 100,000, 3D globe | 0.33 ms | 58.1 ms, 62,343 drawing commands |
 
 WorldWind gives each item its own drawing command. Neither the graphics driver nor the graphics card is in
-these numbers. WorldWind is a full 3D globe with terrain and tilted views, which AoB GIS does not have.
+these numbers. WorldWind is a full 3D globe with terrain and tilted views, which The AoB's GIS does not have.
 
 On a Mac mini with an Apple M4, the browser version draws a million moving items in 4.6 ms per frame,
 with the whole world in view, military symbols and one update per second for each item. With heading
