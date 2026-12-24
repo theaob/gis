@@ -20,3 +20,6 @@ internal expect suspend fun decodePixels(bytes: ByteArray): PixelImage
  * nothing in a browser, which has only one thread.
  */
 internal expect suspend fun enterFileThread()
+
+/** False if map files are read on the thread that draws. */
+internal expect val hasFileThread: Boolean

@@ -61,6 +61,7 @@ internal class MapToolBar(
         main.add(menu("terrain", "Terrain (T)", { TerrainLook.entries.map { it.title } }, { demo.terrain.look.ordinal }) {
             demo.chooseTerrain(TerrainLook.entries[it])
         })
+        main.add(menu("contours", "Contour lines (O)", { Terrain.CONTOURS }, { demo.terrain.contourChoice }) { demo.chooseContours(it) })
         main.add(button("open", "Open map file: MBTiles, GeoTIFF or DTED") { openFile() })
         main.add(toggle("features", "Data from a server: WFS (F)", { features.isVisible }) { features.isVisible = !features.isVisible })
         main.add(toggle("coordinates", "Coordinates: MGRS, UTM and national grids (P)", { coordinates.isVisible }) {
@@ -97,6 +98,7 @@ internal class MapToolBar(
         addDrawingLine()
         addMeasuringLine()
         addSelectingLine()
+        addTerrainLine()
         update()
         Timer(100) { update() }.start()
     }
@@ -167,6 +169,34 @@ internal class MapToolBar(
             border = BorderFactory.createEmptyBorder(0, 10, 0, 10)
             updates += { text = "%,d highlighted".format(demo.list.selection.size) }
         })
+    }
+
+    /** What is under the pointer and what the colours mean, while there is terrain on the map. */
+    private fun addTerrainLine() {
+        val line = line().apply { isVisible = false }
+        val text = JLabel().apply {
+            foreground = TEXT
+            border = BorderFactory.createEmptyBorder(0, 14, 0, 10)
+            minimumSize = Dimension(0, 0)
+        }
+        val legend = LegendBar(MUTED)
+        line.add(legend)
+        line.add(text)
+        line.add(Box.createHorizontalGlue())
+        add(line)
+        updates += {
+            val terrain = demo.terrain
+            legend.show(terrain.legend)
+            text.text = listOf(
+                if (terrain.heightText.isEmpty()) "Point at the terrain to see its height" else "Height ${terrain.heightText}",
+                if (terrain.slopeText.isEmpty()) "" else "Slope ${terrain.slopeText}", terrain.contourText,
+            ).filter { it.isNotEmpty() }.joinToString("    ")
+            val isShown = terrain.look != TerrainLook.HIDDEN || terrain.contourChoice != 0
+            if (line.isVisible != isShown) {
+                line.isVisible = isShown
+                revalidate()
+            }
+        }
     }
 
     /** Adds an empty line for the settings of a tool. */

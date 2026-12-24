@@ -165,11 +165,20 @@ internal fun Demo.nextTerrain() = chooseTerrain(TerrainLook.entries[(terrain.loo
 
 /** The first time, it loads the terrain that comes with the demo. */
 internal fun Demo.chooseTerrain(look: TerrainLook) {
-    if (terrain.isEmpty && look != TerrainLook.HIDDEN) {
-        val files = Terrain.SAMPLE.map { it to MemorySource(loadResource("/terrain/$it")) }
-        terrain(files, Terrain.SAMPLE_CREDIT)
-    }
+    if (look != TerrainLook.HIDDEN) openSample()
     terrain.look = look
+}
+
+/** Shows contour lines, also without a coloured terrain. */
+internal fun Demo.chooseContours(index: Int) {
+    if (index != 0) openSample()
+    terrain.contourChoice = index
+}
+
+/** Opens the terrain that comes with the demo, if there is no other. */
+private fun Demo.openSample() {
+    if (!terrain.isEmpty) return
+    terrain.open(Terrain.SAMPLE.map { it to MemorySource(loadResource("/terrain/$it")) }, Terrain.SAMPLE_CREDIT)
 }
 
 internal fun Demo.nextBackground(pixelRatio: Float) =
@@ -179,7 +188,7 @@ internal fun Demo.nextBackground(pixelRatio: Float) =
 internal fun Demo.describe(): String =
     listOf("$itemCount items", "${feed.updatesPerSecond} updates/s each", projectionName,
         activeTool?.status.orEmpty(),
-        background.name, background.attribution, background.problem, terrain.heightText, terrain.credit, terrain.problem)
+        background.name, background.attribution, background.problem, terrain.credit, terrain.problem)
         .filter { it.isNotEmpty() && it != "None" }.joinToString(", ")
 
 /** Milliseconds since the program started. */

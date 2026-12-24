@@ -83,7 +83,7 @@ tasks.register<Exec>("app") {
     group = "prototype"
     description = "Makes the desktop version as a program that needs no Java, in build/apps."
     dependsOn(appJars)
-    val title = "AoB GIS"
+    val title = "The AoB's GIS"
     val input = layout.buildDirectory.dir("jars").get().asFile
     val apps = layout.buildDirectory.dir("apps").get().asFile
     val app = apps.resolve(if (system == "macos") "$title.app" else title)

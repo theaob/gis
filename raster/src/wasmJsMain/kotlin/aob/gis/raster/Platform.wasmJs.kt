@@ -140,3 +140,5 @@ private fun readBitmap(bitmap: JsAny): JsAny = js(
     return new Uint8Array(context.getImageData(0, 0, bitmap.width, bitmap.height).data.buffer);
 }""",
 )
+
+internal actual val hasFileThread: Boolean get() = false

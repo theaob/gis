@@ -1,12 +1,18 @@
 package aob.gis.prototype
 
+import aob.gis.map.LabelFont
 import aob.gis.map.MapScene
 import aob.gis.map.RasterLayer
+import aob.gis.map.ShapeStyle
+import aob.gis.raster.AspectStyle
 import aob.gis.raster.ByteSource
+import aob.gis.raster.ContourLayer
 import aob.gis.raster.DtedFile
 import aob.gis.raster.DtedSource
 import aob.gis.raster.HeightStyle
 import aob.gis.raster.RasterException
+import aob.gis.raster.Slope
+import aob.gis.raster.SlopeStyle
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -19,10 +25,17 @@ enum class TerrainLook(val title: String) {
     RELIEF("Coloured heights"),
     GRAY("Gray height map"),
     SHADING("Hill shading only"),
+    SLOPE("Slope"),
+    ASPECT("Slope direction"),
 }
 
-/** Heights from DTED files, above the background and under the coastlines. */
-class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Unit) {
+/** Heights from DTED files, above the background and under the coastlines, and contour lines under the shapes. */
+class Terrain(
+    private val scene: MapScene,
+    private val font: LabelFont?,
+    private val pixelRatio: Float,
+    private val showWholeWorld: () -> Unit,
+) {
     private class Opened(val source: DtedSource, val credit: String) {
         /** Found when it is needed, because that takes a look into every file. */
         var gray: HeightStyle? = null
@@ -48,19 +61,43 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
     private var measuring: Opened? = null
 
     @Volatile
-    private var answer: Result<Double?>? = null
+    private var answer: Result<Pair<Double, Slope?>?>? = null
 
     /** The height under the pointer in metres and feet, or an empty text. */
     var heightText = ""
         private set
 
+    /** How steep the land is under the pointer, and where it faces, or an empty text. */
+    var slopeText = ""
+        private set
+
+    private var contours: ContourLayer? = null
+
+    /** Position of the current choice in [CONTOURS]. The layer list can hide the lines too. */
+    var contourChoice: Int
+        get() = if (contours?.shapes?.isVisible == false) 0 else chosenContours
+        set(value) {
+            val layer = contours
+            // A hidden layer keeps its interval for when it is shown again.
+            if (layer == null || value != 0) chosenContours = value
+            layer?.shapes?.isVisible = value != 0
+            layer?.interval = CONTOUR_INTERVALS[chosenContours]
+        }
+    private var chosenContours = 0
+
+    /** What the contour lines show, or an empty text. */
+    val contourText: String
+        get() = contours?.takeIf { showsContours }?.shownInterval?.let { "Contour lines every ${it.roundToInt()} m" }.orEmpty()
+
+    private val showsContours: Boolean get() = contours?.shapes?.isShownAt(scene.view.metresPerPixel) == true
+
     /** True until files are opened for the first time. */
     val isEmpty: Boolean get() = openings == 0
 
-    val credit: String get() = if (isShown) shown?.credit.orEmpty() else ""
+    val credit: String get() = if (isShown || showsContours) shown?.credit.orEmpty() else ""
 
     /** What went wrong last, or an empty text. */
-    val problem: String get() = fileProblem.ifEmpty { layer?.lastError?.message.orEmpty() }
+    val problem: String get() = fileProblem.ifEmpty { layer?.lastError?.message ?: contours?.problem.orEmpty() }
 
     /** The look of the layer, also while it is hidden. */
     private var chosen = TerrainLook.HIDDEN
@@ -78,11 +115,33 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
 
     private val isShown: Boolean get() = layer?.isShownAt(scene.view.metresPerPixel) == true
 
-    /** Colours for heights in whole metres, from low to high. Empty if heights have no colours. */
-    val legend: List<Pair<Int, Int>>
-        get() = if (!isShown) emptyList() else shown?.source?.style?.colors.orEmpty()
+    /** What the colours of the terrain mean, or null if they have no meaning. */
+    val legend: TerrainLegend?
+        get() = if (!isShown) null else when (val style = shown?.source?.style) {
             // Nothing on Earth reaches the last colour.
-            .filter { it.first < 9000 }.map { it.first.roundToInt() to it.second }
+            is HeightStyle -> style.colors.filter { it.first < 9000 }.takeIf { it.isNotEmpty() }?.let { colors ->
+                val low = colors.first().first
+                val high = colors.last().first
+                TerrainLegend(
+                    colors.map { (height, rgb) -> (height - low) / (high - low) to rgb },
+                    listOf(0.0, 0.5, 1.0).map { it to "${(low + (high - low) * it).roundToInt()} m" },
+                )
+            }
+            is SlopeStyle -> TerrainLegend(
+                style.colors.flatMapIndexed { index, (slope, rgb) ->
+                    listOf(slope / STEEPEST to rgb, (style.colors.getOrNull(index + 1)?.first ?: STEEPEST) / STEEPEST to rgb)
+                },
+                listOf(0, 15, 30, 45).map { it / STEEPEST to "$it°" },
+            )
+            is AspectStyle -> TerrainLegend(
+                (0..style.colors.size).flatMap { index ->
+                    val rgb = style.colors[index % style.colors.size]
+                    listOf(-0.5, 0.5).map { ((index + it) / style.colors.size).coerceIn(0.0, 1.0) to rgb }
+                },
+                listOf("North", "East", "South", "West", "North").mapIndexed { index, name -> index / 4.0 to name },
+            )
+            null -> null
+        }
 
     /** Opens DTED files, given with their names, in place of the ones before, and moves the map there. */
     fun open(files: List<Pair<String, ByteSource>>, credit: String) {
@@ -110,7 +169,7 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
     }
 
     /** Call it in each frame. */
-    fun update() {
+    fun update(nowMillis: Int) {
         opened?.let { (number, result) ->
             opened = null
             // Only the files that were chosen last count.
@@ -128,18 +187,21 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
         answer?.let { result ->
             answer = null
             isAsking = false
-            heightText = result.getOrNull()?.let {
-                "${it.roundToInt()} m (${(it * FEET_PER_METRE).roundToInt()} ft)"
-            }.orEmpty()
+            val known = result.getOrNull()
+            heightText = known?.first?.let { "${it.roundToInt()} m (${(it * FEET_PER_METRE).roundToInt()} ft)" }.orEmpty()
+            slopeText = known?.second?.let(::describe).orEmpty()
         }
+        contours?.update(scene.view, nowMillis)
+        contours?.style = contourStyle()
         askHeight()
     }
 
     /** Asks for one height at a time, so that a fast pointer can't pile up questions. */
     private fun askHeight() {
         val source = shown?.source
-        if (source == null || !isShown || pointerX.isNaN()) {
+        if (source == null || !(isShown || showsContours) || pointerX.isNaN()) {
             heightText = ""
+            slopeText = ""
             askedLongitude = Double.NaN
             return
         }
@@ -151,10 +213,13 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
         askedLatitude = latitude
         if (longitude.isNaN() || latitude.isNaN()) {
             heightText = ""
+            slopeText = ""
             return
         }
         isAsking = true
-        val ask: suspend () -> Double? = { source.heightAt(longitude, latitude) }
+        val ask: suspend () -> Pair<Double, Slope?>? = {
+            source.heightAt(longitude, latitude)?.let { it to source.slopeAt(longitude, latitude) }
+        }
         ask.startCoroutine(Continuation(EmptyCoroutineContext) { answer = it })
     }
 
@@ -169,6 +234,7 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
         if (chosen == TerrainLook.HIDDEN) chosen = TerrainLook.RELIEF
         layer = new
         shown = next
+        showContours(next.source)
         askedLongitude = Double.NaN
         applyLook()
         val grid = next.source.grid
@@ -178,6 +244,32 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
         }
     }
 
+    /** Puts lines for these files on the map, with the settings of the ones before. */
+    private fun showContours(source: DtedSource) {
+        val old = contours
+        val isVisible = contourChoice != 0
+        val new = ContourLayer(source, font, pixelRatio)
+        new.shapes.name = "Contour lines"
+        new.interval = CONTOUR_INTERVALS[chosenContours]
+        new.style = contourStyle()
+        // Under everything that people draw.
+        if (old == null) {
+            scene.addShapes(new.shapes, 0)
+        } else {
+            val place = scene.layers.indexOf(old.shapes)
+            scene.removeShapes(old.shapes)
+            scene.addShapes(new.shapes)
+            scene.moveLayer(new.shapes, place)
+            LayerSettings(old.shapes).applyTo(new.shapes)
+        }
+        new.shapes.isVisible = isVisible
+        contours = new
+    }
+
+    /** Dark lines on a coloured map, and light ones on a dark map. */
+    private fun contourStyle() =
+        if (isShown && chosen != TerrainLook.SHADING && chosen != TerrainLook.GRAY) DARK_LINES else LIGHT_LINES
+
     private fun applyLook() {
         val layer = layer ?: return
         val shown = shown ?: return
@@ -186,6 +278,8 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
             TerrainLook.RELIEF -> HeightStyle.RELIEF
             TerrainLook.GRAY -> shown.gray ?: return measure(shown)
             TerrainLook.SHADING -> HeightStyle.SHADING
+            TerrainLook.SLOPE -> SlopeStyle.STEEPNESS
+            TerrainLook.ASPECT -> AspectStyle.DIRECTIONS
         }
         if (shown.source.style === style) return
         shown.source.style = style
@@ -202,6 +296,28 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
 
     companion object {
         private const val FEET_PER_METRE = 3.28084
+
+        /** The end of the legend for slopes, in degrees. */
+        private const val STEEPEST = 60.0
+        private val DARK_LINES = ShapeStyle(lineRgb = 0x3A2417, lineWidth = 1f, lineOpacity = 0.8f)
+        private val LIGHT_LINES = ShapeStyle(lineRgb = 0xE0A868, lineWidth = 1f, lineOpacity = 0.85f)
+
+        /** Metres between two contour lines. Null stands for no lines at first, and then for a choice by the zoom. */
+        private val CONTOUR_INTERVALS = listOf(null, null, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0)
+
+        /** The choices for contour lines. */
+        val CONTOURS: List<String> =
+            CONTOUR_INTERVALS.mapIndexed { index, metres -> metres?.let { "Every ${it.roundToInt()} m" } ?: if (index == 0) "Hidden" else "Automatic" }
+
+        private val DIRECTIONS = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+
+        private fun describe(slope: Slope): String {
+            val aspect = slope.aspect
+            if (aspect == null || slope.degrees < 0.5) return "flat"
+            val direction = DIRECTIONS[(aspect / 45).roundToInt() % DIRECTIONS.size]
+            return "${slope.degrees.roundToInt()}° (${slope.percent.roundToInt()}%), facing $direction"
+        }
+
         private val DTED_NAME = Regex(""".*\.dt[0-9]""", RegexOption.IGNORE_CASE)
 
         fun isDted(name: String): Boolean = DTED_NAME.matches(name)
@@ -216,3 +332,11 @@ class Terrain(private val scene: MapScene, private val showWholeWorld: () -> Uni
                 "2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
     }
 }
+
+/**
+ * What the colours of a terrain mean.
+ *
+ * @param colors places from 0 to 1 with their colour, 0xRRGGBB. Colours in between are mixed.
+ * @param marks texts for some of the places.
+ */
+class TerrainLegend(val colors: List<Pair<Double, Int>>, val marks: List<Pair<Double, String>>)

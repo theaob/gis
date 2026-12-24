@@ -135,7 +135,7 @@ class Demo(
 
     val coordinates = Coordinates(this, labelFont, pixelRatio)
     val background = Background(scene, coordinates::fileSystem) { if (projection != 0) changeProjection(0) }
-    val terrain = Terrain(scene) { if (projection != 0) changeProjection(0) }
+    val terrain = Terrain(scene, labelFont, pixelRatio) { if (projection != 0) changeProjection(0) }
 
     init {
         scene.highlights = highlights

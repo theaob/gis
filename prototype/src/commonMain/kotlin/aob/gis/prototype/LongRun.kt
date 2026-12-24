@@ -182,10 +182,12 @@ class LongRun(
         Step(54.0) {
             view.lookAt(9.0, 46.5, 400.0)
             demo.terrain.look = TerrainLook.RELIEF
+            demo.terrain.contourChoice = 1
         },
-        Step(58.0) { demo.terrain.look = TerrainLook.SHADING },
+        Step(58.0) { demo.terrain.look = TerrainLook.SLOPE },
         Step(62.0) {
             demo.terrain.look = TerrainLook.HIDDEN
+            demo.terrain.contourChoice = 0
             view.showAll()
             demo.groupItems(true, demo.pixelRatio)
         },
@@ -215,6 +217,7 @@ class LongRun(
         demo.list.table.sort(null)
         demo.background.choose(0, 1f)
         demo.terrain.look = TerrainLook.HIDDEN
+        demo.terrain.contourChoice = 0
         if (demo.projection != 0 || demo.showsGlobe) demo.showFlat(0)
         demo.labelMode = LabelMode.WHERE_THEY_FIT
         view.showAll()
@@ -279,7 +282,7 @@ class LongRun(
         val head = listOf("Map data", "Program", "Frames", "Median", "99% within", "Slowest", "Updates")
         val units = listOf("MB", "MB", "", "ms", "ms", "ms", "")
         return """
-            |AoB GIS, long test with a live feed
+            |The AoB's GIS, long test with a live feed
             |$result
             |
             |$surface

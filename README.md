@@ -1,4 +1,4 @@
-# AoB GIS
+# The AoB's GIS
 
 A pure Kotlin mapping library for command and control applications, on desktop (JVM) and in the
 browser (Kotlin/Wasm). This is release 0.1, the foundation: geometry, projections, file formats and
@@ -54,7 +54,8 @@ type its coordinates, and show the map in its projection.
 Press **Run benchmark** in the browser, or M on the desktop. The same eight steps run in every
 version, with 100,000 and 1 million items, and take about a minute. Run them on a computer with a real
 graphics card, and keep the window in front. On the desktop, the report opens by itself and is saved in
-`AoB GIS measurements` in your home folder. Escape stops early.
+`The AoB's GIS measurements` in your home folder. If you already have a folder `AoB GIS measurements`, from
+before the new name, reports still go there. Escape stops early.
 
 - The desktop version doesn't wait for the screen while it is measured, so a frame can take less than
   1/60 second. A browser always waits, so its times are never shorter than one refresh of the screen.
@@ -65,7 +66,7 @@ graphics card, and keep the window in front. On the desktop, the report opens by
 
 ### Run it for 8 hours
 
-Operators leave a map open for a whole shift, so its memory must not grow. Start **AoB GIS 8-hour test**, next to
+Operators leave a map open for a whole shift, so its memory must not grow. Start **The AoB's GIS 8-hour test**, next to
 the desktop program, or run `./gradlew :prototype-desktop:longTest`. It opens the map in its own window and
 in Edge or Chrome, and tests both at the same time.
 
@@ -74,7 +75,7 @@ in Edge or Chrome, and tests both at the same time.
   and the item list. At the end of each round the memory is cleaned up and measured.
 - Leave both windows open and don't minimize them. Other windows may cover them. The test keeps the
   computer awake. Time in which the map could not draw does not count.
-- Each map has a report in `AoB GIS measurements` in your home folder. It is saved every two
+- Each map has a report in the same folder as [the drawing speed](#measure-the-drawing-speed). It is saved every two
   minutes, says itself whether the test is complete, and opens at the end.
 - `-Poptions="--minutes=30 --items=5000 --only=browser"` makes the test shorter or easier, or leaves out one of the maps.
 - The workflow **Long test** runs it on GitHub's machines for up to 5.5 hours, with 5,000 symbols because
@@ -115,8 +116,9 @@ file from your computer. **Blue Marble**, NASA's picture of the Earth, comes wit
 internet connection. A pixel of it is 4 km wide. **Satellite** loads the same picture from NASA with 500 m per pixel.
 On the desktop, B also changes the background, and `-Pfile=map.mbtiles` opens a file.
 
-**Terrain** shows heights from DTED files as a coloured map, a gray height map or hill shading, with
-the height under the pointer. It starts with a part of the Alps. **Open map file** also takes DTED
+**Terrain** shows heights from DTED files as a coloured map, a gray height map, hill shading, a slope map or a
+map of the directions that slopes face, with the height and the slope under the pointer. **Contour lines**, or O on the
+desktop, draws lines of equal height, over any of these or alone. It starts with a part of the Alps. **Open map file** also takes DTED
 files, several at once. On the desktop, T also changes the terrain, and `-Pfile=folder` opens all DTED files
 in a folder.
 
@@ -155,9 +157,9 @@ python3 -m http.server -d build/site
 | `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 205 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 339 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights from DTED. Optional | 200 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, and heights, slopes and contour lines from DTED. Optional | 267 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -320,8 +322,15 @@ val layer = RasterLayer(terrain)
 scene.addRaster(layer)
 
 terrain.heightAt(7.5, 46.5)                                  // metres above sea level, or null
-terrain.style = HeightStyle.SHADING                          // or RELIEF, gray(0.0, 4000.0), or your own
-layer.reload()
+terrain.slopeAt(7.5, 46.5)                                   // degrees, percent and the direction it faces
+terrain.style = SlopeStyle.STEEPNESS                         // or HeightStyle.RELIEF, SHADING, gray(0.0, 4000.0),
+layer.reload()                                               // AspectStyle.DIRECTIONS, or your own
+
+val contours = ContourLayer(terrain, AwtLabelFont(font))     // in the browser: CanvasLabelFont
+scene.addShapes(contours.shapes)
+contours.interval = 50.0                                     // null, the default, follows the zoom
+contours.update(scene.view, nowMillis)                       // before each frame
+terrain.contours(Bounds(7.0, 46.0, 8.0, 47.0), 100.0)        // the lines without a map. Suspends
 ```
 
 - Reads DTED levels 0, 1 and 2, piece by piece. Files of different levels can be mixed. The finest one
@@ -329,6 +338,14 @@ layer.reload()
 - `heightAt` gives the heights in the file, and mixes the four nearest ones in between.
 - A `HeightStyle` sets the colours for heights, and the strength and direction of the light.
   `HeightStyle.SHADING` has no colours, so it can lie over a satellite picture.
+- A `SlopeStyle` has a colour for each range of slopes in degrees, and an `AspectStyle` one for each direction.
+  Ranges without a colour stay clear, for example to mark only what is too steep for a vehicle.
+- Slopes are measured between neighbouring heights of the file, 90 m apart in level 1, so smaller cliffs look
+  gentler than they are. On the map, zoomed out, they are measured between averages, which are gentler still.
+  `slopeAt` always uses the finest file.
+- **Contour lines are shapes**, made for what is on the screen when the map comes to rest. They stay sharp and follow the
+  projection. Every fifth one is thicker and has its height on it. Lines that would lie too close together
+  are left out, and `shownInterval` tells what is drawn.
 - From far away, heights are averages. Of level 2 files, only some columns are read then, so that
   many files can be shown at once.
 - Checksums in the files are not verified.
@@ -366,7 +383,7 @@ ShapeJson.read(text).forEach(editor::add)
 
 - Click or drag to draw. A selected shape has handles to move, resize and turn it, and to add points.
 - Files are GeoJSON with the simplestyle colours. Other programs show circles, sectors and corridors
-  too, as polygons, and AoB GIS reads them back as what they were.
+  too, as polygons, and The AoB's GIS reads them back as what they were.
 
 ## Measuring
 
@@ -582,13 +599,13 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 The two GeoJSON rows were measured again on 24 December 2026. The coastlines vary a lot between runs on
 the JVM, from 2.4× to 3.4×.
 
-AoB GIS reads properties only when you ask for them, which is part of its lead on features.
+The AoB's GIS reads properties only when you ask for them, which is part of its lead on features.
 
 Compared with WorldWind Kotlin 2.2.1, processor work per frame on JVM 21, measured on 24 December 2026 on
 the same kind of machine. Items are plain squares or arrows without labels, and 1 in 60 gets a new position
 in each frame:
 
-| Items | AoB GIS | WorldWind Kotlin |
+| Items | The AoB's GIS | WorldWind Kotlin |
 | --- | --- | --- |
 | 10,000, flat map | 0.11 ms | 3.8 ms, 10,600 drawing commands |
 | 10,000, 3D globe | 0.16 ms | 2.6 ms, 6,272 drawing commands |
@@ -596,11 +613,13 @@ in each frame:
 | 100,000, 3D globe | 0.33 ms | 58.1 ms, 62,343 drawing commands |
 
 WorldWind gives each item its own drawing command. Neither the graphics driver nor the graphics card is in
-these numbers. WorldWind is a full 3D globe with terrain and tilted views, which AoB GIS does not have.
+these numbers. WorldWind is a full 3D globe with terrain and tilted views, which The AoB's GIS does not have.
 
-On a Mac mini with an Apple M4, the browser version draws a million moving items in 5.6 ms per frame,
-with the whole world in view and one update per second for each item. With heading lines it takes
-11.9 ms, and with the labels of all items as well, 20 to 30 ms.
+On a Mac mini with an Apple M4, the browser version draws a million moving items in 4.6 ms per frame,
+with the whole world in view, military symbols and one update per second for each item. With heading
+lines it takes 8.3 ms, and with the labels of all items as well, 15 ms. These are averages at 1920 x 1032
+pixels, measured on 24 December 2026 with up to two frames under way at once. One frame alone takes
+longer from its start until it is finished: about 16 ms, or 22 ms with heading lines.
 
 ## Known limits of 0.1
 
