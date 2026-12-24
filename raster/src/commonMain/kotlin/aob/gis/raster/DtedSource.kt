@@ -23,6 +23,13 @@ import kotlin.math.roundToInt
  * [contours] finds lines of equal height, and [ContourLayer] shows them.
  */
 public class DtedSource(public val files: List<DtedFile>, style: TerrainStyle = HeightStyle.RELIEF) : TileSource {
+    /**
+     * Leaves flat places at height 0 clear, so that a map under the terrain shows its sea there. Call
+     * [aob.gis.map.RasterLayer.reload] after a change.
+     */
+    @Volatile
+    public var isSeaClear: Boolean = false
+
     /** Call [aob.gis.map.RasterLayer.reload] after a change, to draw the pictures again. */
     @Volatile
     public var style: TerrainStyle = style
@@ -192,9 +199,23 @@ public class DtedSource(public val files: List<DtedFile>, style: TerrainStyle = 
             north = 90 - (row * TILE_SIZE - MARGIN + 0.5) * pixel,
             pixel, TILE_SIZE + 2 * MARGIN, TILE_SIZE + 2 * MARGIN,
         )
+        // Several tiles can wait for a server at the same time.
+        prepare(window)
         // One tile at a time, because neighbours often need the same blocks.
         gate.pass { fill(window) }
         return draw(window, style)
+    }
+
+    private suspend fun prepare(window: Window) {
+        val south = floor(window.north - (window.height - 1) * window.pixel).toInt()
+        val east = floor(window.west + (window.width - 1) * window.pixel).toInt()
+        val needed = LinkedHashSet<Int>()
+        for (y in south..floor(window.north).toInt()) {
+            for (x in floor(window.west).toInt()..east) {
+                cells[cellKey((x + 180).mod(360) - 180, y)]?.let(needed::addAll)
+            }
+        }
+        for (index in needed) files[index].prepare(factor(window.pixel / files[index].spacingY))
     }
 
     private fun draw(window: Window, style: TerrainStyle): PixelImage? {
@@ -208,8 +229,12 @@ public class DtedSource(public val files: List<DtedFile>, style: TerrainStyle = 
                 val at = (y + MARGIN) * window.width + x + MARGIN
                 val height = window.heights[at]
                 if (height.isNaN()) continue
+                val slopeX = window.slopeX(at, metresX)
+                val slopeY = window.slopeY(at)
+                // On the coast, the sea is still flat in one direction.
+                if (isSeaClear && height == 0f && (slopeX == 0.0 || slopeY == 0.0)) continue
                 isEmpty = false
-                pixels[y * TILE_SIZE + x] = style.pixel(height, window.slopeX(at, metresX), window.slopeY(at), contrast)
+                pixels[y * TILE_SIZE + x] = style.pixel(height, slopeX, slopeY, contrast)
             }
         }
         return if (isEmpty) null else PixelImage(TILE_SIZE, TILE_SIZE, pixels)
@@ -432,7 +457,9 @@ public class DtedSource(public val files: List<DtedFile>, style: TerrainStyle = 
     }
 
     private fun reduction(index: Int, factor: Int): DtedFile.Reduction =
-        reductions.getOrPut((index.toLong() shl 32) or factor.toLong()) { files[index].Reduction(factor) }
+        reductions.getOrPut((index.toLong() shl 32) or factor.toLong()) {
+            DtedFile.Reduction(files[index].columns, files[index].rows, factor)
+        }
 
     private suspend fun block(index: Int, reduction: DtedFile.Reduction, number: Int): ShortArray {
         val key = (index.toLong() shl 32) or (reduction.factor.toLong() shl 12) or number.toLong()

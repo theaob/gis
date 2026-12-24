@@ -8,6 +8,7 @@ import aob.gis.raster.AspectStyle
 import aob.gis.raster.ByteSource
 import aob.gis.raster.ContourLayer
 import aob.gis.raster.DtedFile
+import aob.gis.raster.DtedPack
 import aob.gis.raster.DtedSource
 import aob.gis.raster.HeightStyle
 import aob.gis.raster.RasterException
@@ -29,14 +30,21 @@ enum class TerrainLook(val title: String) {
     ASPECT("Slope direction"),
 }
 
-/** Heights from DTED files, above the background and under the coastlines, and contour lines under the shapes. */
+/**
+ * Heights of the whole world and from DTED files, above the background and under the coastlines, and contour lines
+ * under the shapes.
+ */
 class Terrain(
     private val scene: MapScene,
     private val font: LabelFont?,
     private val pixelRatio: Float,
     private val showWholeWorld: () -> Unit,
 ) {
-    private class Opened(val source: DtedSource, val credit: String) {
+    /**
+     * @param own the files that someone opened, without the rest of the world, or null.
+     * @param problem why the rest of the world is missing, or an empty text.
+     */
+    private class Opened(val source: DtedSource, val own: DtedSource?, val credit: String, val problem: String) {
         /** Found when it is needed, because that takes a look into every file. */
         var gray: HeightStyle? = null
     }
@@ -45,6 +53,10 @@ class Terrain(
     @Volatile
     private var opened: Pair<Int, Result<Opened>>? = null
     private var openings = 0
+
+    /** Kept, because it never changes. */
+    @Volatile
+    private var world: DtedPack? = null
 
     private var layer: RasterLayer? = null
     private var shown: Opened? = null
@@ -146,21 +158,39 @@ class Terrain(
             null -> null
         }
 
-    /** Opens DTED files, given with their names, in place of the ones before, and moves the map there. */
-    fun open(files: List<Pair<String, ByteSource>>, credit: String) {
+    /**
+     * Opens DTED files, given with their names, in place of the ones before, and moves the map there. Around them
+     * and in their gaps, the terrain that comes with the demo shows the rest of the world.
+     */
+    fun open(files: List<Pair<String, ByteSource>>, credit: String): Unit = open(files, credit, isIncluded = false)
+
+    /** Opens the terrain that comes with the demo. The map stays where it is. @param sample the files in [SAMPLE]. */
+    fun openIncluded(sample: List<Pair<String, ByteSource>>): Unit = open(sample, WORLD_CREDIT, isIncluded = true)
+
+    private fun open(files: List<Pair<String, ByteSource>>, credit: String, isIncluded: Boolean) {
         fileProblem = ""
         val number = ++openings
         val open: suspend () -> Opened = {
-            val source = DtedSource(
-                files.map { (name, file) ->
-                    try {
-                        DtedFile.open(file)
-                    } catch (error: RasterException) {
-                        throw RasterException("$name: ${error.message}", error)
-                    }
-                },
-            )
-            Opened(source, credit)
+            val own = files.map { (name, file) ->
+                try {
+                    DtedFile.open(file)
+                } catch (error: RasterException) {
+                    throw RasterException("$name: ${error.message}", error)
+                }
+            }
+            var problem = ""
+            val rest = try {
+                (world ?: DtedPack.open(::loadWorldTerrain).also { world = it }).files
+            } catch (error: RasterException) {
+                // People can still work with their own files.
+                if (own.isEmpty()) throw error
+                problem = error.message.orEmpty()
+                emptyList()
+            }
+            val credits = listOf(credit, if (rest.isEmpty()) "" else WORLD_CREDIT).filter { it.isNotEmpty() }.distinct()
+            val source = DtedSource(own + rest)
+            source.isSeaClear = true
+            Opened(source, if (isIncluded) null else DtedSource(own), credits.joinToString(" · "), problem)
         }
         open.startCoroutine(Continuation(EmptyCoroutineContext) { opened = number to it })
     }
@@ -237,10 +267,11 @@ class Terrain(
         if (chosen == TerrainLook.HIDDEN) chosen = TerrainLook.RELIEF
         layer = new
         shown = next
+        fileProblem = next.problem
         showContours(next.source)
         askedLongitude = Double.NaN
         applyLook()
-        val grid = next.source.grid
+        val grid = next.own?.grid ?: return
         if (!scene.view.showArea(grid.area, grid.projection)) {
             showWholeWorld()
             scene.view.showArea(grid.area, grid.projection)
@@ -293,7 +324,7 @@ class Terrain(
     private fun measure(files: Opened) {
         if (measuring === files) return
         measuring = files
-        val measure: suspend () -> ClosedFloatingPointRange<Double>? = { files.source.heightRange() }
+        val measure: suspend () -> ClosedFloatingPointRange<Double>? = { (files.own ?: files.source).heightRange() }
         measure.startCoroutine(Continuation(EmptyCoroutineContext) { measured = files to it })
     }
 
@@ -325,12 +356,10 @@ class Terrain(
 
         fun isDted(name: String): Boolean = DTED_NAME.matches(name)
 
-        /** The Alps in level 0, with one square in level 1. `tools/dted_sample.py` made the files. */
-        val SAMPLE: List<String> = (6..11).flatMap { longitude ->
-            (45..47).map { "e${longitude.toString().padStart(3, '0')}/n$it.dt0" }
-        } + "e007/n46.dt1"
+        /** A part of the Alps in level 1, for more detail. `tools/dted_sample.py` made it. */
+        val SAMPLE: List<String> = listOf("e007/n46.dt1")
 
-        const val SAMPLE_CREDIT: String =
+        const val WORLD_CREDIT: String =
             "Terrain: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH " +
                 "2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
     }

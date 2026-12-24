@@ -1,6 +1,7 @@
 package aob.gis.prototype
 
 import aob.gis.raster.DtedFile
+import aob.gis.raster.DtedPack
 import aob.gis.raster.DtedSource
 import aob.gis.raster.MemorySource
 import kotlin.coroutines.Continuation
@@ -30,18 +31,25 @@ class TerrainTest {
     }
 
     @Test
-    fun theSampleHasTheHeightsThatGdalReads() {
-        val terrain = Demo(land, itemCount = 1, width = 800, height = 600).terrain
+    fun theIncludedTerrainHasTheHeightsOfItsSource() {
+        val demo = Demo(land, itemCount = 1, width = 800, height = 600)
+        val terrain = demo.terrain
+        val before = demo.scene.view.toGeographic(0.0, 0.0).toList()
         terrain.look = TerrainLook.RELIEF
-        terrain.open(sample(), Terrain.SAMPLE_CREDIT)
+        terrain.openIncluded(sample())
         terrain.updateUntil { terrain.credit.isNotEmpty() }
+        assertEquals(before, demo.scene.view.toGeographic(0.0, 0.0).toList())
+        // Read from the Copernicus files with GDAL. The first two are in the detailed file.
         val expected = listOf(
             Triple(7.5, 46.5, 2360), Triple(7 + 790 / 1200.0, 46 + 100 / 1200.0, 3055), Triple(10.25, 46.75, 2051),
             Triple(9.5, 45.25, 71), Triple(12.0, 48.0, 486),
+            Triple(-70 - 1 / 120.0, -32.65, 6616), Triple(35 + 58 / 120.0, 31.5, -427), Triple(-150.5, 63.25, 1441),
+            Triple(-40.5, 77.25, 2560), Triple(-30.5, 82.25, 109), Triple(170.5, -85.25, 2117),
+            Triple(-30.0, 0.0, 0),
         )
         var heights: List<Double?>? = null
         val read: suspend () -> List<Double?> = {
-            val source = DtedSource(sample().map { DtedFile.open(it.second) })
+            val source = DtedSource(sample().map { DtedFile.open(it.second) } + DtedPack.open(::loadWorldTerrain).files)
             expected.map { (longitude, latitude) -> source.heightAt(longitude, latitude) }
         }
         read.startCoroutine(Continuation(EmptyCoroutineContext) { heights = it.getOrThrow() })
@@ -55,6 +63,7 @@ class TerrainTest {
         demo.terrain.look = TerrainLook.RELIEF
         demo.terrain.open(sample(), "")
         demo.terrain.updateUntil { demo.terrain.legend != null }
+        assertEquals(Terrain.WORLD_CREDIT, demo.terrain.credit)
         // The map moved to the Alps, so its middle has a height.
         demo.terrain.pointAt(400.0, 300.0)
         demo.terrain.updateUntil { demo.terrain.heightText.isNotEmpty() }
@@ -75,7 +84,7 @@ class TerrainTest {
         terrain.open(sample(), "credit")
         terrain.updateUntil { terrain.contourText.isNotEmpty() }
         assertEquals(TerrainLook.HIDDEN, terrain.look)
-        assertEquals("credit", terrain.credit)
+        assertEquals("credit · ${Terrain.WORLD_CREDIT}", terrain.credit)
         assertContains(terrain.contourText, Regex("""^Contour lines every \d+ m$"""))
         terrain.pointAt(400.0, 300.0)
         terrain.updateUntil { terrain.slopeText.isNotEmpty() }
@@ -89,7 +98,7 @@ class TerrainTest {
 
         layer.opacity = 0.5f
         terrain.open(sample(), "other")
-        terrain.updateUntil { terrain.credit == "other" }
+        terrain.updateUntil { terrain.credit.startsWith("other") }
         assertEquals(0.5f, demo.layers.layers.single { it.name == "Contour lines" }.opacity)
     }
 

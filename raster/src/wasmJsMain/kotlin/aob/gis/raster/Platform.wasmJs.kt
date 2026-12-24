@@ -27,6 +27,12 @@ public class BlobSource(private val blob: JsAny) : ByteSource {
     }
 }
 
+/** Loads a file from a web address, for example for [DtedPack.open]. */
+public suspend fun fetchBytes(url: String): ByteArray {
+    val bytes = checkNotNull(await { done, fail -> fetchFile(url, done, fail) })
+    return copyFromJs(bytes, byteCount(bytes))
+}
+
 internal actual suspend fun enterFileThread() {}
 
 internal actual suspend fun enterWorkThread() {}
@@ -106,6 +112,19 @@ private fun readBlob(blob: JsAny, offset: Double, length: Int, done: (JsAny?) ->
     blob.slice(offset, offset + length).arrayBuffer().then(
         buffer => done(new Uint8Array(buffer)),
         error => fail("The file can't be read: " + error.message));
+}""",
+)
+
+private fun byteCount(bytes: JsAny): Int = js("bytes.length")
+
+private fun fetchFile(url: String, done: (JsAny?) -> Unit, fail: (String) -> Unit): Unit = js(
+    """{
+    const load = async () => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("error " + response.status);
+        return new Uint8Array(await response.arrayBuffer());
+    };
+    load().then(done, error => fail("A file could not be loaded: " + error.message));
 }""",
 )
 

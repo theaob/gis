@@ -118,8 +118,9 @@ On the desktop, B also changes the background, and `-Pfile=map.mbtiles` opens a 
 
 **Terrain** shows heights from DTED files as a coloured map, a gray height map, hill shading, a slope map or a
 map of the directions that slopes face, with the height and the slope under the pointer. **Contour lines**, or O on the
-desktop, draws lines of equal height, over any of these or alone. It starts with a part of the Alps. **Open map file** also takes DTED
-files, several at once. On the desktop, T also changes the terrain, and `-Pfile=folder` opens all DTED files
+desktop, draws lines of equal height, over any of these or alone. The land of the whole world comes with the app at the spacing of DTED level 0,
+about 900 m between two heights, and needs no internet connection on the desktop. A part of the Alps has 90 m. **Open map file**
+also takes DTED files, several at once, and shows them on top of it. On the desktop, T also changes the terrain, and `-Pfile=folder` opens all DTED files
 in a folder.
 
 **Draw shapes** opens the drawing tools, with undo. In the browser they also have colours, and **Save**
@@ -165,7 +166,7 @@ python3 -m http.server -d build/site
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight and viewsheds. Optional | 314 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight and viewsheds. Optional | 328 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -354,6 +355,11 @@ terrain.contours(Bounds(7.0, 46.0, 8.0, 47.0), 100.0)        // the lines withou
   are left out, and `shownInterval` tells what is drawn.
 - From far away, heights are averages. Of level 2 files, only some columns are read then, so that
   many files can be shown at once.
+- **`DtedPack` holds the whole world** at level 0 in 165 MB of small files, about a third of the size of the DTED files. The library
+  does not contain them: `tools/dted_world.py` makes them, and an app that wants them brings them along. Only the
+  files for the places in view are loaded, 1 MB for the whole world and up to 0.5 MB for each square of 5 degrees up close.
+  `DtedSource(files + DtedPack.open { path -> ... }.files)` puts finer files on top. The sea has the height 0, and
+  `isSeaClear` lets the map below show through there.
 - Checksums in the files are not verified.
 
 ### Elevation profiles, lines of sight and viewsheds
@@ -673,4 +679,5 @@ Coordinate systems: extracts of the EPSG Geodetic Parameter Dataset, version 12.
 Oil & Gas Producers (IOGP), under its [terms of use](https://epsg.org/terms-of-use.html).
 
 Terrain of the demo: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence
-and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Every tenth height of the source is kept, as in DTED level 0. The
+data is not from original DTED files, and heights refer to EGM2008 where DTED uses EGM96.
