@@ -45,7 +45,10 @@ tasks.register<JavaExec>("runDesktop") {
     providers.gradleProperty("file").orNull?.let { args(rootProject.file(it).path) }
 }
 
-/** The web version, which the long test shows in a browser. It has the same files as in site/build.sh. */
+/**
+ * The web version, which the long test shows in a browser. It has the same files as in site/build.sh, except for the
+ * terrain of the world, which the desktop version brings along anyway.
+ */
 val webJar = tasks.register<Jar>("webJar") {
     dependsOn(":prototype:wasmJsBrowserDistribution")
     archiveBaseName = "web"

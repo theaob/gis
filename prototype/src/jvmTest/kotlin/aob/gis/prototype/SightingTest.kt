@@ -120,6 +120,7 @@ class SightingTest {
         sighting.clear()
         waitFor { viewsheds().isEmpty() }
         sighting.lookFrom(20.0, 20.0)
-        waitFor { "not known" in sighting.result }
+        // Outside the open file, there is the terrain of the whole world.
+        waitFor { "% visible" in sighting.result }
     }
 }

@@ -107,7 +107,7 @@ fun backgroundProblem(): String = demo.background.problem
 @JsExport
 fun terrainNames(): String = TerrainLook.entries.joinToString("\n") { it.title }
 
-/** Files of the terrain that comes with the demo, one per line. */
+/** Detailed files that go with the terrain of the demo, one per line. */
 @JsExport
 fun terrainSample(): String = Terrain.SAMPLE.joinToString("\n")
 
@@ -128,7 +128,7 @@ fun addTerrainFile(name: String, file: JsAny) {
 /** Shows the files that were added. @param isSample true for the terrain that comes with the demo. */
 @JsExport
 fun openTerrain(isSample: Boolean) {
-    demo.terrain.open(terrainFiles.toList(), if (isSample) Terrain.SAMPLE_CREDIT else "")
+    if (isSample) demo.terrain.openIncluded(terrainFiles.toList()) else demo.terrain.open(terrainFiles.toList(), "")
     terrainFiles.clear()
 }
 

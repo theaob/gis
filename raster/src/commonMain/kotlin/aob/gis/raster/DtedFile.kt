@@ -12,7 +12,7 @@ import kotlin.math.min
  *
  * Heights are in whole metres above mean sea level. The file is read piece by piece.
  */
-public class DtedFile private constructor(
+public class DtedFile internal constructor(
     private val file: ByteSource,
     /** The area between the outermost heights, in degrees. */
     public val area: Bounds,
@@ -25,6 +25,8 @@ public class DtedFile private constructor(
     private val firstRecord: Long,
     /** For a file without all columns, the place of each column in the file, or -1. */
     private val places: IntArray?,
+    /** Where the heights are if they are not in [file]. */
+    private val packed: PackedHeights? = null,
 ) {
     /** Degrees between two heights. */
     public val spacingX: Double get() = area.width / (columns - 1)
@@ -48,6 +50,7 @@ public class DtedFile private constructor(
      * @return the heights from south to north, column after column. Unknown ones are [UNKNOWN].
      */
     internal suspend fun read(reduction: Reduction, first: Int, count: Int): ShortArray {
+        if (packed != null) return readPacked(packed.load(reduction.factor), reduction, first, count)
         val result = ShortArray(count * reduction.rows)
         val sums = IntArray(reduction.rows)
         val counts = IntArray(reduction.rows)
@@ -84,6 +87,31 @@ public class DtedFile private constructor(
         return result
     }
 
+    /** Loads what [read] will need, without holding up others that read at the same time. */
+    internal suspend fun prepare(factor: Int) {
+        packed?.load(factor)
+    }
+
+    /** A pack holds some smaller copies already. Others are made from the next finer one. */
+    private fun readPacked(copy: PackedHeights.Copy, reduction: Reduction, first: Int, count: Int): ShortArray {
+        val rows = reduction.rows
+        val result = ShortArray(count * rows)
+        val rest = Reduction(copy.columns, copy.rows, reduction.factor / copy.factor)
+        for (column in 0 until count) {
+            val columns = rest.firstColumn(first + column)..rest.lastColumn(first + column)
+            for (row in 0 until rows) {
+                var sum = 0
+                var number = 0
+                for (y in rest.firstRow(row)..rest.lastRow(row)) {
+                    for (x in columns) sum += copy.height(x, y)
+                    number += columns.last - columns.first + 1
+                }
+                result[column * rows + row] = floor(sum.toDouble() / number + 0.5).toInt().toShort()
+            }
+        }
+        return result
+    }
+
     private fun addColumn(bytes: ByteArray, record: Int, reduction: Reduction, sums: IntArray, counts: IntArray) {
         if (bytes[record] != RECORD_START) throw RasterException("The DTED file is damaged: a column of heights is missing")
         val heights = record + RECORD_HEADER_BYTES
@@ -101,16 +129,16 @@ public class DtedFile private constructor(
      * A copy with about [factor] times fewer heights in each direction. The outermost columns and
      * rows stay in their place and are not mixed with others, so that neighbouring files still meet.
      */
-    internal inner class Reduction(val factor: Int) {
-        val columns = reduced(this@DtedFile.columns)
-        val rows = reduced(this@DtedFile.rows)
-        private val stepX = (this@DtedFile.columns - 1.0) / (columns - 1)
-        private val stepY = (this@DtedFile.rows - 1.0) / (rows - 1)
+    internal class Reduction(private val fileColumns: Int, private val fileRows: Int, val factor: Int) {
+        val columns = reduced(fileColumns)
+        val rows = reduced(fileRows)
+        private val stepX = (fileColumns - 1.0) / (columns - 1)
+        private val stepY = (fileRows - 1.0) / (rows - 1)
 
-        fun firstColumn(column: Int) = first(column * stepX, stepX, this@DtedFile.columns - 1)
-        fun lastColumn(column: Int) = last(column * stepX, stepX, this@DtedFile.columns - 1)
-        fun firstRow(row: Int) = first(row * stepY, stepY, this@DtedFile.rows - 1)
-        fun lastRow(row: Int) = last(row * stepY, stepY, this@DtedFile.rows - 1)
+        fun firstColumn(column: Int) = first(column * stepX, stepX, fileColumns - 1)
+        fun lastColumn(column: Int) = last(column * stepX, stepX, fileColumns - 1)
+        fun firstRow(row: Int) = first(row * stepY, stepY, fileRows - 1)
+        fun lastRow(row: Int) = last(row * stepY, stepY, fileRows - 1)
 
         private fun reduced(size: Int) = ceil((size - 1.0) / factor).toInt().coerceAtLeast(1) + 1
 

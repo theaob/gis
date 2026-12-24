@@ -78,7 +78,9 @@ internal class BrowserMap(
                 exchange.send(ByteArray(0), "text/plain")
             }
             else -> {
-                val file = if (".." in path) null else BrowserMap::class.java.getResourceAsStream("/web/$path")
+                // The desktop version has the same terrain, so the program holds it only once.
+                val name = if (path.startsWith("$WORLD_TERRAIN/")) "/$path" else "/web/$path"
+                val file = if (".." in path) null else BrowserMap::class.java.getResourceAsStream(name)
                 if (file == null) return exchange.sendResponseHeaders(404, -1)
                 exchange.send(file.use { it.readBytes() }, TYPES[path.substringAfterLast('.')] ?: "application/octet-stream")
             }
