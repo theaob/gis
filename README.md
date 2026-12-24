@@ -160,7 +160,7 @@ python3 -m http.server -d build/site
 | Module | Contents | Desktop size |
 | --- | --- | --- |
 | `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 127 KB |
-| `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 205 KB |
+| `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 132 KB |
 | `index` | Packed Hilbert R-tree | 7 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |

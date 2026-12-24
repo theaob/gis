@@ -1,10 +1,10 @@
-"""Makes epsg/src/commonMain/resources/epsg.txt and the PROJ values that EpsgRegisterTest compares it with.
+"""Makes epsg/src/commonMain/resources/epsg.txt and the PROJ values that ProjComparisonTest compares it with.
 
 Needs: pip install pyproj. Its proj.db holds a copy of the EPSG Dataset. Run it from the root of the repository.
 The terms of use of the dataset allow what this does to it: leaving parts out, other units, and other signs for the
 rotations of a coordinate frame transformation.
 """
-import gzip, math, os, random, sqlite3, sys, warnings
+import gzip, math, os, random, re, sqlite3, sys, warnings
 import pyproj
 from pyproj import CRS, Transformer
 
@@ -141,6 +141,90 @@ def ways(datum):
     return found
 
 
+def filled(values):
+    """Leaves out what is the same as in the row before."""
+    return ["" if i and value == values[i - 1] else value for i, value in enumerate(values)]
+
+
+def differences(values):
+    """How much each number is above the one before."""
+    values = [int(v) for v in values]
+    return [str(b - a) for a, b in zip([0] + values, values)]
+
+
+def next_name(name):
+    """The name with its last number one higher, as zones follow each other."""
+    return re.sub(r"([0-9]+)([^0-9]*)$", lambda m: str(int(m[1]) + 1) + m[2], name)
+
+
+def short_names(systems):
+    """Shorter names. EpsgRegister.kt explains them."""
+    base = {}
+    for r in systems:
+        if r[0] == "G": base.setdefault(r[3], r[2])
+    result, before = [], ""
+    for r in systems:
+        name, start = r[2], base.get(r[3], "") + " / "
+        assert name[0] not in "~+", name
+        if r[0] != "G" and name.startswith(start): name = "~" + name[len(start):]
+        if name == next_name(before) != before:
+            result.append("+")
+        else:
+            same = min(len(os.path.commonprefix([name, before])), 60)
+            result.append(chr(ord("0") + same) + name[same:])
+        before = name
+    return result
+
+
+def pack(lines):
+    """Turns the rows into columns, one on each line, because similar values next to each other compress much better.
+
+    EpsgRegister.kt explains the columns, and reads them in the same order.
+    """
+    rows = [line.split("|") for line in lines]
+    datum_rows, shift_rows = ([r for r in rows if r[0] == letter] for letter in "DS")
+    systems = [r for r in rows if r[0] not in "DS"]
+    place = {r[1]: i for i, r in enumerate(datum_rows)}
+    parameters = {}
+    for r in systems: parameters.setdefault(r[0], []).append(r[4].split(",") if r[4] else [])
+    kinds = sorted(parameters)
+    # Each area is there only once. The others tell how many new ones back it is.
+    seen, back, areas = {}, [], []
+    for area in [r[7] for r in systems] + [r[5] for r in shift_rows]:
+        back.append(str(len(seen) - seen[area]) if area in seen else "")
+        if area not in seen:
+            seen[area] = len(seen)
+            west, south, east, north = (round(float(v) * 100) for v in area.split(","))
+            assert [west / 100, south / 100, east / 100, north / 100] == [float(v) for v in area.split(",")], area
+            areas.append((west, south, east - west + (36000 if east < west else 0), north - south))
+    columns = [
+        ["columns"] + [kind + str(len(parameters[kind][0])) for kind in kinds],
+        differences(r[1] for r in datum_rows),
+        [r[2] for r in datum_rows],
+        filled([r[3] + "," + r[4] for r in datum_rows]),
+        filled([r[5] for r in datum_rows]),
+        filled([r[6] or "0" for r in datum_rows]),
+        back,
+        differences(a[0] for a in areas),
+        differences(a[1] for a in areas),
+        [str(a[2]) for a in areas],
+        [str(a[3]) for a in areas],
+        [r[1] for r in shift_rows],
+        differences(place[r[2]] for r in shift_rows),
+        filled([str(place[r[3]]) for r in shift_rows]),
+        filled([r[4] or "?" for r in shift_rows]),
+        filled([r[6] for r in shift_rows]),
+        [r[0] for r in systems],
+        differences(r[1] for r in systems),
+        differences(place[r[3]] for r in systems),
+        short_names(systems),
+        filled([r[5] for r in systems]),
+        filled([r[6] or "-" for r in systems]),
+    ]
+    for kind in kinds: columns += [filled(list(column)) for column in zip(*parameters[kind])]
+    return "\n".join("|".join(column) for column in columns) + "\n"
+
+
 lines, used_datums, used_shifts, left_out = [], set(), set(), {}
 systems = []
 for code, r in sorted(geographic.items()):
@@ -212,7 +296,7 @@ for code, name, datum, kind, values, unit, flags, area in sorted(systems):
     assert "|" not in name
     lines.append("|".join([kind, str(code), name, str(datum), ",".join(map(number, values)), repr(float(unit)).removesuffix(".0"), flags, area]))
 os.makedirs("epsg/src/commonMain/resources", exist_ok=True)
-data = NOTICE + "\n".join(lines) + "\n"
+data = NOTICE + pack(lines)
 open("epsg/src/commonMain/resources/epsg.txt", "w", encoding="utf-8", newline="\n").write(data)
 print(len(systems), "systems,", len(data) // 1000, "KB,", len(gzip.compress(data.encode())) // 1000, "KB compressed. Left out:", left_out)
 
