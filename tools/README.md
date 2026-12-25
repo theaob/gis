@@ -19,7 +19,8 @@ connection, and needs `pip install numpy rasterio requests`.
 
 `s57_sample.py` makes the chart of a harbour that doesn't exist, for the tests of `charts` and as the example of the demo, where
 it is `example.zip`. `s57_expected.py` writes what GDAL reads from a chart, which the test compares with. It needs GDAL for Python
-(`apt install python3-gdal`). `s57_catalogue.py` makes the names of S-57 from the tables that come with GDAL.
+(`apt install python3-gdal`). `s101_sample.py` makes the same chart in the format S-101,
+which has to give the same result. `s57_catalogue.py` makes the names of S-57 from the tables that come with GDAL.
 
 `app_icons.py` makes the icon files of the desktop programs, and the one for phones, from `logo/icon.svg` and
 `logo/icon-small.svg`. It needs `pip install cairosvg pillow`.

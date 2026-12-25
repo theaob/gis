@@ -85,7 +85,7 @@ internal class ChartPanel(private val charts: Charts, private val focusMap: () -
 
     private fun refresh() {
         shown = charts.version
-        state.text = charts.describe().ifEmpty { "Open S-57 charts: files that end with .000 and their updates, folders with them, or ZIP files." }
+        state.text = charts.describe().ifEmpty { "Open S-57 or S-101 charts: files that end with .000 and their updates, folders with them, or ZIP files." }
         problem.text = charts.problem
         problem.parent.isVisible = charts.problem.isNotEmpty()
         remove.isVisible = charts.cells.isNotEmpty()

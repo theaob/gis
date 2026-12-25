@@ -5,8 +5,9 @@ package aob.gis.charts
  *
  * @param number of the edge in the list of all edges.
  * @param isHidden true if it is not drawn, such as where a cell ends.
+ * @param isHole true if it is a part of a hole in an area.
  */
-internal class ChartEdge(val number: Int, val isReversed: Boolean, val isHidden: Boolean) {
+internal class ChartEdge(val number: Int, val isReversed: Boolean, val isHidden: Boolean, val isHole: Boolean = false) {
     /** The points in the direction of the feature. */
     private fun points(edges: List<DoubleArray>): DoubleArray {
         val points = edges[number]

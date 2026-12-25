@@ -1,4 +1,6 @@
 import java.io.File
+import java.util.zip.CRC32
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -9,10 +11,19 @@ import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
+import org.objectweb.asm.tree.ClassNode
+import kotlin.metadata.Visibility
+import kotlin.metadata.jvm.KotlinClassMetadata
+import kotlin.metadata.jvm.Metadata
+import kotlin.metadata.visibility
 
 buildscript {
     repositories { mavenCentral() }
-    dependencies { classpath("org.ow2.asm:asm:9.8") }
+    dependencies {
+        classpath("org.ow2.asm:asm:9.8")
+        classpath("org.ow2.asm:asm-tree:9.8")
+        classpath("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
+    }
 }
 
 plugins {
@@ -25,20 +36,25 @@ allprojects {
 }
 
 /**
- * Takes the names of local variables out of the JARs of the library, which makes them an eighth smaller. Only a debugger needs
- * them. Line numbers stay, so error reports are as before. Programs in this project run with the classes themselves.
+ * Takes out of the JARs of the library what only a debugger or a compiler reads: the names of local variables, and what Kotlin
+ * notes about classes that nobody outside can use. That makes them a sixth smaller. Line numbers stay, so error reports are as
+ * before. Programs in this project run with the classes themselves.
  */
-class StripLocalNames : Action<Task> {
+class SmallerJar : Action<Task> {
     override fun execute(task: Task) {
         val jar = task.outputs.files.singleFile
         val smaller = File(task.temporaryDir, jar.name)
         ZipFile(jar).use { from ->
+            val files = from.entries().asSequence().filterNot { it.isDirectory }.associate { it.name to from.getInputStream(it).use { file -> file.readBytes() } }
+            val hidden = files.filter { (name, bytes) -> name.endsWith(".class") && isHidden(bytes) }.keys.map { it.removeSuffix(".class") }.toSet()
             ZipOutputStream(smaller.outputStream()).use { to ->
-                for (entry in from.entries()) {
-                    val bytes = from.getInputStream(entry).use { it.readBytes() }
-                    // The same time in every build keeps the file the same.
-                    to.putNextEntry(ZipEntry(entry.name).also { it.timeLocal = entry.timeLocal })
-                    to.write(if (entry.name.endsWith(".class")) strip(bytes) else bytes)
+                to.setLevel(Deflater.BEST_COMPRESSION)
+                for ((name, bytes) in files) {
+                    // A class inside a hidden one is hidden too.
+                    val outer = name.removeSuffix(".class").let { path -> path.indices.filter { path[it] == '$' }.map { path.substring(0, it) } + path }
+                    val content = if (name.endsWith(".class")) strip(bytes, outer.any { it in hidden }) else bytes
+                    to.putNextEntry(entry(name, content, from.getEntry(name)))
+                    to.write(content)
                     to.closeEntry()
                 }
             }
@@ -46,13 +62,48 @@ class StripLocalNames : Action<Task> {
         smaller.copyTo(jar, overwrite = true)
     }
 
-    private fun strip(bytes: ByteArray): ByteArray {
+    /** With the sizes known before, the file doesn't need to say them again after the content. */
+    private fun entry(name: String, content: ByteArray, old: ZipEntry) = ZipEntry(name).also {
+        // The same time in every build keeps the file the same.
+        it.timeLocal = old.timeLocal
+        it.size = content.size.toLong()
+        it.crc = CRC32().apply { update(content) }.value
+        val counted = Deflater(Deflater.BEST_COMPRESSION, true)
+        counted.setInput(content)
+        counted.finish()
+        val buffer = ByteArray(8192)
+        while (!counted.finished()) counted.deflate(buffer)
+        it.compressedSize = counted.bytesWritten
+        counted.end()
+    }
+
+    /** True for a class that is private or internal, or made by the compiler. */
+    private fun isHidden(bytes: ByteArray): Boolean {
+        val node = ClassNode().also { ClassReader(bytes).accept(it, ClassReader.SKIP_CODE) }
+        val annotations = node.visibleAnnotations.orEmpty() + node.invisibleAnnotations.orEmpty()
+        if (annotations.any { it.desc == "Lkotlin/PublishedApi;" }) return false
+        val values = annotations.firstOrNull { it.desc == METADATA }?.values ?: return false
+        fun value(name: String) = values.indexOf(name).let { if (it < 0) null else values[it + 1] }
+        @Suppress("UNCHECKED_CAST")
+        val metadata = Metadata(
+            kind = value("k") as Int, metadataVersion = (value("mv") as List<Int>).toIntArray(),
+            data1 = (value("d1") as List<String>?).orEmpty().toTypedArray(), data2 = (value("d2") as List<String>?).orEmpty().toTypedArray(),
+            extraString = value("xs") as String?, packageName = value("pn") as String?, extraInt = value("xi") as Int?,
+        )
+        return when (val read = KotlinClassMetadata.readLenient(metadata)) {
+            is KotlinClassMetadata.Class -> read.kmClass.visibility != Visibility.PUBLIC && read.kmClass.visibility != Visibility.PROTECTED
+            is KotlinClassMetadata.SyntheticClass -> true
+            else -> false
+        }
+    }
+
+    private fun strip(bytes: ByteArray, isHidden: Boolean): ByteArray {
         val writer = ClassWriter(0)
         ClassReader(bytes).accept(object : ClassVisitor(Opcodes.ASM9, writer) {
             // Where inlined code comes from, which is also only for debuggers.
             override fun visitSource(source: String?, debug: String?) = super.visitSource(source, null)
             override fun visitAnnotation(type: String, isVisible: Boolean): AnnotationVisitor? =
-                if (type == "Lkotlin/jvm/internal/SourceDebugExtension;") null else super.visitAnnotation(type, isVisible)
+                if (type in DEBUGGING || isHidden && type == METADATA) null else super.visitAnnotation(type, isVisible)
 
             override fun visitMethod(access: Int, name: String, type: String, signature: String?, exceptions: Array<String>?): MethodVisitor =
                 object : MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, type, signature, exceptions)) {
@@ -61,11 +112,18 @@ class StripLocalNames : Action<Task> {
         }, 0)
         return writer.toByteArray()
     }
+
+    private companion object {
+        const val METADATA = "Lkotlin/Metadata;"
+
+        /** The second one names the variables of a suspended function. */
+        val DEBUGGING = setOf("Lkotlin/jvm/internal/SourceDebugExtension;", "Lkotlin/coroutines/jvm/internal/DebugMetadata;")
+    }
 }
 
 subprojects {
     if (name.startsWith("prototype") || name == "benchmarks") return@subprojects
-    tasks.withType<Jar>().configureEach { if (name == "jvmJar") doLast(StripLocalNames()) }
+    tasks.withType<Jar>().configureEach { if (name == "jvmJar") doLast(SmallerJar()) }
 }
 
 /** The size limits of the product plan. The build fails when the library grows past one of them. */

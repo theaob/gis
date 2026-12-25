@@ -112,7 +112,7 @@ export function createCharts(map, panel, button, details) {
       const version = map.chartsVersion();
       if (version === shown) return;
       shown = version;
-      state.textContent = map.chartsText() || "Open S-57 charts: .000 files with their updates, or a ZIP file with them.";
+      state.textContent = map.chartsText() || "Open S-57 or S-101 charts: .000 files with their updates, or a ZIP file with them.";
       problem.textContent = map.chartsProblem();
       problem.hidden = !problem.textContent;
       remove.hidden = map.chartCount() === 0;

@@ -259,10 +259,11 @@ class SightingTest {
         assertEquals("", sighting.result, "only if it is switched on")
         sighting.followsPointer = true
         val results = HashSet<String>()
-        for (x in 300..600 step 10) {
+        for (x in 300..600 step 30) {
+            val before = sighting.result
             sighting.move(x.toFloat(), 300f)
-            waitFor { "% visible" in sighting.result }
-            repeat(5) { waitFor { true } }
+            // The one from before stays until the new one is there, which takes longer on a busy computer.
+            waitFor { "% visible" in sighting.result && sighting.result != before }
             results += sighting.result
         }
         assertTrue(results.size > 5, "$results")

@@ -147,6 +147,7 @@ internal object ChartSymbols {
         "anchor" to "om- 0 -9 2.2;lm1.8 0 -8 0 8;lm1.8 -5 -4 5 -4;lm1.8 -7 2 -5 6 0 8 5 6 7 2",
         "no-anchor" to "om- 0 -9 2.2;lm1.8 0 -8 0 8;lm1.8 -5 -4 5 -4;lm1.8 -7 2 -5 6 0 8 5 6 7 2;lm2 -9 9 9 -9",
         "no-entry" to "o-m2 0 0 9;lm3 -5 0 5 0",
+        "ais" to "o-m1.5 0 0 9;lm1.5 0 -4 0 4;lm1.5 -4 0 4 0",
         "restricted" to "o-m1.5 0 0 8;lm1.5 0 -4 0 1;om- 0 4 1",
         "caution" to "a-m1.6 0 -10 -9 6 9 6;lm1.8 0 -5 0 1;om- 0 3.5 1",
         "pilot" to "o-m1.4 0 0 9;am- 0 -6 -4 0 0 6 4 0",

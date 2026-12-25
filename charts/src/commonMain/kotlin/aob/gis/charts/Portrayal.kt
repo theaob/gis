@@ -509,6 +509,10 @@ internal class Portrayal(private val cell: ChartCell, private val settings: Char
             RADRNG S 13 m1-
             FERYRT S 13 m1.2-
             ACHARE S 13 m1.5- - anchor* n
+            MooringArea S 13 m1.5- - anchor* n
+            InformationArea A 13 m1-
+            VirtualAISAidToNavigation S 13 - - ais n
+            PhysicalAISAidToNavigation S 13 - - ais n
             ACHBRT S 13 m1.5- - anchor* n
             BERTHS S 13 m1 - - n
             RESARE S 13 m1.5-
