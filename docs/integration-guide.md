@@ -25,7 +25,7 @@ each of them can decide the question alone.
 
 | Check | State today | What it means for you |
 | --- | --- | --- |
-| License | **The repository has no license file yet** | Without one, you have no permission to use the code in a product. Ask the owner before you plan a delivery |
+| License | **[Noncommercial](../LICENSE.md)**. Commercial and government use, military use included, need written permission | Reading the code and this guide is fine. [Ask](https://github.com/theaob/gis/issues/new?template=permission.yml) before you build or run it for a company or a government body, trials included |
 | Stability | 0.1, and the API will change | Pin a commit, and keep the library behind an interface of your own |
 | Packages | Not on Maven Central, not on npm | Build it from source, see [section 3](#3-add-it-to-your-build) |
 | Desktop | JVM 21 or newer, OpenGL 3.3, Swing | An application on Java 8, 11 or 17 must move to 21 first. JavaFX and Compose have not been tried |

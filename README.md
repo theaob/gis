@@ -9,6 +9,9 @@ A pure Kotlin mapping library for command and control applications, on desktop (
 browser (Kotlin/Wasm). This is release 0.1, the foundation: geometry, projections, file formats and
 a drawing prototype that keeps 100,000 items moving while the map projection changes.
 
+**Commercial and government use, military use included, need written permission first.** Other use is free. See
+[License](#license).
+
 ## Run the prototype
 
 You need a JDK, version 21 or newer. Gradle downloads the rest.
@@ -263,8 +266,8 @@ register.systemsAt(29.0, 41.0)                   // for a place, the most local 
 - GeoTIFF files in these systems open when you pass a `GeoTiffSystems` that looks them up, as the demo does in `Coordinates.fileSystem`.
 - Not included: shifts from grid files (NTv2, NADCON), which reach a few centimetres, movement of the continents over time,
   heights, and 124 projected systems with rare projections, such as Krovak, Cassini and the west-orientated conic ones.
-- **Terms.** The register is the property of IOGP and comes under its [terms of use](https://epsg.org/terms-of-use.html). You can ship it inside a product, also a commercial
-  one, but not sell the data itself. Tell your users about the terms, as `EpsgRegister.notice` does.
+- **Terms.** The register is the property of IOGP and comes under its [terms of use](https://epsg.org/terms-of-use.html). They allow shipping it inside a product, also a commercial
+  one, but not selling the data itself. The library around it has its own [license](#license). Tell your users about the terms, as `EpsgRegister.notice` does.
 
 ## Layers
 
@@ -790,3 +793,16 @@ Oil & Gas Producers (IOGP), under its [terms of use](https://epsg.org/terms-of-u
 Terrain of the demo: produced using Copernicus WorldDEM-90 © DLR e.V. 2010-2014 and © Airbus Defence
 and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Every tenth height of the source is kept, as in DTED level 0. The
 data is not from original DTED files, and heights refer to EGM2008 where DTED uses EGM96.
+
+## License
+
+The AoB's GIS is under its own [noncommercial license](LICENSE.md). The source is public, but it is not open source.
+
+- **Free:** personal use, study, teaching, academic research and charity work.
+- **Permission needed first:** any use by or for a company, and any use by or for a government body, such as a ministry, an agency, armed
+  forces or police. Trials and work by contractors count too.
+- **To ask,** open a [permission request](https://github.com/theaob/gis/issues/new?template=permission.yml). Requests are public.
+
+Parts that come from others keep their own terms: the method of `Triangulator` (Mapbox, ISC), the constants in `Trigonometry.kt` (Sun
+Microsystems), the names in `S57Names.kt` (GDAL, MIT), the EPSG register, the map data and pictures named above, and the
+libraries that the build downloads.
