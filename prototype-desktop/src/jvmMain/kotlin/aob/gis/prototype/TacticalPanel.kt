@@ -3,6 +3,7 @@ package aob.gis.prototype
 import aob.gis.symbols.Amplifier
 import aob.gis.symbols.GraphicType
 import aob.gis.symbols.Size
+import aob.gis.symbols.SymbolStandard
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
@@ -37,7 +38,7 @@ import javax.swing.Timer
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
-/** Chooses a line or an area of MIL-STD-2525D to draw, and changes the selected one, as on the web page. */
+/** Chooses a line or an area of MIL-STD-2525D or APP-6D to draw, and changes the selected one, as on the web page. */
 internal class TacticalPanel(private val demo: Demo, private val focusMap: () -> Unit) : JPanel(BorderLayout(0, 10)) {
     private val tactical = demo.tactical
     private val model = DefaultListModel<Any>()
@@ -70,6 +71,10 @@ internal class TacticalPanel(private val demo: Demo, private val focusMap: () ->
         foreground = MUTED
         font = JLabel().font.deriveFont(Font.PLAIN)
     }
+    private val standard = choices(SymbolStandard.entries, { it.title }) { demo.standard = it }.apply {
+        toolTipText = "Standard of new graphics and of the symbols on the map"
+        getAccessibleContext().accessibleName = "Standard"
+    }
     private val side = choices(Tactical.Side.entries, { it.title }) { tactical.changeSide(it) }
     private val size = choices(Tactical.SIZES, ::nameOf) { tactical.changeSize(it) }
     private val planned = JCheckBox().apply {
@@ -89,6 +94,7 @@ internal class TacticalPanel(private val demo: Demo, private val focusMap: () ->
 
     private var shownVersion = -1
     private var shownFields: List<Any?>? = null
+    private var shownStandard: SymbolStandard? = null
 
     // Not called isShowing: inside a component that would mean its own property of that name.
     private var isRefreshing = false
@@ -106,7 +112,8 @@ internal class TacticalPanel(private val demo: Demo, private val focusMap: () ->
                 foreground = TEXT
                 font = font.deriveFont(Font.BOLD, 15f)
             }, BorderLayout.NORTH)
-            add(search)
+            add(standard)
+            add(search, BorderLayout.SOUTH)
         }, BorderLayout.NORTH)
         add(JScrollPane(list).apply {
             border = BorderFactory.createLineBorder(LINE)
@@ -136,13 +143,14 @@ internal class TacticalPanel(private val demo: Demo, private val focusMap: () ->
         }
         if (!isVisible || shownVersion == tactical.version) return
         shownVersion = tactical.version
-        if (model.isEmpty && search.text.isEmpty()) showTypes()
+        if (shownStandard != tactical.standard || (model.isEmpty && search.text.isEmpty())) showTypes()
         isRefreshing = true
         val graphic = tactical.current
         if (graphic == null) list.clearSelection() else {
             list.setSelectedValue(graphic.type, false)
         }
         hint.text = listOfNotNull(graphic?.type?.fullName, tactical.hint).joinToString(". ")
+        standard.selectedItem = tactical.standard
         side.selectedItem = tactical.currentSide
         size.selectedItem = tactical.currentSize
         planned.isSelected = tactical.currentIsPlanned
@@ -199,6 +207,7 @@ internal class TacticalPanel(private val demo: Demo, private val focusMap: () ->
     private fun showTypes() {
         val words = search.text.lowercase().split(' ').filter { it.isNotEmpty() }
         model.clear()
+        shownStandard = tactical.standard
         var group = ""
         for (type in tactical.types) {
             val name = Tactical.groupOf(type)

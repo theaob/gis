@@ -6,6 +6,7 @@ import aob.gis.map.CanvasLabelFont
 import aob.gis.map.MapRenderer
 import aob.gis.map.WebGlDevice
 import aob.gis.raster.BlobSource
+import aob.gis.symbols.SymbolStandard
 import aob.gis.symbols.loadSymbolSource
 import kotlin.math.roundToInt
 
@@ -186,6 +187,19 @@ fun showSymbols(onDone: (String) -> Unit): Unit = loadSymbolSource(
     },
     onError = onDone,
 )
+
+/** Names of what the items can look like, one per line. The last one is not a standard. */
+@JsExport
+fun symbolChoices(): String = Demo.SYMBOL_CHOICES.joinToString("\n")
+
+@JsExport
+fun symbolChoice(): Int = demo.symbolChoice
+
+/** Chooses the standard of symbols and of new tactical graphics, by its position in [symbolChoices]. */
+@JsExport
+fun setSymbolStandard(index: Int) {
+    demo.standard = SymbolStandard.entries[index]
+}
 
 @JsExport
 fun showArrows(): Unit = demo.showArrows()

@@ -41,6 +41,8 @@ export function setupTactical(map, canvas, button, parent, ratio) {
   panel.setAttribute("aria-label", "Tactical graphics");
   panel.innerHTML = `
     <h2>Tactical graphics</h2>
+    <select data-set="standard" aria-label="Standard of new graphics and of the symbols on the map">${map.symbolChoices().split("\n").slice(0, -1)
+      .map((name, index) => `<option value="${index}">${name}</option>`).join("")}</select>
     <input type="search" placeholder="Search lines and areas" aria-label="Search lines and areas" autocomplete="off">
     <div class="types" tabindex="0" role="group" aria-label="Lines and areas"></div>
     <p class="hint"></p>
@@ -60,7 +62,7 @@ export function setupTactical(map, canvas, button, parent, ratio) {
   const all = selector => [...panel.querySelectorAll(selector)];
   const one = selector => panel.querySelector(selector);
   const search = one("[type=search]"), types = one(".types"), texts = one(".texts"), file = one("[type=file]"), problem = one(".problem");
-  let active = false, shown = -1, state = {}, shownFields = "";
+  let active = false, shown = -1, state = {}, shownFields = "", shownStandard = -1;
 
   function showProblem(text) {
     problem.textContent = text;
@@ -70,6 +72,7 @@ export function setupTactical(map, canvas, button, parent, ratio) {
   // Names come from the symbol library, so they are only ever set as text.
   function listTypes() {
     let group = "";
+    shownStandard = JSON.parse(map.tacticalState()).standard;
     types.replaceChildren(...JSON.parse(map.tacticalTypes()).flatMap(([entity, name, title]) => {
       const row = Object.assign(document.createElement("button"), { textContent: title });
       row.dataset.entity = entity;
@@ -102,6 +105,7 @@ export function setupTactical(map, canvas, button, parent, ratio) {
   };
 
   const setters = {
+    standard: input => map.setSymbolStandard(Number(input.value)),
     side: input => map.setTacticalSide(input.value),
     planned: input => map.setTacticalPlanned(input.checked),
     size: input => map.setTacticalSize(input.value),
@@ -183,8 +187,10 @@ export function setupTactical(map, canvas, button, parent, ratio) {
     if (!active || shown === map.tacticalVersion()) return;
     shown = map.tacticalVersion();
     state = JSON.parse(map.tacticalState());
+    if (state.isReady && shownStandard !== state.standard) listTypes();
     all("[data-entity]").forEach(row => row.setAttribute("aria-pressed", row.dataset.entity === state.entity));
     one(".hint").textContent = state.isReady ? (state.name ? `${state.name}. ${state.hint}` : state.hint) : "Loading the military symbols";
+    one("[data-set=standard]").value = state.standard;
     one("[data-set=side]").value = state.side;
     one("[data-set=planned]").checked = state.isPlanned;
     one("[data-set=size]").value = state.size;

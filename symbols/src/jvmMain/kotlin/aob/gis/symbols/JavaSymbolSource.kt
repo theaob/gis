@@ -12,12 +12,11 @@ public class JavaSymbolSource : SymbolSource, GraphicSource {
     private val renderer = MilStdIconRenderer.getInstance()
     private val graphics = JavaGraphics()
 
-    override val graphicTypes: List<GraphicType> get() = graphics.types
+    private val types = GraphicTypes(graphics::types)
 
-    private val typesByEntity by lazy { graphicTypes.associateBy { it.entity } }
+    override fun graphicTypes(standard: SymbolStandard): List<GraphicType> = types.of(standard)
 
-    override fun graphicType(code: SymbolCode): GraphicType? =
-        if (code.symbolSet == SymbolSet.CONTROL_MEASURE) typesByEntity[code.entity] else null
+    override fun graphicType(code: SymbolCode): GraphicType? = types.find(code)
 
     override fun draw(request: GraphicRequest): SymbolDrawing? =
         graphicType(request.code)?.let { graphics.draw(request, it) }
