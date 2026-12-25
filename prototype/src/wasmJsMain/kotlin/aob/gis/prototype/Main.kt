@@ -53,6 +53,7 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.tools.forEach(MapTool::update)
     demo.terrain.update(started.toInt())
     demo.services.update(started.toInt())
+    demo.charts.update(started.toInt())
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
     longRun?.frameStarted(interval)
     demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)

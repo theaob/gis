@@ -49,6 +49,12 @@ example from GeoServer, and add what it offers to the map. Click a feature to se
 appear in the same panel, so leave it open. **Layers** tells how many features are shown. The button at the end of a layer's line
 also has **Remove layer**.
 
+**Nautical charts**, or N on the desktop, opens electronic charts in the format S-57: files that end with `.000`, with their
+updates, or ZIP files as chart offices give them out. The desktop also takes folders, and `-Pfile=folder` opens them at the start.
+**Show example** has a small made-up harbour. The charts of the United States are free at
+[NOAA](https://www.charts.noaa.gov/ENCs/ENCs.shtml). Choose colours for day, dusk or night, how much is shown, and the depth that your ship
+needs. Click the chart to see what is there. It is not for navigation.
+
 **Coordinates**, or P on the desktop, shows the position under the pointer as MGRS, UTM and degrees. Type a position in any
 of these ways to go there, for example `35T PF 68207 40683`, `35N 668208 4540684` or `41°00'44"N 29°00'00"E`. While the panel
 is open, a right click marks a place. Search for a national grid by name or EPSG number to see positions in it as well,
@@ -175,21 +181,24 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 131 KB |
-| `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 132 KB |
-| `index` | Packed Hilbert R-tree | 7 KB |
-| `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
-| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
-| `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 348 KB |
-| `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
-| `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
-| `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 115 KB |
+| `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 123 KB |
+| `index` | Packed Hilbert R-tree | 6 KB |
+| `formats` | GeoJSON, WKB and WKT, reading and writing | 48 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 335 KB |
+| `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 56 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 314 KB |
+| `charts` | Nautical charts in the format S-57 with their updates, drawn in the manner of ship displays. Optional | 152 KB |
+| `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 62 KB |
+| `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 63 KB, and 1.9 MB for mil-sym-java |
+| `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 37 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 260 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 479 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
+
+The JARs have no names of local variables, which only a debugger inside the library would show. Line numbers are there.
 
 ## How it works
 
@@ -338,6 +347,34 @@ service.features(type, Bounds(26.0, 36.0, 45.0, 42.0), limit = 100)   // without
 - `open` takes headers, for example to sign in. In a browser, the server must allow other websites to use it (CORS), and
   a page with https can only use servers with https.
 - `MapView.visibleArea()` gives the longitudes and latitudes on the screen, for sources of your own.
+
+## Nautical charts
+
+The optional `charts` module reads electronic navigational charts in the format S-57, and draws them.
+
+```kotlin
+val cell = S57.read(baseFile, listOf(update1, update2))      // the bytes of US5NYCDF.000, .001 and .002
+cell.features.filter { it.type == "WRECKS" }.map { it.number("VALSOU") }    // without a map
+
+val charts = ChartLayer(AwtLabelFont(font), pixelScale)      // in the browser: CanvasLabelFont
+charts.cells = listOf(cell)
+charts.settings = ChartSettings(ChartPalette.DUSK, ChartDetail.STANDARD, safetyDepth = 8.0, shallowDepth = 4.0)
+scene.addShapes(charts.shapes, 0)                // a ShapeLayer like any other, here under the rest
+charts.update(scene.view, nowMillis)             // before each frame
+
+charts.featuresAt(scene, x, y, 8f).map { ChartNames.type(it.feature.type) }     // what a click hits
+```
+
+- **It follows S-52, the standard for ship displays, in a simpler form**: the same colours of the water around the safety
+  depth, a bold safety contour, and dangers that stand out where the ship can go. The symbols are our own drawings.
+- **Many charts at once.** A more detailed chart lies above the others. Each is shown when the map is close enough for it, and as a
+  frame before that. Where symbols or soundings crowd, the most important ones stay, and of soundings the least depth.
+- The work is divided over many frames, so the map goes on moving while charts are drawn.
+- Tested with 60 charts of NOAA: all 48,000 objects are the same as GDAL reads them, updates included.
+- It can't read encrypted charts (S-63), and it doesn't show how good the positions are or which objects belong together.
+- **Not for navigation.** It doesn't replace an approved system.
+
+`ShapeLayer.marks` puts such symbols, texts and short lines on any map. They keep their size on the screen.
 
 ## Terrain
 

@@ -191,7 +191,8 @@ internal class FeaturePanel(private val services: FeatureServices, private val f
         }
     }
 
-    private companion object {
+    /** The look of a panel, for others beside the map as well. */
+    companion object {
         const val SEARCH_FROM = 8
         val PANEL = Color(0x122835)
         val FIELD = Color(0x0B1A24)

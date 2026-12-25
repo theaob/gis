@@ -152,15 +152,17 @@ internal fun Demo.openFile(args: Array<String>) {
 }
 
 /**
- * Opens a map file, or DTED files. A folder can have any number of DTED files, also in folders
+ * Opens a map file, or DTED files and nautical charts. A folder can have any number of those, also in folders
  * inside it. Returns what went wrong, or an empty text.
  */
 internal fun Demo.openFiles(files: List<File>): String {
     val terrain = files.flatMap { it.walk() }.filter { Terrain.isDted(it.name) }.distinct().sorted()
     if (terrain.isNotEmpty()) terrain(terrain.map { it.name to FileSource(it) }, "")
-    val map = files.firstOrNull { it.isFile && !Terrain.isDted(it.name) }
+    val charts = files.flatMap { it.walk() }.filter { it.isFile && (Charts.isChart(it.name) || Charts.isZip(it.name)) }.distinct()
+    if (charts.isNotEmpty()) this.charts.open(charts.map { it.name to FileSource(it) })
+    val map = files.firstOrNull { it.isFile && !Terrain.isDted(it.name) && it !in charts }
     if (map != null) background.open(map.name, FileSource(map))
-    return if (terrain.isEmpty() && map == null) "${files.joinToString()} has no DTED files" else ""
+    return if (terrain.isEmpty() && charts.isEmpty() && map == null) "${files.joinToString()} has no DTED files or charts" else ""
 }
 
 private fun Demo.terrain(files: List<Pair<String, ByteSource>>, credit: String) {
@@ -202,7 +204,7 @@ internal fun Demo.nextBackground(pixelRatio: Float) =
 internal fun Demo.describe(): String =
     listOf("$itemCount items", "${feed.updatesPerSecond} updates/s each", projectionName,
         activeTool?.status.orEmpty(),
-        background.name, background.attribution, background.problem, terrain.credit, terrain.problem)
+        background.name, background.attribution, background.problem, terrain.credit, terrain.problem, charts.problem)
         .filter { it.isNotEmpty() && it != "None" }.joinToString(", ")
 
 /** Milliseconds since the program started. */

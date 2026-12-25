@@ -10,6 +10,8 @@ cp site/index.html logo/logo-on-dark.svg logo/icon-small.svg logo/icon-touch.png
 cp "$web"/index.html "$web"/*.mjs "$web"/*.css "$web"/*.wasm "$web"/icons.svg "$web"/icon-small.svg "$web"/icon-touch.png "$web"/land.geojson "$web"/epsg.txt build/site/demo/
 # The DTED files that the demo loads when someone chooses to see terrain.
 cp -R "$web/terrain" "$web/dted0" build/site/demo/
+# The nautical chart that the demo shows as an example.
+cp -R "$web/charts" build/site/demo/
 # The tiles of the Blue Marble, which the demo also loads only when it shows them.
 cp -R "$web/bluemarble" build/site/demo/
 # The military symbols, which the demo loads by itself after the map.

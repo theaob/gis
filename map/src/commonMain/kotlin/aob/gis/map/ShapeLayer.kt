@@ -64,6 +64,18 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
     public var textBackgroundRgb: Int = 0x0B1A24
     public var textBackgroundOpacity: Float = 0.7f
 
+    /**
+     * Pictures and texts of a fixed size, above the shapes of the layer. They are not shapes: they have no number, and
+     * [MapScene.shapeAt] does not find them. Each frame works out where they are, so keep it to some thousands.
+     */
+    public var marks: List<Mark> = emptyList()
+        set(value) {
+            field = value
+            areMarksPlaced = false
+        }
+    private var areMarksPlaced = false
+    private var markPainter: MarkPainter? = null
+
     /** Goes up with each change, so that an app can tell when to update a list or save. */
     public var version: Int = 0
         private set
@@ -127,6 +139,15 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         return true
     }
 
+    /** Takes several shapes away, faster than one by one. */
+    public fun removeAll(ids: Collection<Int>) {
+        val gone = ids.mapNotNullTo(HashSet()) { byId.remove(it) }
+        val first = entries.indexOfFirst { it in gone }
+        if (first < 0) return
+        entries.removeAll { it in gone }
+        moved(first)
+    }
+
     public fun clear() {
         entries.clear()
         byId.clear()
@@ -177,6 +198,33 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         tessellator = ShapeTessellator(projection, grid)
         for (entry in entries) entry.isStale = true
         hasStale = true
+        areMarksPlaced = false
+        markPainter = null
+    }
+
+    /** Works out where the marks are in the projection. */
+    private fun placeMarks() {
+        areMarksPlaced = true
+        val projection = checkNotNull(projection) { "The layer is not on a map" }
+        val grid = checkNotNull(grid)
+        val places = DoubleArray(4 * marks.size)
+        for (i in marks.indices) {
+            val mark = marks[i]
+            places[4 * i] = mark.longitude
+            places[4 * i + 1] = mark.latitude
+            places[4 * i + 2] = mark.longitude
+            places[4 * i + 3] = mark.latitude + NORTH_STEP
+        }
+        projection.forward(places, 0, places, 0, 2 * marks.size)
+        for (i in marks.indices) {
+            val mark = marks[i]
+            mark.isPlaced = (0..3).none { places[4 * i + it].isNaN() }
+            if (!mark.isPlaced) continue
+            mark.unitsX = WorldGrid.wrap(grid.toUnitsX(places[4 * i]))
+            mark.unitsY = round(grid.toUnitsY(places[4 * i + 1])).toInt()
+            mark.northX = WorldGrid.wrap(grid.toUnitsX(places[4 * i + 2]))
+            mark.northY = round(grid.toUnitsY(places[4 * i + 3])).toInt()
+        }
     }
 
     /** Brings [records] up to date with the shapes. */
@@ -482,8 +530,13 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
     internal fun buildTexts(scene: MapScene, place: ScreenPlacement) {
         quadCount = 0
         for (entry in entries) entry.symbol?.let { addPictures(entry, it, scene, place) }
-        if (font == null) return
-        val glyphs = glyphs ?: GlyphCache(font, scene.icons).also { glyphs = it }
+        val glyphs = glyphs ?: font?.let { GlyphCache(it, scene.icons) }.also { glyphs = it }
+        if (marks.isNotEmpty()) {
+            if (!areMarksPlaced) placeMarks()
+            val painter = markPainter ?: MarkPainter(scene, font, glyphs).also { markPainter = it }
+            painter.paint(marks, place, pixelScale, pictures, ::addTurnedQuad)
+        }
+        if (font == null || glyphs == null) return
         for (entry in entries) entry.symbol?.let { addSymbolTexts(entry, it, scene, place, font, glyphs) }
         val halfWidth = scene.view.width / 2f
         val halfHeight = scene.view.height / 2f
@@ -652,6 +705,9 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
 
         /** Half the size of an arrowhead is at most this many line widths. */
         private const val ARROW_REACH = 4f
+
+        /** Degrees from a mark to the place that tells where north is. */
+        private const val NORTH_STEP = 0.003
 
         /** Pixels around the place of a text that belong to it. */
         private const val TEXT_REACH = 12f

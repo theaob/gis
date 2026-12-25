@@ -66,6 +66,7 @@ private fun open(args: Array<String>) {
     val tactical = TacticalPanel(demo) { map.requestFocusInWindow() }
     val features = FeaturePanel(demo.services) { map.requestFocusInWindow() }
     val coordinates = CoordinatesPanel(demo.coordinates) { map.requestFocusInWindow() }
+    val charts = ChartPanel(demo.charts) { map.requestFocusInWindow() }
     val mapSide = JPanel(BorderLayout()).apply {
         minimumSize = Dimension(0, 0)
         add(JPanel(BorderLayout()).apply {
@@ -73,7 +74,10 @@ private fun open(args: Array<String>) {
                 add(layers, BorderLayout.WEST)
                 add(tactical, BorderLayout.EAST)
             }, BorderLayout.WEST)
-            add(features)
+            add(JPanel(BorderLayout()).apply {
+                add(features, BorderLayout.WEST)
+                add(charts, BorderLayout.EAST)
+            })
             add(JPanel(BorderLayout()).apply {
                 add(coordinates, BorderLayout.WEST)
                 add(debug, BorderLayout.EAST)
@@ -121,7 +125,7 @@ private fun open(args: Array<String>) {
             }
         }
     }
-    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, layers, features, coordinates, startMeasuring) { map.requestFocusInWindow() }
+    val tools = MapToolBar(demo, { map.pixelRatio }, list, debug, layers, features, charts, coordinates, startMeasuring) { map.requestFocusInWindow() }
     map.showStatus = tools::showStatus
     map.showSpeed = debug::update
     map.afterFrame = list::continueRefresh
@@ -129,7 +133,7 @@ private fun open(args: Array<String>) {
         add(tools, BorderLayout.NORTH)
         add(split)
     }
-    listenToInput(map, demo, clock, list, features, coordinates, startMeasuring)
+    listenToInput(map, demo, clock, list, features, charts, coordinates, startMeasuring)
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
     frame.setSize(WINDOW_WIDTH, WINDOW_HEIGHT)
     frame.isVisible = true
@@ -318,6 +322,7 @@ private class MapCanvas(
         demo.tools.forEach(MapTool::update)
         demo.terrain.update(started.toInt())
         demo.services.update(started.toInt())
+        demo.charts.update(started.toInt())
         val running = benchmark
         if (running != null) {
             running.frameStarted(started, interval)
@@ -384,7 +389,7 @@ private val TOOL_KEYS = mapOf(
 )
 
 private fun listenToInput(
-    map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, features: FeaturePanel, coordinates: CoordinatesPanel,
+    map: MapCanvas, demo: Demo, clock: Clock, list: ItemListPanel, features: FeaturePanel, charts: ChartPanel, coordinates: CoordinatesPanel,
     startMeasuring: () -> Unit,
 ) {
     val view = demo.scene.view
@@ -419,8 +424,11 @@ private fun listenToInput(
             if (item >= 0) {
                 list.pick(item, event)
                 demo.services.clearPicked()
+                demo.charts.clearPicked()
+            } else if (demo.services.pickAt(event.x * scale, event.y * scale)) {
+                demo.charts.clearPicked()
             } else {
-                demo.services.pickAt(event.x * scale, event.y * scale)
+                demo.charts.pickAt(event.x * scale, event.y * scale)
             }
         }
 
@@ -489,6 +497,7 @@ private fun listenToInput(
                 if (demo.sighting.isActive) demo.sighting.nextMode() else demo.startSighting()
             }
             if (event.keyCode == KeyEvent.VK_F) features.isVisible = !features.isVisible
+            if (event.keyCode == KeyEvent.VK_N) charts.isVisible = !charts.isVisible
             if (event.keyCode == KeyEvent.VK_P) coordinates.isVisible = !coordinates.isVisible
             if (event.keyCode == KeyEvent.VK_X) demo.drawing.addExamples()
             if (event.keyCode == KeyEvent.VK_G) demo.groupItems(demo.scene.clustering == null, map.pixelRatio)
