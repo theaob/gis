@@ -342,7 +342,6 @@ class Charts(
 
         /** For the people who make charts. */
         private val UNINTERESTING = setOf("SCAMIN", "SCAMAX", "SORDAT", "SORIND", "RECDAT", "RECIND", "OBJNAM")
-        private val CHART_NAME = Regex(""".*\.[0-9]{3}""")
 
         private fun plainName(name: String) = name.substringAfterLast('/').substringAfterLast('\\').uppercase()
 
@@ -351,6 +350,9 @@ class Charts(
         private fun isGrid(name: String) = name.endsWith(".h5", ignoreCase = true)
 
         /** True for a chart, its update or a depth grid. The catalogue of a set of charts looks the same, but has none. */
-        fun isChart(name: String): Boolean = isGrid(name) || CHART_NAME.matches(name) && !plainName(name).startsWith("CATALOG")
+        /** The end of a name such as `.000`. */
+        private fun isEdition(end: String) = end.length == 4 && end[0] == '.' && end.drop(1).all { it in '0'..'9' }
+
+        fun isChart(name: String): Boolean = isGrid(name) || isEdition(name.takeLast(4)) && !plainName(name).startsWith("CATALOG")
     }
 }

@@ -252,6 +252,75 @@ class SightingTest {
     }
 
     @Test
+    fun severalAntennasBecomeOne() {
+        fun percent() = Regex("(\\d+) % covered").find(sighting.result)!!.groupValues[1].toInt()
+        fun overlap() = Regex("(\\d+) % by two").find(sighting.result)!!.groupValues[1].toInt()
+        fun names() = sighting.names.map { it.substringBefore(':') }
+        sighting.mode = SightMode.ANTENNA
+        sighting.radius = 10_000.0
+        sighting.targetHeight = 1000.0
+        click(450f, 400f)
+        click(550f, 400f)
+        sighting.addTarget()
+        click(200f, 200f)
+        sighting.mode = SightMode.VIEWSHED
+        click(800f, 700f)
+        waitFor { layers("Antenna").size == 3 }
+
+        sighting.merge(listOf(1, 0, 3))
+        assertEquals(listOf("Merged 1", "Antenna 1", "Antenna 2", "Antenna 3", "Viewshed 1"), names(), "a viewshed can't be merged")
+        assertTrue(sighting.isMerged && sighting.isPart(1) && sighting.isPart(2) && !sighting.isPart(3))
+        assertEquals(listOf(0, 3), sighting.mergeable)
+        assertEquals(listOf(1000.0, 2000.0), sighting.targets.map { it.height }, "the altitudes of both")
+        assertEquals(2, sighting.targets.map { it.rgb }.toSet().size)
+        waitFor { "by two or more" in sighting.result && layers("Merged").size == 1 && layers("Antenna").size == 1 }
+        assertContains(sighting.result, "2 antennas together")
+        val together = percent()
+        val both = overlap()
+        assertTrue(both in 1 until together, sighting.result)
+        sighting.showsOverlap = true
+        val before = layers("Merged").single()
+        waitFor { layers("Merged").singleOrNull().let { it != null && it != before } }
+
+        // A part can still be changed, and the merged one follows.
+        sighting.select(2)
+        assertContains(sighting.result, "Part of Merged 1")
+        assertEquals(2, sighting.targets.size)
+        sighting.isFixed = true
+        sighting.beamWidth = 10.0
+        sighting.select(0)
+        waitFor { overlap() < both }
+        assertTrue(sighting.down(550f, 400f, 8f))
+        sighting.move(900f, 600f)
+        sighting.up(900f, 600f)
+        sighting.select(0)
+        waitFor { overlap() == 0 }
+
+        // The next click makes an antenna on its own, with the numbers of the last one.
+        click(300f, 700f)
+        assertEquals(10.0, sighting.beamWidth)
+        assertEquals(6, sighting.names.size)
+        demo.press(ToolKey.UNDO)
+
+        // All three become one, and taking one out leaves the other two.
+        sighting.merge(listOf(0, 3))
+        assertEquals(listOf("Merged 1", "Antenna 1", "Antenna 2", "Antenna 3", "Viewshed 1"), names())
+        assertTrue(sighting.isPart(3))
+        waitFor { "3 antennas together" in sighting.result && layers("Antenna").isEmpty() }
+        sighting.split(1)
+        assertEquals(listOf("Merged 1", "Antenna 2", "Antenna 3", "Antenna 1", "Viewshed 1"), names())
+        sighting.remove(1)
+        assertEquals(listOf("Antenna 3", "Antenna 1", "Viewshed 1"), names(), "one alone is not merged")
+        repeat(2) { demo.press(ToolKey.UNDO) }
+        waitFor { "3 antennas together" in sighting.result }
+        sighting.split(0)
+        assertEquals(listOf("Antenna 1", "Antenna 2", "Antenna 3", "Viewshed 1"), names())
+        waitFor { layers("Merged").isEmpty() && layers("Antenna").size == 3 }
+        demo.press(ToolKey.UNDO)
+        assertTrue(sighting.isMerged)
+    }
+
+    @Test
     fun theResultFollowsThePointer() {
         sighting.mode = SightMode.VIEWSHED
         sighting.radius = 20_000.0

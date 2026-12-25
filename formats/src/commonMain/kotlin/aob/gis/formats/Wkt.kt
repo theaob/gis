@@ -4,6 +4,7 @@ import aob.gis.geometry.GeometryBatch
 import aob.gis.geometry.GeometryBuilder
 import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
+import aob.gis.text.toNumberOrNull
 
 /**
  * Reads and writes well-known text (WKT).
@@ -159,7 +160,7 @@ private class WktReader(private val text: String, private val builder: GeometryB
         while (position < text.length && (startsNumber(text[position]) || text[position] == 'e' || text[position] == 'E')) {
             position++
         }
-        return text.substring(start, position).toDoubleOrNull() ?: fail("expected a number")
+        return text.substring(start, position).toNumberOrNull() ?: fail("expected a number")
     }
 
     private fun startsNumber(char: Char) = char in '0'..'9' || char == '-' || char == '+' || char == '.'

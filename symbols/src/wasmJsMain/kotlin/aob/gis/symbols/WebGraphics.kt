@@ -5,6 +5,7 @@ package aob.gis.symbols
 import aob.gis.map.SymbolDrawing
 import aob.gis.map.SymbolPicture
 import aob.gis.map.readPicture
+import aob.gis.text.toNumber
 import kotlin.math.roundToInt
 
 // The part of mil-sym-ts that draws lines and areas.
@@ -14,7 +15,7 @@ internal fun readGraphicTypes(library: JsAny, standard: SymbolStandard): List<Gr
         val parts = line.split('\t')
         GraphicBuilder.type(
             standard, parts[0], parts[1], parts[2], parts[3], parts[4].toInt(), parts[5].toInt(),
-            parts[6].toDouble().coerceAtMost(Int.MAX_VALUE.toDouble()).toInt(), parts[7].split(','),
+            parts[6].toNumber().coerceAtMost(Int.MAX_VALUE.toDouble()).toInt(), parts[7].split(','),
         )
     }
 

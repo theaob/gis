@@ -105,6 +105,34 @@ class ItemTableTest {
     }
 
     @Test
+    fun rangesAreReadAsByRegularExpressions() {
+        val number = """([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))"""
+        val comparison = Regex("""(>=|<=|>|<|=)?\s*$number""")
+        val range = Regex("""$number\s*(?:\.\.|-|–|to)\s*$number""")
+        val random = Random(1)
+        val pieces = listOf(">", "=", "<", "5", "12", "5", ".", "..", "-", "–", "+", " ", " ", "to", "e")
+        repeat(100_000) {
+            val text = List(random.nextInt(1, 7)) { pieces.random(random) }.joinToString("").trim()
+            val read = Filter.parseRange(text)
+            val single = comparison.matchEntire(text)?.groupValues
+            val two = range.matchEntire(text)?.groupValues?.drop(1)?.map { it.toDouble() }?.sorted()
+            when {
+                single != null -> {
+                    val value = single[2].toDouble()
+                    val expected = when (single[1].take(1)) {
+                        ">" -> listOf(value, Double.POSITIVE_INFINITY)
+                        "<" -> listOf(Double.NEGATIVE_INFINITY, value)
+                        else -> listOf(value, value)
+                    }
+                    assertEquals(expected, listOf(read?.from, read?.to), text)
+                    assertEquals(single[1] !in listOf(">", "<"), read!!.includesFrom && read.includesTo, text)
+                }
+                else -> assertEquals(two, read?.let { listOf(it.from, it.to) }, text)
+            }
+        }
+    }
+
+    @Test
     fun rangesAreReadAsPeopleTypeThem() {
         fun accepts(text: String, vararg values: Double) =
             assertNotNull(Filter.parseRange(text), text).let { range -> values.map(range::accepts) }

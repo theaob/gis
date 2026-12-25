@@ -1,6 +1,7 @@
 package aob.gis.charts
 
 import aob.gis.geometry.Bounds
+import aob.gis.text.toNumberOrNull
 
 /** What the place of a [ChartFeature] is made of. */
 public enum class ChartGeometry { NONE, POINT, SOUNDINGS, LINE, AREA }
@@ -73,7 +74,7 @@ public class ChartFeature internal constructor(
     public operator fun get(attribute: String): String? = attributes[attribute]?.takeIf { it.isNotEmpty() }
 
     /** An attribute as a number, or null if it is not known. */
-    public fun number(attribute: String): Double? = this[attribute]?.trim()?.toDoubleOrNull()
+    public fun number(attribute: String): Double? = this[attribute]?.toNumberOrNull()
 
     /** The numbers of a list, such as the colours from top to bottom. */
     internal fun list(attribute: String): List<Int> = this[attribute]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()

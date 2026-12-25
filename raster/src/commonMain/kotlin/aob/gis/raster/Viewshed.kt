@@ -141,14 +141,14 @@ public class Viewshed private constructor(
         val target = targetHeight.toFloat()
         var count = 0
         for (y in -reach..reach) for (x in -reach..reach) {
-            if (isInside(x, y) && sight((reach - y) * size + x + reach, target, reference) == sight) count++
+            if (isInside(x, y) && sight(cell(x, y), target, reference) == sight) count++
         }
         return count * cellSize * cellSize
     }
 
     /** A picture of it for a [aob.gis.map.RasterLayer]. */
     public fun picture(targetHeight: Double = 0.0, style: ViewshedStyle = ViewshedStyle()): ViewshedPicture =
-        ViewshedPicture(this, listOf(targetHeight to style.visible), HeightReference.GROUND, style.hidden)
+        ViewshedPicture(this, JointPicture(listOf(this), listOf(targetHeight to listOf(style.visible)), HeightReference.GROUND, style.hidden))
 
     /**
      * A picture for several heights at once. Each place has the colour of the lowest target that can be
@@ -156,19 +156,22 @@ public class Viewshed private constructor(
      */
     public fun picture(
         targets: List<ViewshedTarget>, reference: HeightReference = HeightReference.GROUND, style: ViewshedStyle = ViewshedStyle(),
-    ): ViewshedPicture {
-        require(targets.isNotEmpty()) { "A picture needs at least one target" }
-        return ViewshedPicture(this, targets.sortedBy { it.height }.map { it.height to it.pixel }, reference, style.hidden)
+    ): ViewshedPicture = ViewshedPicture(this, JointViewshed(listOf(this)).picture(targets, reference, style))
+
+    /** Whether a cell lies inside the radius and the sides of the beam. @param x cells to the east, and [y] to the north. */
+    internal fun isInside(x: Int, y: Int): Boolean {
+        val square = x.toDouble() * x + y.toDouble() * y
+        return square * cellSize * cellSize <= radius * radius && beam.covers(x, y)
     }
 
-    internal fun isInside(x: Int, y: Int) = beam.covers(x, y) && hypot(x.toDouble(), y.toDouble()) * cellSize <= radius
+    internal fun cell(x: Int, y: Int) = (reach - y) * size + reach + x
 
-    private fun cellAt(longitude: Double, latitude: Double): Int {
+    internal fun cellAt(longitude: Double, latitude: Double): Int {
         val way = Geodesic.between(this.longitude, this.latitude, longitude, latitude)
         if (!(way.distance <= radius)) return -1
         val x = floor(way.distance * sin(way.bearing * PI / 180) / cellSize + 0.5).toInt()
         val y = floor(way.distance * cos(way.bearing * PI / 180) / cellSize + 0.5).toInt()
-        return if (beam.covers(x, y)) (reach - y) * size + reach + x else -1
+        return if (beam.covers(x, y)) cell(x, y) else -1
     }
 
     public companion object {
@@ -286,7 +289,7 @@ public class Viewshed private constructor(
  * @param slice how long it works between two breaks. If the others take longer than that, for example to
  *   draw a slow map, the work gets as much time as they do, but not so much that the page stands still.
  */
-private class Breaks(private val slice: Duration) {
+internal class Breaks(private val slice: Duration) {
     private var length = slice
     private var start = TimeSource.Monotonic.markNow()
 

@@ -3,6 +3,8 @@ package aob.gis.epsg
 import aob.gis.geometry.Bounds
 import aob.gis.projection.DatumShift
 import aob.gis.projection.Ellipsoid
+import aob.gis.text.toNumber
+import aob.gis.text.toNumberOrNull
 import kotlin.math.abs
 
 /**
@@ -45,7 +47,7 @@ public class EpsgRegister private constructor(
             var last = 0.0
             return plain().let { values ->
                 DoubleArray(values.size) {
-                    if (values[it].isNotEmpty()) last = values[it].toDouble()
+                    if (values[it].isNotEmpty()) last = values[it].toNumber()
                     last
                 }
             }
@@ -98,7 +100,7 @@ public class EpsgRegister private constructor(
             val (radius, flattening) = ellipsoids[i]
             val base = bases[i].toInt()
             numbers[i] to Datum(
-                datumNames[i], Ellipsoid(radius.toDouble(), flattening.toDouble()), meridians[i], if (base == 0) numbers[i] else base,
+                datumNames[i], Ellipsoid(radius.toNumber(), flattening.toNumber()), meridians[i], if (base == 0) numbers[i] else base,
             )
         }
 
@@ -129,8 +131,8 @@ public class EpsgRegister private constructor(
         val values = columns.filled()
         val shifts = shiftCodes.indices.map { i ->
             Shift(
-                shiftCodes[i].toInt(), numbers[from[i]], numbers[to[i].toInt()], accuracies[i].toDoubleOrNull(),
-                allAreas[allAreas.size - shiftCodes.size + i], values[i].split(',').map(String::toDouble),
+                shiftCodes[i].toInt(), numbers[from[i]], numbers[to[i].toInt()], accuracies[i].toNumberOrNull(),
+                allAreas[allAreas.size - shiftCodes.size + i], values[i].split(',').map(String::toNumber),
             )
         }
         shiftsFrom = shifts.groupBy { it.from }

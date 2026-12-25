@@ -1,5 +1,6 @@
 package aob.gis.formats
 
+import aob.gis.text.toNumber
 import kotlin.math.abs
 
 /** Reads JSON straight from UTF-8 bytes, without building a tree first. */
@@ -174,7 +175,7 @@ internal class JsonReader(private val bytes: ByteArray, var position: Int = 0) {
             val value = divideExactly(digits, POWERS_OF_TEN[-power])
             if (!value.isNaN()) return if (negative) -value else value
         }
-        return bytes.decodeToString(start, position).toDouble()
+        return bytes.decodeToString(start, position).toNumber()
     }
 
     /**

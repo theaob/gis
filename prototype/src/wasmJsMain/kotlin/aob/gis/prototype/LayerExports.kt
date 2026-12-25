@@ -19,7 +19,7 @@ fun layerList(): String {
             list.number(layer), layer.name.replace('\t', ' ').replace('\n', ' '), if (layer.isVisible) 1 else 0,
             (layer.opacity * 100).roundToInt(), list.firstZoom(layer) ?: 0, list.lastZoom(layer) ?: 0,
             if (list.isShown(layer)) 1 else 0, if (layer in list.added) 1 else 0,
-            list.added[layer]?.note?.invoke().orEmpty().replace(Regex("\\s+"), " "),
+            inOneLine(list.added[layer]?.note?.invoke().orEmpty()),
         ).joinToString("\t")
     }
 }

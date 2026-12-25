@@ -5,6 +5,7 @@ package aob.gis.prototype
 import aob.gis.drawing.DrawingTool
 import aob.gis.map.FillPattern
 import aob.gis.map.LineDash
+import aob.gis.text.toNumber
 
 /* The functions that drawing.mjs calls. */
 
@@ -72,10 +73,10 @@ fun setDrawingText(text: String): Unit = drawing.changeText(text)
 fun setDrawingStyle(part: String, value: String): Unit = drawing.changeStyle { style ->
     when (part) {
         "line" -> style.copy(lineRgb = value.toInt(16))
-        "width" -> style.copy(lineWidth = value.toFloat())
+        "width" -> style.copy(lineWidth = value.toNumber().toFloat())
         "dash" -> style.copy(dash = LineDash.valueOf(value))
         "fill" -> style.copy(fillRgb = value.toInt(16))
-        "opacity" -> style.copy(fillOpacity = value.toFloat())
+        "opacity" -> style.copy(fillOpacity = value.toNumber().toFloat())
         "pattern" -> style.copy(fillPattern = FillPattern.valueOf(value))
         else -> style
     }

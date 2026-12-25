@@ -7,6 +7,7 @@ import aob.gis.projection.Equirectangular
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.WebMercator
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -28,6 +29,17 @@ class CoordinatesTest {
     }
 
     private fun row(name: String) = coordinates.rows().first { it.first == name }.second
+
+    @Test
+    fun twoNumbersAreReadAsByARegularExpression() {
+        val pattern = Regex("(-?[0-9]+(?:[.,][0-9]+)?)(?:[;,]?\\s+|[;,])(-?[0-9]+(?:[.,][0-9]+)?)")
+        val random = Random(1)
+        repeat(200_000) {
+            val text = List(random.nextInt(1, 9)) { listOf("1", "23", ".", ",", ",", ";", " ", " ", "-").random(random) }.joinToString("").trim()
+            val expected = pattern.matchEntire(text)?.groupValues?.drop(1)?.map { it.replace(',', '.').toDouble() }
+            assertEquals(expected, Coordinates.twoNumbers(text), text)
+        }
+    }
 
     @Test
     fun goesToPositionsInEveryNotation() {

@@ -26,6 +26,8 @@ const STYLE = `
   #sighting li button:first-child::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--color); border: 1px solid #0b1a24; }
   #sighting li span { margin-left: auto; font-variant-numeric: tabular-nums; }
   #sighting li button:last-child { width: 36px; padding: 0; }
+  #sighting li input { margin: 7px 8px; }
+  #sighting li.part { padding-left: 18px; }
   #sighting fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
   #sighting legend { padding: 0 0 8px; }
   #sighting .target { display: flex; align-items: center; gap: 8px; }
@@ -75,20 +77,22 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
       `<button data-mode="${id}">${name}</button>`).join("")}</div>
     <p class="hint"></p>
     <ul aria-label="Analyses on the map" hidden></ul>
+    <div class="row merging"><button data-merge>Merge ticked antennas</button><button data-split></button></div>
     <p class="result" role="status"></p>
+    <label data-merged>Stronger where several cover <input data-value="overlap" type="checkbox"></label>
     <label data-for="VIEWSHED ANTENNA">Follow the mouse <input data-value="follows" type="checkbox"></label>
-    <label data-for="ANTENNA">Antenna <select data-value="fixed"><option value="">Rotating, full circle</option><option value="fixed">Fixed, one sector</option></select></label>
-    <label data-for="LINE VIEWSHED ANTENNA"><span class="who"></span> <input data-value="observer" type="number" min="0" step="any"></label>
+    <label data-for="ANTENNA" data-own>Antenna <select data-value="fixed"><option value="">Rotating, full circle</option><option value="fixed">Fixed, one sector</option></select></label>
+    <label data-for="LINE VIEWSHED ANTENNA" data-own><span class="who"></span> <input data-value="observer" type="number" min="0" step="any"></label>
     <label data-for="LINE VIEWSHED">Target above ground, m <input data-value="target" type="number" min="0" step="any"></label>
-    <fieldset data-for="ANTENNA"><legend>Target altitudes, m</legend>
+    <fieldset data-for="ANTENNA" data-shared><legend>Target altitudes, m</legend>
       <div class="targets"></div>
       <div class="row"><select data-value="sea" aria-label="Altitudes are measured from"><option value="">Above ground</option><option value="sea">Above sea level</option></select><button data-add>Add</button></div>
     </fieldset>
-    <label data-for="VIEWSHED ANTENNA">Radius, km <input data-value="radius" type="number" min="0.1" max="500" step="any"></label>
+    <label data-for="VIEWSHED ANTENNA" data-own>Radius, km <input data-value="radius" type="number" min="0.1" max="500" step="any"></label>
     <label data-for="ANTENNA" data-fixed>Direction, ° from north <input data-value="bearing" type="number" step="any"></label>
     <label data-for="ANTENNA" data-fixed>Beam width, ° <input data-value="width" type="number" min="0.1" max="360" step="any"></label>
-    <label data-for="ANTENNA">Lowest beam angle, ° <input data-value="lowest" type="number" min="-90" max="90" step="any"></label>
-    <label data-for="ANTENNA">Highest beam angle, ° <input data-value="highest" type="number" min="-90" max="90" step="any"></label>
+    <label data-for="ANTENNA" data-own>Lowest beam angle, ° <input data-value="lowest" type="number" min="-90" max="90" step="any"></label>
+    <label data-for="ANTENNA" data-own>Highest beam angle, ° <input data-value="highest" type="number" min="-90" max="90" step="any"></label>
     <label data-for="LINE VIEWSHED">Seen by <select data-value="radar"><option value="">Eye or camera</option><option value="radar">Radar</option></select></label>
     <div class="row"><button data-key="UNDO">Undo</button><button data-key="REDO">Redo</button><button data-clear>Clear all</button></div>`;
   parent.append(panel);
@@ -107,6 +111,13 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
   all("[data-key]").forEach(key => key.onclick = () => map.sightingKey(key.dataset.key));
   one("[data-clear]").onclick = () => map.clearSightings();
   field("follows").onchange = event => map.followSightingPointer(event.target.checked);
+  field("overlap").onchange = event => map.showSightingOverlap(event.target.checked);
+  one("[data-merge]").onclick = () => {
+    map.mergeSightings([...ticked].join());
+    ticked.clear();
+    listed = "";
+  };
+  one("[data-split]").onclick = () => map.splitSighting(JSON.parse(map.sightingState()).selected);
   one("[data-add]").onclick = () => map.addSightingTarget();
   field("sea").onchange = event => map.measureSightingFromSea(event.target.value === "sea");
   field("radar").onchange = event => map.chooseSightingRadar(event.target.value === "radar");
@@ -171,18 +182,33 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
 
   const list = one("ul");
   let listed = "";
+  /** The antennas to merge, by their place in the list. */
+  const ticked = new Set();
   /** One row for each analysis, with a button that selects it and one that removes it. */
   function showList(analyses, selected) {
     list.hidden = !analyses.length;
-    const names = analyses.map(({ name, color }) => name + color).join();
+    const names = analyses.map(({ name, color, kind }) => name + color + kind).join();
+    const canMerge = ({ kind }) => ["antenna", "merged"].includes(kind);
+    const areSeveral = analyses.filter(canMerge).length > 1;
     if (names !== listed) {
+      // Another analysis can have the place now.
+      const last = [...list.children].filter((row, index) => ticked.has(index)).map(row => row.dataset.name);
+      ticked.clear();
       listed = names;
-      list.replaceChildren(...analyses.map(({ name, color }, index) => {
-        const row = document.createElement("li");
-        row.innerHTML = `<button>${name}<span></span></button><button aria-label="Remove ${name}" title="Remove">×</button>`;
+      list.replaceChildren(...analyses.map((analysis, index) => {
+        const { name, color, kind } = analysis, row = document.createElement("li");
+        const isTickable = areSeveral && canMerge(analysis);
+        if (isTickable && last.includes(name)) ticked.add(index);
+        row.className = kind;
+        row.dataset.name = name;
+        row.innerHTML = `<button>${name}<span></span></button>${isTickable ? `<input type="checkbox" aria-label="Merge ${name}" title="Merge" ${ticked.has(index) ? "checked" : ""}>` : ""}<button aria-label="Remove ${name}" title="Remove">×</button>`;
         row.style.setProperty("--color", color);
         row.firstChild.onclick = () => map.selectSighting(index);
         row.lastChild.onclick = () => map.removeSighting(index);
+        if (isTickable) row.children[1].onchange = event => {
+          event.target.checked ? ticked.add(index) : ticked.delete(index);
+          one("[data-merge]").disabled = ticked.size < 2;
+        };
         return row;
       }));
     }
@@ -193,6 +219,12 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
       choice.setAttribute("aria-pressed", index === selected);
       if (isNew) choice.scrollIntoView({ block: "nearest" });
     });
+    const kind = analyses[selected]?.kind;
+    one("[data-merge]").hidden = !areSeveral;
+    one("[data-merge]").disabled = ticked.size < 2;
+    one("[data-split]").hidden = kind !== "merged" && kind !== "part";
+    one("[data-split]").textContent = kind === "part" ? "Take out" : "Split";
+    one(".merging").hidden = !areSeveral && one("[data-split]").hidden;
   }
 
   function update() {
@@ -200,9 +232,12 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     const text = map.sightingState();
     if (text !== shown) {
       shown = text;
-      const state = JSON.parse(text);
+      const state = JSON.parse(text), kind = state.analyses[state.selected]?.kind;
       all("[data-mode]").forEach(mode => mode.setAttribute("aria-pressed", mode.dataset.mode === state.mode));
-      all("[data-for]").forEach(label => label.hidden = !label.dataset.for.includes(state.mode) || "fixed" in label.dataset && !state.fixed);
+      all("[data-for]").forEach(label => label.hidden = !label.dataset.for.includes(state.mode) || "fixed" in label.dataset && !state.fixed
+        || "own" in label.dataset && kind === "merged" || "shared" in label.dataset && kind === "part");
+      one("[data-merged]").hidden = kind !== "merged";
+      field("overlap").checked = state.overlap;
       one(".who").textContent = `${state.mode === "ANTENNA" ? "Antenna" : "Observer"} above ground, m`;
       one(".hint").textContent = MODES.find(([id]) => id === state.mode)[2];
       // The list and the result need the room.
