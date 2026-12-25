@@ -49,8 +49,8 @@ example from GeoServer, and add what it offers to the map. Click a feature to se
 appear in the same panel, so leave it open. **Layers** tells how many features are shown. The button at the end of a layer's line
 also has **Remove layer**.
 
-**Nautical charts**, or N on the desktop, opens electronic charts in the format S-57: files that end with `.000`, with their
-updates, or ZIP files as chart offices give them out. The desktop also takes folders, and `-Pfile=folder` opens them at the start.
+**Nautical charts**, or N on the desktop, opens electronic charts in the format S-57, or S-101 of the newer S-100: files that end with `.000`, with
+their updates, or ZIP files as chart offices give them out. The desktop also takes folders, and `-Pfile=folder` opens them at the start.
 **Show example** has a small made-up harbour. The charts of the United States are free at
 [NOAA](https://www.charts.noaa.gov/ENCs/ENCs.shtml). Choose colours for day, dusk or night, how much is shown, and the depth that your ship
 needs. Click the chart to see what is there. It is not for navigation.
@@ -188,7 +188,7 @@ python3 -m http.server -d build/site
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 335 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 56 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 314 KB |
-| `charts` | Nautical charts in the format S-57 with their updates, drawn in the manner of ship displays. Optional | 152 KB |
+| `charts` | Nautical charts in the formats S-57 and S-101 with their updates, drawn in the manner of ship displays. Optional | 152 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 62 KB |
 | `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 63 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 37 KB |
@@ -198,7 +198,8 @@ python3 -m http.server -d build/site
 The whole browser prototype, with the Kotlin runtime, is 479 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
-The JARs have no names of local variables, which only a debugger inside the library would show. Line numbers are there.
+The JARs have no names of local variables, which only a debugger inside the library would show, and no notes for the compiler about
+classes that only the library itself uses. Line numbers are there.
 
 ## How it works
 
@@ -350,10 +351,11 @@ service.features(type, Bounds(26.0, 36.0, 45.0, 42.0), limit = 100)   // without
 
 ## Nautical charts
 
-The optional `charts` module reads electronic navigational charts in the format S-57, and draws them.
+The optional `charts` module reads electronic navigational charts in the format S-57, or S-101 of the newer S-100, and
+draws them.
 
 ```kotlin
-val cell = S57.read(baseFile, listOf(update1, update2))      // the bytes of US5NYCDF.000, .001 and .002
+val cell = ChartCell.read(baseFile, listOf(update1, update2))      // the bytes of US5NYCDF.000, .001 and .002
 cell.features.filter { it.type == "WRECKS" }.map { it.number("VALSOU") }    // without a map
 
 val charts = ChartLayer(AwtLabelFont(font), pixelScale)      // in the browser: CanvasLabelFont
@@ -371,6 +373,9 @@ charts.featuresAt(scene, x, y, 8f).map { ChartNames.type(it.feature.type) }     
   frame before that. Where symbols or soundings crowd, the most important ones stay, and of soundings the least depth.
 - The work is divided over many frames, so the map goes on moving while charts are drawn.
 - Tested with 60 charts of NOAA: all 48,000 objects are the same as GDAL reads them, updates included.
+- **S-101 looks and reads the same.** Its features get the short names of S-57, and what S-57 doesn't have keeps its name, such as
+  `MooringArea`. Of S-100, only S-101 can be read, and its rules for drawing are not used: the look is that of S-57. Tried with
+  charts of Saint-Malo from SHOM, which has the same ones in both formats.
 - It can't read encrypted charts (S-63), and it doesn't show how good the positions are or which objects belong together.
 - **Not for navigation.** It doesn't replace an approved system.
 

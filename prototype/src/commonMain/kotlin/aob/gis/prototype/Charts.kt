@@ -8,7 +8,6 @@ import aob.gis.charts.ChartLayer
 import aob.gis.charts.ChartNames
 import aob.gis.charts.ChartPalette
 import aob.gis.charts.ChartSettings
-import aob.gis.charts.S57
 import aob.gis.geometry.Bounds
 import aob.gis.map.LabelFont
 import aob.gis.map.MapScene
@@ -122,7 +121,7 @@ class Charts(
             try {
                 val base = parts["$name.000"] ?: throw ChartException("The file $name.000 is missing, which its updates change")
                 val updates = group.filter { !it.endsWith(".000") }.sorted().map { parts.getValue(it)() }
-                cells += S57.read(base(), updates)
+                cells += ChartCell.read(base(), updates)
             } catch (error: ChartException) {
                 problems += if (name in error.message.orEmpty()) error.message.orEmpty() else "$name: ${error.message}"
             }

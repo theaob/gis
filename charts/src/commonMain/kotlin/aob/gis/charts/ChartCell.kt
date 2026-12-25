@@ -36,12 +36,18 @@ public class ChartCell internal constructor(
     /** True if the cell has data at a place. */
     public fun covers(longitude: Double, latitude: Double): Boolean =
         if (coverage.isEmpty()) bounds.contains(longitude, latitude) else coverage.any { it.contains(longitude, latitude) }
+
+    public companion object {
+        /** Reads a chart in the format S-57 or S-101, whichever it is. See [S57.read]. */
+        public fun read(base: ByteArray, updates: List<ByteArray> = emptyList()): ChartCell =
+            if (S101.isFormatOf(base)) S101.read(base, updates) else S57.read(base, updates)
+    }
 }
 
 /**
  * A thing on a chart, such as a buoy, or an area of one depth range.
  *
- * @property type its short name in S-57, such as `BOYLAT`. [ChartNames] has names for people.
+ * @property type its short name in S-57, such as `BOYLAT`, or the name in S-101 of what S-57 doesn't have. [ChartNames] has names for people.
  * @property attributes values by the short name of the attribute, such as `COLOUR` to `3,1`.
  * @property points `longitude, latitude` of the point or the soundings. Empty for lines and areas.
  * @property depths metres of each sounding.
@@ -60,6 +66,9 @@ public class ChartFeature internal constructor(
     internal val edges: IntArray = IntArray(0),
 ) {
     public val bounds: Bounds = boundsOf(if (rings.isEmpty()) lines + points else rings)
+
+    /** Something else at the same place. */
+    internal fun with(type: String, attributes: Map<String, String>) = ChartFeature(type, attributes, geometry, points, depths, lines, rings, edges)
 
     public operator fun get(attribute: String): String? = attributes[attribute]?.takeIf { it.isNotEmpty() }
 
