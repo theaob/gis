@@ -9,7 +9,6 @@ import aob.gis.raster.BlobSource
 private val charts get() = demo.charts
 private val chartFiles = ArrayList<Pair<String, BlobSource>>()
 
-private fun clean(text: String) = text.replace(Regex("\\s+"), " ")
 
 /** True if a file can have nautical charts in it, by its name. */
 @JsExport
@@ -84,5 +83,5 @@ fun clearChartObjects(): Unit = charts.clearPicked()
 /** What was clicked: a line with the title of each thing, then one per property with name and value. */
 @JsExport
 fun chartObjects(): String = charts.picked.joinToString("\n") { picked ->
-    (listOf(clean(picked.title)) + picked.properties.map { (name, value) -> "${clean(name)}\t${clean(value)}" }).joinToString("\n")
+    (listOf(inOneLine(picked.title)) + picked.properties.map { (name, value) -> "${inOneLine(name)}\t${inOneLine(value)}" }).joinToString("\n")
 }

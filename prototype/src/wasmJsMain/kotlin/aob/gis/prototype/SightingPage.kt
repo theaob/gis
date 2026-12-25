@@ -78,6 +78,19 @@ fun selectSighting(index: Int): Unit = sighting.select(index)
 @JsExport
 fun removeSighting(index: Int): Unit = sighting.remove(index)
 
+/** @param indices of antennas in [sightingState], with commas between them. */
+@JsExport
+fun mergeSightings(indices: String): Unit = sighting.merge(indices.split(',').map { it.toInt() })
+
+/** Takes merged antennas apart, or a single one out of them. */
+@JsExport
+fun splitSighting(index: Int): Unit = sighting.split(index)
+
+@JsExport
+fun showSightingOverlap(on: Boolean) {
+    sighting.showsOverlap = on
+}
+
 @JsExport
 fun clearSightings(): Unit = sighting.clear()
 

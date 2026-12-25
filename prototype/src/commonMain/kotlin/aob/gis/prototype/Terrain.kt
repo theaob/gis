@@ -352,9 +352,8 @@ class Terrain(
             return "${slope.degrees.roundToInt()}° (${slope.percent.roundToInt()}%), facing $direction"
         }
 
-        private val DTED_NAME = Regex(""".*\.dt[0-9]""", RegexOption.IGNORE_CASE)
 
-        fun isDted(name: String): Boolean = DTED_NAME.matches(name)
+        fun isDted(name: String): Boolean = name.dropLast(1).endsWith(".dt", ignoreCase = true) && name.last() in '0'..'9'
 
         /** A part of the Alps in level 1, for more detail. `tools/dted_sample.py` made it. */
         val SAMPLE: List<String> = listOf("e007/n46.dt1")

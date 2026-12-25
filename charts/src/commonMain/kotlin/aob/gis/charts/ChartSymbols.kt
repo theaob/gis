@@ -1,6 +1,8 @@
 package aob.gis.charts
 
 import aob.gis.map.IconImage
+import aob.gis.text.toNumber
+import aob.gis.text.toNumberOrNull
 
 /**
  * The small pictures of a chart. They are our own drawings, after the simplified symbols that people know from ship
@@ -17,7 +19,7 @@ internal object ChartSymbols {
         when (parts[0]) {
             "buoy" -> body(painter, BUOYS[parts[1].toInt()] ?: BUOYS.getValue(4), parts[2], parts[3], colors, isBuoy = true)
             "beacon" -> body(painter, BEACONS[parts[1].toInt()] ?: BEACONS.getValue(1), parts[2], parts[3], colors, isBuoy = false)
-            "top" -> topMark(painter, parts[1].toFloat(), parts[2].toInt(), parts[3], colors)
+            "top" -> topMark(painter, parts[1].toNumber().toFloat(), parts[2].toInt(), parts[3], colors)
             "light" -> painter.area(FLARE, colors.light(parts[1].toInt()), colors.black, 0.8f)
             else -> simple(painter, SIMPLE[name] ?: SIMPLE.getValue("unknown"), colors)
         }
@@ -85,17 +87,17 @@ internal object ChartSymbols {
         for (part in text.split(';')) {
             val words = part.split(' ')
             val head = words[0]
-            val numbers = FloatArray(words.size - 1) { words[it + 1].toFloat() }
+            val numbers = FloatArray(words.size - 1) { words[it + 1].toNumber().toFloat() }
             val points = if (head[0] == 'o') ChartPainter.ellipse(numbers[0], numbers[1], numbers[2], numbers.getOrElse(3) { numbers[2] }) else numbers
             if (head[0] == 'l') {
-                painter.line(points, checkNotNull(colors.letter(head[1])), head.drop(2).toFloatOrNull() ?: 1f)
+                painter.line(points, checkNotNull(colors.letter(head[1])), head.drop(2).toNumberOrNull()?.toFloat() ?: 1f)
             } else {
-                painter.area(points, colors.letter(head[1]), colors.letter(head[2]), head.drop(3).toFloatOrNull() ?: 1f)
+                painter.area(points, colors.letter(head[1]), colors.letter(head[2]), head.drop(3).toNumberOrNull()?.toFloat() ?: 1f)
             }
         }
     }
 
-    private fun figure(text: String) = text.split(' ').map(String::toFloat).toFloatArray()
+    private fun figure(text: String) = text.split(' ').map { it.toNumber().toFloat() }.toFloatArray()
 
     private val FLARE = figure("0 0 3.5 10 6 14 10 16 14 15 16 12 15 7 11 4")
 

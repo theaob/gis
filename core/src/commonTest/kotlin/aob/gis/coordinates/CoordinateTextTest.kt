@@ -1,6 +1,7 @@
 package aob.gis.coordinates
 
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,6 +27,34 @@ class CoordinateTextTest {
         assertPlace("−0 30 0, −0 15 0", -0.25, -0.5)
         assertPlace("41 30 S 29 15 W", -29.25, -41.5)
         assertPlace("41 29", 29.0, 41.0)
+    }
+
+    @Test
+    fun readsTheSameAsRegularExpressions() {
+        val mgrs = Regex("[0-9]{0,2}[A-Z]{3}[0-9]*")
+        val utm = Regex("(?:UTM\\s*)?([0-9]{1,2})\\s*([C-HJ-NP-X])\\s+([0-9]+(?:\\.[0-9]+)?)\\s*M?E?[\\s,;]+([0-9]+(?:\\.[0-9]+)?)\\s*M?N?")
+        val comma = Regex("([0-9]),([0-9])")
+        val token = Regex("[+-]?[0-9]+(?:\\.[0-9]*)?|[NSEW]")
+        val random = Random(1)
+        // Pieces of positions in any order, so that some of them are right.
+        val pieces = listOf("UTM", "35", "7", "N", "T", "I", " ", " ", "  ", "668.5", "1.", ".", ",", ";", "M", "E", "ME", "MN", "+", "-", "S")
+        var found = 0
+        repeat(200_000) {
+            val text = if (it % 2 == 0) {
+                List(random.nextInt(1, 9)) { pieces.random(random) }.joinToString("").trim()
+            } else {
+                listOf("UTM", "35", " ", "N", " ", "500", " ", "M", "E", " ", "41.5", " ", "MN").joinToString("") { piece ->
+                    if (random.nextInt(6) == 0) pieces.random(random) else if (random.nextInt(6) == 0) "" else piece
+                }.trim()
+            }
+            assertEquals(mgrs.matches(text), CoordinateText.isMgrs(text), text)
+            val parts = utm.matchEntire(text)?.groupValues?.drop(1)
+            assertEquals(parts, CoordinateText.utmParts(text), text)
+            assertEquals(comma.findAll(text).map { match -> match.range.first + 1 }.toList(), CoordinateText.decimalCommas(text), text)
+            assertEquals(token.findAll(text).map { match -> match.value }.toList(), CoordinateText.tokens(text), text)
+            if (parts != null) found++
+        }
+        assertTrue(found > 1000, "$found")
     }
 
     @Test

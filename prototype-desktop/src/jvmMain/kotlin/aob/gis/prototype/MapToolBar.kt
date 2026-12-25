@@ -15,6 +15,7 @@ import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.ButtonGroup
 import javax.swing.JButton
+import javax.swing.JCheckBox
 import javax.swing.JColorChooser
 import javax.swing.JComponent
 import javax.swing.JFileChooser
@@ -192,11 +193,13 @@ internal class MapToolBar(
         mode("antenna", "Antenna coverage: click where the antenna stands", SightMode.ANTENNA)
         line.addGap()
         val heights = { sighting.mode != SightMode.PROFILE }
+        // Merged antennas have only altitudes in common.
         val isAntenna = { sighting.mode == SightMode.ANTENNA }
+        val isOwn = { !sighting.isMerged }
         line.addNumber("Observer above ground, m", { sighting.observerHeight }, { heights() && !isAntenna() }) { sighting.observerHeight = it }
-        line.addNumber("Antenna above ground, m", { sighting.observerHeight }, isAntenna) { sighting.observerHeight = it }
+        line.addNumber("Antenna above ground, m", { sighting.observerHeight }, { isAntenna() && isOwn() }) { sighting.observerHeight = it }
         line.addNumber("Target above ground, m", { sighting.targetHeight }, { heights() && !isAntenna() }) { sighting.targetHeight = it }
-        line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode.isArea }) { sighting.radius = it * 1000 }
+        line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode.isArea && isOwn() }) { sighting.radius = it * 1000 }
         val isArea = { sighting.mode.isArea }
         line.add(toggle("follow", "Show the result below the mouse while it moves", { sighting.followsPointer }) {
             sighting.followsPointer = !sighting.followsPointer
@@ -207,9 +210,16 @@ internal class MapToolBar(
         line.addGap()
         line.add(button("undo", "Undo (Z)", { sighting.canUndo }) { sighting.key(ToolKey.UNDO) })
         line.add(button("redo", "Redo (Y)", { sighting.canRedo }) { sighting.key(ToolKey.REDO) })
-        line.add(menu("analyses", "Choose one of the analyses on the map", { sighting.names }, { sighting.selectedIndex }, sighting::select).also {
+        line.add(menu("analyses", "Choose one of the analyses on the map", { sighting.names.mapIndexed { i, name -> if (sighting.isPart(i)) "      $name" else name } }, { sighting.selectedIndex }, sighting::select).also {
             updates += { it.isEnabled = !sighting.isEmpty }
         })
+        line.add(button("merge", "Merge antennas into one analysis", { sighting.mergeable.size > 1 }, ::chooseMerge))
+        line.add(button("split", "Split merged antennas, or take the selected one out", { sighting.isMerged || sighting.isPart(sighting.selectedIndex) }) {
+            sighting.split(sighting.selectedIndex)
+        })
+        line.add(toggle("overlap", "Stronger colours where several of the merged antennas cover the land", { sighting.showsOverlap && sighting.isMerged }) {
+            sighting.showsOverlap = !sighting.showsOverlap
+        }.also { updates += { it.isVisible = sighting.isMerged } })
         line.add(button("delete", "Remove the selected analysis (Delete)", { sighting.selectedIndex >= 0 }) { sighting.key(ToolKey.REMOVE) })
         line.add(button("clear", "Remove all analyses", { !sighting.isEmpty }) { sighting.clear() })
         line.add(JLabel().apply {
@@ -224,6 +234,17 @@ internal class MapToolBar(
         })
         line.add(Box.createHorizontalGlue())
         addAntennaLine()
+    }
+
+    /** Asks which antennas to merge. */
+    private fun chooseMerge() {
+        val sighting = demo.sighting
+        val boxes = sighting.mergeable.associateWith { JCheckBox(sighting.names[it], true) }
+        val answer = JOptionPane.showConfirmDialog(
+            this, arrayOf("Merge these into one analysis:", *boxes.values.toTypedArray()), "Merge antennas", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE,
+        )
+        if (answer == JOptionPane.OK_OPTION) sighting.merge(boxes.filterValues { it.isSelected }.keys.toList())
+        focusMap()
     }
 
     /** One more line for the beam of an antenna, because it needs many numbers. */
@@ -248,9 +269,11 @@ internal class MapToolBar(
         val targets = targetLine().also(::add)
         updates += {
             val isUsed = sighting.isActive && sighting.mode == SightMode.ANTENNA
-            if (line.isVisible != isUsed) {
-                line.isVisible = isUsed
-                targets.isVisible = isUsed
+            val hasBeam = isUsed && !sighting.isMerged
+            val hasTargets = isUsed && !sighting.isPart(sighting.selectedIndex)
+            if (line.isVisible != hasBeam || targets.isVisible != hasTargets) {
+                line.isVisible = hasBeam
+                targets.isVisible = hasTargets
                 revalidate()
             }
         }

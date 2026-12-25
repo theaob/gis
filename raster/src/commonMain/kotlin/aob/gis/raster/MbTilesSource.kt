@@ -6,6 +6,7 @@ import aob.gis.map.TileGrid
 import aob.gis.map.TileSource
 import aob.gis.projection.WebMercator
 import aob.gis.projection.forward
+import aob.gis.text.toNumberOrNull
 
 /**
  * Map pictures from an MBTiles file, for maps without a network. Open one with [open].
@@ -58,7 +59,7 @@ public class MbTilesSource private constructor(
         /** From `west,south,east,north` in degrees. */
         private fun area(text: String?): Bounds {
             val all = WebMercator.bounds
-            val degrees = text?.split(',')?.map { it.trim().toDoubleOrNull() ?: return all }
+            val degrees = text?.split(',')?.map { it.toNumberOrNull() ?: return all }
             if (degrees?.size != 4) return all
             val limit = WebMercator.MAX_LATITUDE
             val corners = WebMercator.forward(

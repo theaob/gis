@@ -1,6 +1,7 @@
 package aob.gis.wfs
 
 import aob.gis.geometry.Bounds
+import aob.gis.text.toNumberOrNull
 
 /** One kind of data that a [WfsService] offers, such as roads or airfields. */
 public class WfsType internal constructor(
@@ -75,9 +76,9 @@ internal class Capabilities(
             val old = element.child("LatLongBoundingBox")?.attributes
             val box = element.child("WGS84BoundingBox")
             val numbers = when {
-                old != null -> listOf("minx", "miny", "maxx", "maxy").map { old[it]?.toDoubleOrNull() }
+                old != null -> listOf("minx", "miny", "maxx", "maxy").map { old[it]?.toNumberOrNull() }
                 box != null -> listOf("LowerCorner", "UpperCorner").flatMap { corner ->
-                    box.child(corner)?.text.orEmpty().split(' ', '\n', '\t').filter { it.isNotEmpty() }.take(2).map { it.toDoubleOrNull() }
+                    box.child(corner)?.text.orEmpty().split(' ', '\n', '\t').filter { it.isNotEmpty() }.take(2).map { it.toNumberOrNull() }
                 }
                 else -> return null
             }

@@ -15,6 +15,7 @@ import aob.gis.map.ShapeSymbol
 import aob.gis.map.SymbolDrawing
 import aob.gis.map.SymbolSketch
 import aob.gis.projection.Geodesic
+import aob.gis.text.toNumberOrNull
 
 /**
  * Draws a [aob.gis.map.Shape] as a line or an area of MIL-STD-2525D or APP-6D. Give it to the shape as its
@@ -90,7 +91,7 @@ public class TacticalGraphic(
             if (count < minPoints || count > maxPoints) return null
         }
         val texts = amplifiers.toMutableMap()
-        val altitudes = texts.remove(Amplifier.ALTITUDE_OR_DEPTH).orEmpty().split(',').mapNotNull { it.trim().toDoubleOrNull() }
+        val altitudes = texts.remove(Amplifier.ALTITUDE_OR_DEPTH).orEmpty().split(',').mapNotNull { it.toNumberOrNull() }
         if (code.identity == Identity.HOSTILE && Amplifier.HOSTILE in type.amplifiers && Amplifier.HOSTILE !in texts) {
             texts[Amplifier.HOSTILE] = "ENY"
         }

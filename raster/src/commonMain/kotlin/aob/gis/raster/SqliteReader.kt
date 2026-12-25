@@ -45,8 +45,16 @@ internal class SqliteReader private constructor(
             }
         }
 
-    private fun constraintColumns(sql: String): List<List<String>> =
-        CONSTRAINT.findAll(sql).map { match -> columnNames("(" + match.groupValues[1] + ")") }.toList()
+    /** The columns of each `PRIMARY KEY (...)` and `UNIQUE (...)`. */
+    private fun constraintColumns(sql: String): List<List<String>> {
+        // All spaces and line breaks become one space, and those before a bracket go.
+        val text = sql.split(' ', '\n', '\r', '\t').filter { it.isNotEmpty() }.joinToString(" ").replace(" (", "(")
+        return text.indices.mapNotNull { at ->
+            val word = CONSTRAINTS.firstOrNull { text.startsWith(it, at, ignoreCase = true) } ?: return@mapNotNull null
+            val end = text.indexOf(')', at)
+            if (end < 0) null else columnNames(text.substring(at + word.length - 1, end + 1))
+        }
+    }
 
     /** Calls [visit] for each row, with the values of the columns. */
     suspend fun scan(root: Int, visit: suspend (rowId: Long, values: List<Any?>) -> Unit) {
@@ -258,7 +266,7 @@ internal class SqliteReader private constructor(
         private const val MAX_PAYLOAD = 1L shl 28
         private const val QUOTES = "\"`['"
         private const val CLOSING_QUOTES = "\"`]'"
-        private val CONSTRAINT = Regex("""(?:primary\s+key|unique)\s*\(([^)]*)\)""", RegexOption.IGNORE_CASE)
+        private val CONSTRAINTS = listOf("primary key(", "unique(")
 
         suspend fun open(source: ByteSource): SqliteReader {
             val notSqlite = "This is not an SQLite file, which MBTiles must be"

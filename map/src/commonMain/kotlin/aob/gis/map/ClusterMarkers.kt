@@ -1,5 +1,7 @@
 package aob.gis.map
 
+import aob.gis.text.toNumber
+
 /**
  * Turns the groups of an [ItemClustering] into shapes for the graphics card. Every shape is a line
  * with round ends: a disc is a line without length, and digits are drawn stroke by stroke, so
@@ -95,6 +97,6 @@ internal class ClusterMarkers {
             "1.3 3.2 0.4 3.8 0.2 4.7 0.6 5.6 1.4 6 2.6 6 3.4 5.6 3.8 4.7 3.6 3.8 2.7 3.2 1.3 3.2 0.3 2.6 0 1.6 0.4 0.5 1.4 0 2.6 0 3.6 0.5 4 1.6 3.7 2.6 2.7 3.2",
             "0.4 0.6 1.3 0 2.3 0 3.4 0.9 4 2.6 4 4.1 3.6 5.3 2.6 6 1.4 6 0.4 5.3 0 4.1 0.4 3 1.4 2.3 2.6 2.3 3.6 3 4 4.1",
             "0.3 0 0.3 6;3.4 4.1 0.3 1.6;1.4 2.5 3.7 0",
-        ).map { glyph -> glyph.split(';').map { line -> line.split(' ').map(String::toFloat).toFloatArray() } }
+        ).map { glyph -> glyph.split(';').map { line -> line.split(' ').map { it.toNumber().toFloat() }.toFloatArray() } }
     }
 }

@@ -6,7 +6,7 @@ package aob.gis.prototype
 
 private val services get() = demo.services
 
-private fun clean(text: String) = text.replace(Regex("\\s+"), " ")
+internal fun inOneLine(text: String) = text.split(' ', '\n', '\r', '\t').filter { it.isNotEmpty() }.joinToString(" ")
 
 @JsExport
 fun connectService(address: String): Unit = services.connect(address)
@@ -21,8 +21,8 @@ fun serviceState(): String {
     val service = services.service
     return when {
         services.isConnecting -> "connecting"
-        services.problem.isNotEmpty() -> "problem\t${clean(services.problem)}"
-        service != null -> "connected\t${clean(service.title)}\t${service.version}"
+        services.problem.isNotEmpty() -> "problem\t${inOneLine(services.problem)}"
+        service != null -> "connected\t${inOneLine(service.title)}\t${service.version}"
         else -> ""
     }
 }
@@ -31,7 +31,7 @@ fun serviceState(): String {
 @JsExport
 fun serviceTypes(): String = services.service?.types.orEmpty().joinToString("\n") {
     listOf(
-        clean(it.title), clean(it.name), clean(it.description), if (it.isReadable) 1 else 0, if (services.layer(it) != null) 1 else 0,
+        inOneLine(it.title), inOneLine(it.name), inOneLine(it.description), if (it.isReadable) 1 else 0, if (services.layer(it) != null) 1 else 0,
     ).joinToString("\t")
 }
 
@@ -57,5 +57,5 @@ fun clearFeature(): Unit = services.clearPicked()
 @JsExport
 fun pickedFeature(): String = services.picked?.let { picked ->
     (listOf(picked.title to picked.layer.shapes.name) + picked.properties)
-        .joinToString("\n") { (name, value) -> "${clean(name)}\t${clean(value)}" }
+        .joinToString("\n") { (name, value) -> "${inOneLine(name)}\t${inOneLine(value)}" }
 }.orEmpty()

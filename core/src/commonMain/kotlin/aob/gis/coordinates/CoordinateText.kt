@@ -3,6 +3,8 @@ package aob.gis.coordinates
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.forward
 import aob.gis.projection.inverse
+import aob.gis.text.toNumber
+import aob.gis.text.toNumberOrNull
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
@@ -49,22 +51,22 @@ public object CoordinateText {
     public fun parse(text: String): CoordinatePlace {
         val compact = text.filterNot { it.isWhitespace() }.uppercase()
         if (compact.isEmpty()) throw CoordinateException("There is no position in the text")
-        if (MGRS_TEXT.matches(compact)) {
+        if (isMgrs(compact)) {
             val square = Mgrs.parse(compact)
             return CoordinatePlace(square.middleLongitude, square.middleLatitude, "MGRS", square.size.toDouble())
         }
-        UTM_TEXT.matchEntire(text.trim().uppercase())?.let { return utm(it.groupValues) }
+        utmParts(text.trim().uppercase())?.let { return utm(it) }
         return degrees(text)
     }
 
     private fun utm(parts: List<String>): CoordinatePlace {
-        val zone = parts[1].toInt()
+        val zone = parts[0].toInt()
         if (zone !in 1..60) throw CoordinateException("The zone must be from 1 to 60, but is $zone")
-        val letter = parts[2][0]
+        val letter = parts[1][0]
         val north = letter >= 'N' && letter != 'S'
         val projection = TransverseMercator.utm(zone, north)
-        val x = parts[3].toDouble()
-        val y = parts[4].toDouble()
+        val x = parts[2].toNumber()
+        val y = parts[3].toNumber()
         if (x !in 100_000.0..900_000.0 || y !in 0.0..10_000_000.0) {
             throw CoordinateException("UTM needs from 100,000 to 900,000 metres east, and up to 10,000,000 metres north")
         }
@@ -76,9 +78,10 @@ public object CoordinateText {
         fun fail(): Nothing = throw CoordinateException("“${text.trim()}” is not a position such as 41.0123 29.0 or 35T PF 68207 40683")
         var clean = text.trim().uppercase().replace('−', '-')
         // In many countries the decimal sign is a comma. Two of them inside numbers can't be anything else.
-        if ('.' !in clean && DECIMAL_COMMA.findAll(clean).count() == 2) clean = DECIMAL_COMMA.replace(clean, "$1.$2")
+        val commas = decimalCommas(clean)
+        if ('.' !in clean && commas.size == 2) clean = clean.mapIndexed { i, letter -> if (i in commas) '.' else letter }.joinToString("")
         clean = clean.map { if (it in MARKS) ' ' else it }.joinToString("")
-        val tokens = TOKEN.findAll(clean).map { it.value }.toList()
+        val tokens = tokens(clean)
         if (tokens.joinToString("") != clean.filterNot { it.isWhitespace() }) fail()
         val letters = tokens.filter { it[0].isLetter() }
         val groups: List<List<String>>
@@ -122,7 +125,7 @@ public object CoordinateText {
         var unit = 1.0
         for ((i, part) in parts.withIndex()) {
             if (i > 0 && part[0] in "+-") return null
-            val value = abs(part.toDoubleOrNull() ?: return null)
+            val value = abs(part.toNumberOrNull() ?: return null)
             if (i < parts.size - 1 && value != floor(value) || i > 0 && value >= 60.0) return null
             sum += value / unit
             unit *= 60.0
@@ -150,10 +153,88 @@ public object CoordinateText {
         }
     }
 
-    private val MGRS_TEXT = Regex("[0-9]{0,2}[A-Z]{3}[0-9]*")
-    private val UTM_TEXT =
-        Regex("(?:UTM\\s*)?([0-9]{1,2})\\s*([C-HJ-NP-X])\\s+([0-9]+(?:\\.[0-9]+)?)\\s*M?E?[\\s,;]+([0-9]+(?:\\.[0-9]+)?)\\s*M?N?")
-    private val DECIMAL_COMMA = Regex("([0-9]),([0-9])")
-    private val TOKEN = Regex("[+-]?[0-9]+(?:\\.[0-9]*)?|[NSEW]")
+    // Regular expressions would be shorter here, but their engine is large in a browser.
+
+    /** Up to two digits, three letters, and digits: `[0-9]{0,2}[A-Z]{3}[0-9]*`. */
+    internal fun isMgrs(text: String): Boolean {
+        val zone = text.digitsFrom(0)
+        return zone <= 2 && text.length >= zone + 3 && (zone until zone + 3).all { text[it] in 'A'..'Z' } &&
+            text.digitsFrom(zone + 3) == text.length
+    }
+
+    /**
+     * The zone, the letter and the two numbers of a text such as `UTM 35N 668208 4540683` or `35T 668208mE, 4540683mN` in
+     * upper case. Null if it is something else.
+     */
+    internal fun utmParts(text: String): List<String>? {
+        var at = 0
+        fun skip(characters: String) = (at < text.length && text[at] in characters).also { if (it) at++ }
+        fun skipSpaces(others: String = ""): Boolean {
+            val start = at
+            while (at < text.length && (text[at].isWhitespace() || text[at] in others)) at++
+            return at > start
+        }
+        fun take(end: Int) = text.substring(at, end).also { at = end }
+        fun number(): String? {
+            var end = text.digitsFrom(at)
+            if (end == at) return null
+            if (end < text.length && text[end] == '.') end = text.digitsFrom(end + 1).also { if (it == end + 1) return null }
+            return take(end)
+        }
+        if (text.startsWith("UTM")) at = 3
+        skipSpaces()
+        val zone = take(text.digitsFrom(at))
+        if (zone.length !in 1..2) return null
+        skipSpaces()
+        if (at == text.length || text[at] !in 'C'..'X' || text[at] in "IO") return null
+        val letter = take(at + 1)
+        if (!skipSpaces()) return null
+        val x = number() ?: return null
+        var isApart = skipSpaces()
+        if (skip("M")) isApart = false
+        if (skip("E")) isApart = false
+        if (!skipSpaces(",;") && !isApart) return null
+        val y = number() ?: return null
+        skipSpaces()
+        skip("M")
+        skip("N")
+        return if (at == text.length) listOf(zone, letter, x, y) else null
+    }
+
+    /** Where a comma stands between two digits, each of which belongs to one comma only. */
+    internal fun decimalCommas(text: String): List<Int> {
+        val found = ArrayList<Int>()
+        for (i in 1 until text.length - 1) {
+            if (text[i] == ',' && text[i - 1] in '0'..'9' && text[i + 1] in '0'..'9' && found.lastOrNull() != i - 2) found += i
+        }
+        return found
+    }
+
+    /** The numbers and the letters N, S, E and W. Everything else is left out. */
+    internal fun tokens(text: String): List<String> {
+        val found = ArrayList<String>()
+        var at = 0
+        while (at < text.length) {
+            val digits = if (text[at] in "+-") at + 1 else at
+            var end = text.digitsFrom(digits)
+            if (end > digits) {
+                if (end < text.length && text[end] == '.') end = text.digitsFrom(end + 1)
+                found += text.substring(at, end)
+                at = end
+            } else {
+                if (text[at] in "NSEW") found += text[at].toString()
+                at++
+            }
+        }
+        return found
+    }
+
+    /** Where the digits end that begin at [start]. */
+    private fun String.digitsFrom(start: Int): Int {
+        var end = start
+        while (end < length && this[end] in '0'..'9') end++
+        return end
+    }
+
     private const val MARKS = "°º˚'′’‘\"″”“,;:/"
 }

@@ -163,6 +163,11 @@ An antenna can look for up to six **target altitudes** at once, each in a colour
 gets the colour of the lowest altitude that is covered there, and the result lists how much is covered at each. The
 altitudes are above the ground or above sea level. Above sea level, what would be inside a mountain counts as hidden.
 
+Several antennas can be **merged** into one analysis. It shows what at least one of them covers and how much land two or more
+cover, and can make the colours stronger there. It takes over the altitudes of its antennas, up to six, and all of them then look
+for the same ones. If some are above the ground and others above sea level, those of the first antenna count. Merged antennas stay
+in the list, where they can still be changed, moved, taken out or split up again.
+
 Up to 20 of these analyses can be on the map at the same time, each with its own settings and colour. Click a point or a
 row of the list to select one, and drag its points to move it. Delete removes the selected one. A single area also
 shows in dark what is hidden, but with several of them only what is seen has a colour. **Follow the mouse** shows
@@ -190,13 +195,13 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 111 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 114 KB |
 | `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 120 KB |
 | `index` | Packed Hilbert R-tree | 6 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 43 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 306 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 53 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, depth grids of S-102, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 314 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, depth grids of S-102, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 327 KB |
 | `charts` | Nautical charts in the formats S-57 and S-101 with their updates, drawn in the manner of ship displays. Optional | 161 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 57 KB |
 | `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 60 KB, and 1.9 MB for mil-sym-java |
@@ -204,7 +209,7 @@ python3 -m http.server -d build/site
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 496 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 445 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 The JARs have no names of local variables, which only a debugger inside the library would show, and no notes for the compiler about
@@ -471,6 +476,12 @@ fixed.area(Sight.VISIBLE, targetHeight = 300.0)
 val altitudes = listOf(ViewshedTarget(3_000.0, 0xFFE14D), ViewshedTarget(5_000.0, 0x5C8DFF))
 scene.addRaster(RasterLayer(rotating.picture(altitudes, HeightReference.SEA)))
 
+// Several of them as one: what at least one covers, what two or more cover, and one picture
+val joint = JointViewshed(listOf(rotating, fixed))
+val area = joint.area(targetHeight = 300.0)
+println("${area.seenByAtLeast(1)} of ${area.total} square metres, ${area.seenByAtLeast(2)} by both")
+scene.addRaster(RasterLayer(joint.picture(altitudes, HeightReference.SEA, showsOverlap = true)))
+
 // A coarse one at once, for example while the observer follows the mouse
 Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 20_000.0, maxCells = 150)
 ```
@@ -480,6 +491,8 @@ Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 20_000.0, maxCel
 - A viewshed keeps the height that is needed at each place. A new target height needs no new calculation.
 - `within` only limits what is known already, so turning an antenna needs no new calculation either. Beside the beam
   the answer is `UNKNOWN`, as outside the radius. Above and below the beam it is `HIDDEN`.
+- `JointViewshed` only looks at finished viewsheds, so when one antenna moves, the others need no new calculation. Its areas are
+  estimates from a grid of places.
 - An `AntennaBeam` has sharp edges. Power, gain, side lobes and reflections don't count, so this is what an antenna can
   see and not how strong the signal is.
 - Compared with GDAL 3.12 at three places in the Alps, with a radius of 20 km on level 1 terrain, 98.7 to 99.8 %

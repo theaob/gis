@@ -8,6 +8,7 @@ import aob.gis.map.TileSource
 import aob.gis.projection.Epsg
 import aob.gis.projection.Equirectangular
 import aob.gis.projection.Projection
+import aob.gis.text.toNumberOrNull
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -174,7 +175,7 @@ public class GeoTiffSource private constructor(
             val grid = TileGrid(
                 used, area.minX, area.maxY, pixelMetres * TILE_SIZE * (1 shl maxZoom), TILE_SIZE, minZoom, maxZoom, area,
             )
-            val noData = main.text(42113)?.trim()?.toDoubleOrNull()?.takeIf { it in 0.0..255.0 }?.toInt()
+            val noData = main.text(42113)?.toNumberOrNull()?.takeIf { it in 0.0..255.0 }?.toInt()
             return GeoTiffSource(tiff, levels, noData, grid)
         }
 

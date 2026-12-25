@@ -16,6 +16,7 @@ import aob.gis.projection.Equirectangular
 import aob.gis.projection.Projection
 import aob.gis.raster.GeoTiffSystem
 import aob.gis.raster.GeoTiffSystems
+import aob.gis.text.toNumber
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.round
@@ -116,8 +117,7 @@ class Coordinates(private val demo: Demo, font: LabelFont?, pixelRatio: Float) {
     /** Two numbers that are too large for degrees belong to the chosen system. */
     private fun inSystem(text: String): DoubleArray? {
         val converter = converter?.takeIf { !it.system.isGeographic } ?: return null
-        val match = TWO_NUMBERS.matchEntire(text.trim()) ?: return null
-        val (x, y) = match.destructured.toList().map { it.replace(',', '.').toDouble() }
+        val (x, y) = twoNumbers(text.trim()) ?: return null
         if (abs(x) <= 180.0 && abs(y) <= 180.0) return null
         val place = converter.toWgs84(x, y)
         if (place[0].isNaN() || !(abs(place[1]) <= 90.0)) throw CoordinateException("${converter.system.name} has no such place")
@@ -212,8 +212,26 @@ class Coordinates(private val demo: Demo, font: LabelFont?, pixelRatio: Float) {
         return GeoTiffSystem(projection, if (system.isGeographic) Equirectangular.METRES_PER_DEGREE else system.unit)
     }
 
-    private companion object {
-        val TWO_NUMBERS = Regex("(-?[0-9]+(?:[.,][0-9]+)?)(?:[;,]?\\s+|[;,])(-?[0-9]+(?:[.,][0-9]+)?)")
+    internal companion object {
+        /** Two numbers with spaces, a comma or a semicolon between them. Their decimal sign can be a comma too. */
+        fun twoNumbers(text: String): List<Double>? {
+            // From the right, so that the first number gets its decimals: 1,2,3 is 1.2 and 3.
+            for (at in text.length - 1 downTo 1) {
+                if (text[at] !in ",;" && !text[at].isWhitespace()) continue
+                val before = text.substring(0, at)
+                val first = number(if (text[at].isWhitespace()) before.trimEnd().let { if (it.last() in ",;") it.dropLast(1) else it } else before)
+                val second = number(text.substring(at + 1))
+                if (first != null && second != null) return listOf(first, second)
+            }
+            return null
+        }
+
+        private fun number(text: String): Double? {
+            val parts = text.removePrefix("-").replace(',', '.').split('.')
+            val isNumber = parts.size <= 2 && parts.all { part -> part.isNotEmpty() && part.all { it in '0'..'9' } }
+            return if (isNumber) text.replace(',', '.').toNumber() else null
+        }
+
         val STYLE = ShapeStyle(lineRgb = 0xFFD166, lineWidth = 14f)
         const val LIMIT = 60
 

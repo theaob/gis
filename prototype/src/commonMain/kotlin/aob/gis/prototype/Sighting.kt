@@ -11,10 +11,12 @@ import aob.gis.map.SectorForm
 import aob.gis.map.Shape
 import aob.gis.map.ShapeLayer
 import aob.gis.map.ShapeStyle
+import aob.gis.map.TileSource
 import aob.gis.projection.Geodesic
 import aob.gis.raster.AntennaBeam
 import aob.gis.raster.DtedSource
 import aob.gis.raster.HeightReference
+import aob.gis.raster.JointViewshed
 import aob.gis.raster.LineOfSight
 import aob.gis.raster.Refraction
 import aob.gis.raster.Sight
@@ -55,6 +57,8 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         val isFixed: Boolean = false, val bearing: Double = 0.0, val beamWidth: Double = 90.0,
         val lowest: Double = -90.0, val highest: Double = 90.0,
         val reference: HeightReference = HeightReference.GROUND,
+        /** For merged antennas: stronger colours where several of them cover the land. */
+        val showsOverlap: Boolean = false,
     )
 
     private data class Analysis(
@@ -64,11 +68,14 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         val number: Int,
         /** Its place in [AREA_COLORS]. */
         val color: Int,
-        /** `longitude, latitude` pairs. An area has one. */
+        /** `longitude, latitude` pairs. An area has one, and merged antennas have none of their own. */
         val points: List<Double>,
         val settings: Settings,
+        /** The ids of the antennas that this one merges. They stay in the list behind it. */
+        val parts: List<Int> = emptyList(),
     ) {
-        val name get() = "${mode.title} $number"
+        val isMerged get() = parts.isNotEmpty()
+        val name get() = "${if (isMerged) "Merged" else mode.title} $number"
         val rgb get() = if (mode.isArea) AREA_COLORS[color] else LINE_RGB
         val isTurnable get() = mode == SightMode.ANTENNA && settings.isFixed
         val refraction get() = if (settings.isRadar) Refraction.RADAR else Refraction.LIGHT
@@ -88,21 +95,51 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         val selected: Int = -1,
         /** False while the selected line still follows the pointer. */
         val isFinished: Boolean = true,
-    )
+    ) {
+        /** The merged antennas that this one belongs to. */
+        fun mergeOf(id: Int) = analyses.find { id in it.parts }
+
+        /** Parts come behind the one that merges them, and a single part needs no merging. */
+        fun tidy(): State {
+            val ids = analyses.map { it.id }
+            val kept = analyses.map { it.copy(parts = it.parts.filter(ids::contains)) }
+                .filterIndexed { i, analysis -> !analyses[i].isMerged || analysis.parts.size > 1 }
+            val parts = kept.flatMap { it.parts }
+            val sorted = kept.filter { it.id !in parts }.flatMap { analysis -> listOf(analysis) + kept.filter { it.id in analysis.parts } }
+            return copy(analyses = sorted, selected = if (sorted.any { it.id == selected }) selected else -1)
+        }
+    }
+
+    private sealed interface Question {
+        val targets: List<ViewshedTarget>
+        val reference: HeightReference
+
+        /** For a place that still moves: a coarse answer that comes at once. */
+        val isQuick: Boolean
+    }
 
     private data class ViewQuestion(
         val terrain: DtedSource, val observer: List<Double>, val height: Double, val radius: Double, val isRadar: Boolean,
-        val targets: List<ViewshedTarget>, val reference: HeightReference, val beam: AntennaBeam,
-        /** For a place that still moves: a coarse answer that comes at once. */
-        val isQuick: Boolean,
-    )
+        override val targets: List<ViewshedTarget>, override val reference: HeightReference, val beam: AntennaBeam, override val isQuick: Boolean,
+    ) : Question
+
+    /** About merged antennas, once each of them has its answer. */
+    private data class JointQuestion(
+        val viewsheds: List<Viewshed>, val showsOverlap: Boolean,
+        override val targets: List<ViewshedTarget>, override val reference: HeightReference, override val isQuick: Boolean,
+    ) : Question
 
     /**
+     * @param viewshed null for merged antennas, and if the height of the ground is not known.
+     * @param all square metres that could be seen at best.
      * @param seen square metres for each target.
+     * @param overlap the same for what at least two of the merged antennas see.
      * @param isCoarse false if a quick question got a full answer, because that was there already.
+     * @param picture null if there is nothing to show.
      */
     private class ViewAnswer(
-        val question: ViewQuestion, val viewshed: Viewshed?, val seen: List<Double>, val unknown: Double, val isCoarse: Boolean,
+        val question: Question, val viewshed: Viewshed?, val all: Double, val seen: List<Double>, val unknown: Double, val isCoarse: Boolean,
+        val overlap: List<Double> = emptyList(), val picture: ((ViewshedStyle) -> TileSource)?,
     )
 
     /** What is known about one analysis. */
@@ -111,7 +148,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         var profile: TerrainProfile? = null
         var sight: LineOfSight? = null
         var sightSettings: Settings? = null
-        var askedView: ViewQuestion? = null
+        var askedView: Question? = null
         var view: ViewAnswer? = null
         var problem = ""
 
@@ -193,8 +230,9 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
 
     private fun set(next: Settings) {
         if (next == settings) return
-        defaults[mode] = next
-        val selected = selected ?: return
+        val selected = selected
+        if (selected?.isMerged != true) defaults[mode] = next
+        if (selected == null) return
         change(state.with(selected.copy(settings = next)))
     }
 
@@ -211,7 +249,13 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         set(value) = changeTarget(0) { it.copy(height = value.coerceIn(0.0, MAX_HEIGHT)) }
 
     /** What an antenna looks for. Each place on the map gets the colour of the lowest one that it covers. */
-    val targets: List<ViewshedTarget> get() = targets(settings, selected?.rgb ?: AREA_COLORS[nextColor()])
+    val targets: List<ViewshedTarget> get() = selected?.let(::targets) ?: targets(settings, AREA_COLORS[nextColor()])
+
+    /** Merged antennas all look for the same. */
+    private fun targets(analysis: Analysis) = owner(analysis).let { targets(it.settings, it.rgb) }
+
+    /** The merged antennas that an antenna belongs to, or itself. */
+    private fun owner(analysis: Analysis) = state.mergeOf(analysis.id) ?: analysis
 
     private fun targets(settings: Settings, rgb: Int) = settings.targets.map { ViewshedTarget(it.height, it.rgb ?: rgb) }
 
@@ -228,10 +272,12 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     fun addTarget() {
         if (!canAddTarget) return
         val used = targets
-        val rgb = TARGET_COLORS.first { color -> used.none { it.rgb == color } }
+        val rgb = freeColor(used)
         val height = (used.maxOf { it.height } * 2).coerceIn(100.0, MAX_HEIGHT)
         set(settings.copy(targets = settings.targets + Target(height, rgb)))
     }
+
+    private fun freeColor(used: List<ViewshedTarget>) = TARGET_COLORS.first { color -> used.none { it.rgb == color } }
 
     /** The last one stays. */
     fun removeTarget(index: Int) {
@@ -323,6 +369,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     /** The quick questions don't wait for a full answer. */
     private val quickViews = Desk<ViewQuestion, ViewAnswer>(::look)
     private val fullViews = Desk<ViewQuestion, ViewAnswer>(::look)
+    private val jointViews = Desk<JointQuestion, ViewAnswer> { _, question -> lookTogether(question) }
 
     /** The ground along the selected line, and what can be seen of it if it is a line of sight. */
     var profile: TerrainProfile? = null
@@ -388,8 +435,63 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     fun remove(index: Int) {
         cancelUnfinished()
         val analysis = state.analyses.getOrNull(index) ?: return
-        change(State(state.analyses - analysis, if (state.selected == analysis.id) -1 else state.selected))
+        change(state.copy(analyses = state.analyses - analysis).tidy())
     }
+
+    // Merged antennas.
+
+    /** Whether the selected analysis is one of merged antennas. */
+    val isMerged: Boolean get() = selected?.isMerged == true
+
+    /** Whether an analysis is an antenna that belongs to merged ones. */
+    fun isPart(index: Int): Boolean = state.analyses.getOrNull(index)?.let { state.mergeOf(it.id) } != null
+
+    /** The places in [names] of all that [merge] can take: antennas on their own, and merged ones. */
+    val mergeable: List<Int> get() = state.analyses.indices.filter { state.analyses[it].mode == SightMode.ANTENNA && !isPart(it) }
+
+    /**
+     * Makes one analysis of several antennas. It shows what at least one of them covers, at every altitude that any of them
+     * looked for. The antennas can still be moved and changed.
+     */
+    fun merge(indices: List<Int>) {
+        cancelUnfinished()
+        val chosen = mergeable.filter { it in indices }.map { state.analyses[it] }
+        if (chosen.size < 2) return
+        // Merged ones that take part become one with the others.
+        val rest = state.analyses.filter { it !in chosen || !it.isMerged }
+        val number = (1..rest.size + 1).first { number -> rest.none { it.isMerged && it.number == number } }
+        val parts = chosen.flatMap { it.parts.ifEmpty { listOf(it.id) } }
+        val color = nextColor(rest.filter { it.id !in parts })
+        // Heights above the ground say nothing about those above the sea, so the first one decides.
+        val reference = chosen[0].settings.reference
+        val targets = ArrayList<ViewshedTarget>()
+        for (target in chosen.filter { it.settings.reference == reference }.flatMap { it.settings.targets }.distinctBy { it.height }.sortedBy { it.height }) {
+            if (targets.size == MAX_TARGETS) break
+            val rgb = target.rgb ?: AREA_COLORS[color]
+            targets += ViewshedTarget(target.height, if (targets.none { it.rgb == rgb }) rgb else freeColor(targets))
+        }
+        val settings = chosen[0].settings.copy(
+            isFixed = false, reference = reference, targets = targets.map { target -> Target(target.height, target.rgb.takeIf { it != AREA_COLORS[color] }) },
+        )
+        val merged = Analysis(++lastId, SightMode.ANTENNA, number, color, emptyList(), settings, parts)
+        val at = rest.indexOfFirst { it.id in parts }
+        val next = State(rest.take(at) + merged + rest.drop(at), merged.id).tidy()
+        change(next)
+        mode = SightMode.ANTENNA
+        changed()
+    }
+
+    /** Takes merged antennas apart, or takes a single one out of them. */
+    fun split(index: Int) {
+        val analysis = state.analyses.getOrNull(index) ?: return
+        val merged = state.mergeOf(analysis.id) ?: return if (analysis.isMerged) remove(index) else Unit
+        change(state.with(merged.copy(parts = merged.parts - analysis.id)).tidy())
+    }
+
+    /** Whether the colours are stronger where several of the merged antennas cover the land. */
+    var showsOverlap: Boolean
+        get() = settings.showsOverlap
+        set(value) = set(settings.copy(showsOverlap = value))
 
     /** Takes everything off the map. */
     fun clear() {
@@ -400,7 +502,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     /** Adds an analysis to the map, and selects it. */
     private fun add(place: List<Double>) {
         val all = state.analyses
-        if (all.size >= MAX_ANALYSES) {
+        if (!hasRoom) {
             preview = null
             changed()
             refusal = "There is room for $MAX_ANALYSES analyses. Remove one first."
@@ -413,14 +515,17 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         change(State(all + analysis, analysis.id, isFinished = mode.isArea))
     }
 
+    private val hasRoom get() = state.analyses.count { !it.isMerged } < MAX_ANALYSES
+
     private fun next(id: Int, place: List<Double>): Analysis {
         val all = state.analyses
-        val numbers = all.filter { it.mode == mode }.map { it.number }
-        return Analysis(id, mode, (1..all.size + 1).first { it !in numbers }, nextColor(), place, settings)
+        val numbers = all.filter { it.mode == mode && !it.isMerged }.map { it.number }
+        return Analysis(id, mode, (1..all.size + 1).first { it !in numbers }, nextColor(), place, if (isMerged) defaults.getValue(mode) else settings)
     }
 
-    private fun nextColor(): Int {
-        val areas = state.analyses.filter { it.mode.isArea }
+    /** @param analyses all but the parts of merged antennas, which have the same colour. */
+    private fun nextColor(analyses: List<Analysis> = state.analyses.filter { state.mergeOf(it.id) == null }): Int {
+        val areas = analyses.filter { it.mode.isArea }
         return AREA_COLORS.indices.minBy { color -> areas.count { it.color == color } }
     }
 
@@ -460,7 +565,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         } else if (!state.isFinished && pressX.isNaN()) {
             hover = place
             changed()
-        } else if (followsPointer && mode.isArea && pressX.isNaN() && state.analyses.size < MAX_ANALYSES) {
+        } else if (followsPointer && mode.isArea && pressX.isNaN() && hasRoom) {
             // Over a point that can be dragged, it would be in the way.
             preview = if (pointAt(x, y) == null) next(PREVIEW, place) else null
             moved()
@@ -620,6 +725,8 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         }
         quickViews.poll()?.let { (id, result) -> answered(id, result, isQuick = true) }
         fullViews.poll()?.let { (id, result) -> answered(id, result, isQuick = false) }
+        // They come one after the other, so a late one is worth showing too.
+        jointViews.poll()?.let { (id, result) -> answered(id, result, isQuick = true) }
         if (isMoving && lastMove.elapsedNow() > REST) {
             isMoving = false
             isStale = true
@@ -634,6 +741,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         profiles.start()
         quickViews.start()
         fullViews.start()
+        jointViews.start()
         if (isDrawingStale) draw()
     }
 
@@ -666,15 +774,17 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
             profiles.forget(id)
             quickViews.forget(id)
             fullViews.forget(id)
+            jointViews.forget(id)
             outcome.picture?.let(scene::removeRaster)
             outcome.oldPicture?.let(scene::removeRaster)
         }
         // Many dark areas on top of each other would hide what others see, so only a single one shows them.
-        val showsHidden = shown.count { it.mode.isArea } == 1
-        for (analysis in shown) {
+        val showsHidden = shown.count { it.mode.isArea && state.mergeOf(it.id) == null } == 1
+        // Merged antennas need the answers of their parts.
+        for (analysis in shown.sortedBy { it.isMerged }) {
             val outcome = outcomes.getOrPut(analysis.id) { Outcome() }
             if (analysis.mode.isArea) {
-                askView(analysis, outcome, source)
+                if (analysis.isMerged) askTogether(analysis, outcome) else askView(analysis, outcome, source)
                 showPicture(analysis, outcome, showsHidden)
             } else {
                 askLine(analysis, outcome, source)
@@ -711,7 +821,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     private fun askView(analysis: Analysis, outcome: Outcome, source: DtedSource?) {
         val isQuick = isMoving && (analysis.id == PREVIEW || dragged != -1 && analysis.id == state.selected)
         val question = if (source == null) null else with(analysis.settings) {
-            ViewQuestion(source, analysis.points, height, radius, isRadar, targets(this, analysis.rgb), reference, analysis.beam, isQuick)
+            ViewQuestion(source, analysis.points, height, radius, isRadar, targets(analysis), owner(analysis).settings.reference, analysis.beam, isQuick)
         }
         if (question == outcome.askedView) return
         outcome.askedView = question
@@ -725,11 +835,30 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         }
     }
 
+    private fun askTogether(analysis: Analysis, outcome: Outcome) {
+        val views = analysis.parts.map { outcomes[it]?.view ?: return }
+        val question = with(analysis.settings) {
+            JointQuestion(views.mapNotNull { it.viewshed }, showsOverlap, targets(analysis), reference, views.any { it.isCoarse })
+        }
+        if (question == outcome.askedView) return
+        outcome.askedView = question
+        jointViews.ask(analysis.id, question)
+    }
+
+    private suspend fun lookTogether(question: JointQuestion): ViewAnswer = with(question) {
+        if (viewsheds.isEmpty()) return ViewAnswer(this, null, 1.0, targets.map { 0.0 }, 0.0, isQuick, picture = null)
+        val joint = JointViewshed(viewsheds)
+        val areas = targets.map { joint.area(it.height, reference, if (isQuick) QUICK_SAMPLES else SAMPLES) }
+        ViewAnswer(
+            this, null, areas[0].total, areas.map { it.seenByAtLeast(1) }, areas[0].unknown, isQuick, areas.map { it.seenByAtLeast(2) },
+        ) { joint.picture(targets, reference, it, showsOverlap) }
+    }
+
     private suspend fun look(id: Int, question: ViewQuestion): ViewAnswer = with(question) {
         val refraction = if (isRadar) Refraction.RADAR else Refraction.LIGHT
         // The answer before is good for every height of the target, and for every beam.
         val last = outcomes[id]?.view
-        val isKnown = last?.question?.copy(targets = targets, reference = reference, beam = beam, isQuick = isQuick) == question &&
+        val isKnown = (last?.question as? ViewQuestion)?.copy(targets = targets, reference = reference, beam = beam, isQuick = isQuick) == question &&
             (isQuick || !last.isCoarse)
         val maxCells = if (isQuick) QUICK_CELLS else Viewshed.MAX_CELLS
         val before = if (isKnown) last?.viewshed else null
@@ -737,22 +866,23 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         val all = PI * radius * radius * beam.width / 360
         val hidden = viewshed?.area(Sight.HIDDEN, targets[0].height, reference) ?: 0.0
         val seen = targets.map { viewshed?.area(Sight.VISIBLE, it.height, reference) ?: 0.0 }
-        ViewAnswer(this, viewshed, seen, (all - seen[0] - hidden).coerceAtLeast(0.0), isCoarse = if (isKnown) last.isCoarse else isQuick)
+        ViewAnswer(
+            this, viewshed, all, seen, (all - seen[0] - hidden).coerceAtLeast(0.0), isCoarse = if (isKnown) last.isCoarse else isQuick,
+            picture = viewshed?.let { { style -> it.picture(targets, reference, style) } },
+        )
     }
 
     private fun showPicture(analysis: Analysis, outcome: Outcome, showsHidden: Boolean) {
-        val answer = outcome.view
+        // One picture shows all merged antennas.
+        val answer = if (state.mergeOf(analysis.id) == null) outcome.view else null
         val name = if (analysis.id == PREVIEW) "" else analysis.name
         outcome.picture?.name = name
         if (answer === outcome.shownView && showsHidden == outcome.showsHidden) return
         // One after the other, or the map would never get to draw one of them.
-        if (outcome.oldPicture != null && answer?.viewshed != null) return
+        if (outcome.oldPicture != null && answer?.picture != null) return
         outcome.shownView = answer
         outcome.showsHidden = showsHidden
-        val next = answer?.viewshed?.let {
-            val style = if (showsHidden) ViewshedStyle() else ViewshedStyle(hiddenOpacity = 0f)
-            RasterLayer(it.picture(answer.question.targets, answer.question.reference, style))
-        }
+        val next = answer?.picture?.let { RasterLayer(it(if (showsHidden) ViewshedStyle() else ViewshedStyle(hiddenOpacity = 0f))) }
         val last = outcome.picture
         // The new one gets the place and the settings of the last one, which goes once the new one is drawn.
         outcome.oldPicture?.let(scene::removeRaster)
@@ -788,6 +918,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         layer.clear()
         // The selected one comes last, on top of the others.
         for (analysis in shown.sortedBy { it.id == state.selected }) {
+            if (analysis.isMerged) continue
             if (analysis.mode.isArea) drawArea(analysis) else drawLine(analysis)
         }
         val profile = profile ?: return
@@ -797,7 +928,8 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     private fun drawArea(analysis: Analysis) {
         val (longitude, latitude) = analysis.points
         val isSelected = analysis.id == state.selected
-        val rgb = analysis.rgb
+        val owner = owner(analysis)
+        val rgb = owner.rgb
         val edge = with(analysis.settings) {
             if (analysis.isTurnable) {
                 SectorForm(longitude, latitude, 0.0, radius, bearing - beamWidth / 2, beamWidth)
@@ -805,7 +937,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
                 EllipseForm(longitude, latitude, radius)
             }
         }
-        layer.add(Shape(edge, ShapeStyle(rgb, lineWidth = if (isSelected) 3f else 1.5f, fillOpacity = 0f)))
+        layer.add(Shape(edge, ShapeStyle(rgb, lineWidth = if (isSelected || owner.id == state.selected) 3f else 1.5f, fillOpacity = 0f)))
         if (isSelected && analysis.isTurnable) {
             val aim = aim(analysis)
             val middle = LineForm(doubleArrayOf(longitude, latitude, aim[0], aim[1]))
@@ -910,23 +1042,24 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
 
     private fun describeView(analysis: Analysis, outcome: Outcome): String {
         val view = outcome.view ?: return "Working"
-        val name = if (analysis.mode == SightMode.ANTENNA) "antenna" else "observer"
-        val viewshed = view.viewshed ?: return "The height of the ground is not known at the $name"
+        val name = if (analysis.isMerged) "antennas" else if (analysis.mode == SightMode.ANTENNA) "antenna" else "observer"
+        if (view.picture == null) return "The height of the ground is not known at the $name"
         // The edge of the circle cuts through cells, which is not worth a line.
-        val unknown = view.unknown / wholeArea(view)
+        val unknown = view.unknown / view.all
         val word = if (analysis.mode == SightMode.ANTENNA) "covered" else "visible"
         val lines = view.question.targets.indices.sortedBy { view.question.targets[it].height }.joinToString("\n") {
             val height = if (view.seen.size > 1) "${metres(view.question.targets[it].height)}: " else ""
             val area = if (view.seen[it] > 0) ", ${MeasureUnits.METRIC.area(view.seen[it])}" else ""
-            "$height${percent(view, it)} % $word$area"
+            val overlap = if (analysis.isMerged) ", ${(view.overlap.getOrElse(it) { 0.0 } / view.all * 100).roundToInt()} % by two or more" else ""
+            "$height${percent(view, it)} % $word$area$overlap"
         }
-        return "$lines\nThe $name stands at ${metres(viewshed.groundHeight)}" +
+        val place = view.viewshed?.let { "The $name stands at ${metres(it.groundHeight)}" } ?: "${analysis.parts.size} antennas together"
+        val merged = state.mergeOf(analysis.id)?.let { "\nPart of ${it.name}, which has the altitudes" }.orEmpty()
+        return "$lines\n$place$merged" +
             if (unknown > 0.02) "\nNot known for ${(unknown * 100).roundToInt()} %, because heights are missing" else ""
     }
 
-    private fun wholeArea(view: ViewAnswer) = with(view.question) { PI * radius * radius * beam.width / 360 }
-
-    private fun percent(view: ViewAnswer, target: Int) = (view.seen[target] / wholeArea(view) * 100).roundToInt()
+    private fun percent(view: ViewAnswer, target: Int) = (view.seen[target] / view.all * 100).roundToInt()
 
     /** The result in a few words, for a list. */
     private fun summary(analysis: Analysis): String {
@@ -934,7 +1067,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         if (outcome.problem.isNotEmpty()) return "failed"
         if (analysis.mode.isArea) {
             val view = outcome.view ?: return "working"
-            if (view.viewshed == null) return "not known"
+            if (view.picture == null) return "not known"
             val percents = view.seen.indices.map { percent(view, it) }
             if (percents.size > 1) return "${percents.min()} to ${percents.max()} %"
             return "${percents[0]} % ${if (analysis.mode == SightMode.ANTENNA) "covered" else "visible"}"
@@ -974,11 +1107,12 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     fun describe(): String {
         val targets = targets.joinToString(",", "[", "]") { """{"height":${it.height},"color":"${color(it.rgb)}"}""" }
         val analyses = state.analyses.joinToString(",", "[", "]") {
-            """{"name":"${it.name}","summary":"${summary(it)}","color":"${color(it.rgb)}"}"""
+            val kind = if (it.isMerged) "merged" else if (state.mergeOf(it.id) != null) "part" else if (it.mode == SightMode.ANTENNA) "antenna" else ""
+            """{"name":"${it.name}","summary":"${summary(it)}","color":"${color(owner(it).rgb)}","kind":"$kind"}"""
         }
         return """{"mode":"${mode.name}","observer":$observerHeight,"target":$targetHeight,"radius":${radius / 1000},"radar":$isRadar,""" +
             """"fixed":$isFixed,"bearing":$bearing,"width":$beamWidth,"lowest":$lowestAngle,"highest":$highestAngle,""" +
-            """"targets":$targets,"canAddTarget":$canAddTarget,"sea":$isAboveSea,""" +
+            """"targets":$targets,"canAddTarget":$canAddTarget,"sea":$isAboveSea,"overlap":$showsOverlap,""" +
             """"canUndo":$canUndo,"canRedo":$canRedo,"analyses":$analyses,"selected":$selectedIndex,"follows":$followsPointer,"isDrawing":${!state.isFinished},""" +
             """"revision":$revision,"result":"${result.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}"}"""
     }
@@ -1020,6 +1154,10 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
 
         /** The id of the area below the pointer. */
         private const val PREVIEW = 0
+
+        /** Places from each merged antenna to its edge, to work out how much land they cover together. */
+        private const val SAMPLES = 250
+        private const val QUICK_SAMPLES = 60
 
         /** About 10 ms of work on the desktop. */
         private const val QUICK_CELLS = 150

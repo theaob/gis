@@ -588,7 +588,7 @@ it exists with a limit that you must check. **None** means that you keep another
 | G1 | Globe | Partial | `showGlobe` | Smooth, no tilt, no atmosphere settings |
 | G2 | Raised terrain, 3D models, buildings, flights through the scene | None | | |
 | T1 | Terrain from DTED, slope, contour lines | Full | `DtedSource`, `ContourLayer` | DTED levels 0 to 2. No GeoTIFF or terrain tiles |
-| T2 | Line of sight, viewshed, elevation profile, antenna coverage | Full | `TerrainProfile`, `Viewshed`, `AntennaBeam` | Geometry only, no signal strength. Radius up to 500 km |
+| T2 | Line of sight, viewshed, elevation profile, antenna coverage of one or several antennas | Full | `TerrainProfile`, `Viewshed`, `AntennaBeam`, `JointViewshed` | Geometry only, no signal strength. Radius up to 500 km |
 | N1 | Nautical charts S-57, S-101, S-102 | Partial | `ChartLayer`, `DepthSource` | A simpler S-52 look. No encrypted charts (S-63). Not for navigation |
 | U1 | Layer order, visibility, opacity, zoom range | Full | `MapScene.layers` | You build the list |
 | U2 | Popups, scale bar, legend, zoom buttons, credit line | None | Your user interface with `toPixel` | |

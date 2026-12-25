@@ -11,6 +11,7 @@ import aob.gis.map.PolygonForm
 import aob.gis.map.Shape
 import aob.gis.map.ShapeStyle
 import aob.gis.map.TextMark
+import aob.gis.text.toNumberOrNull
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -592,8 +593,8 @@ internal class Portrayal(private val cell: ChartCell, private val settings: Char
             }
             words[0] to Style(
                 detail = ChartDetail.entries.first { it.name[0] == words[1][0] }, order = words[2].toInt(), line = lineWord[0],
-                width = lineWord.drop(1).trimEnd('-', '.', ';').toFloatOrNull() ?: 1f, dash = dash, fill = fillWord[0],
-                opacity = (fillWord.drop(1).toFloatOrNull() ?: 100f) / 100, pattern = FillPattern.SOLID, symbol = symbol.removeSuffix("*"),
+                width = lineWord.drop(1).trimEnd('-', '.', ';').toNumberOrNull()?.toFloat() ?: 1f, dash = dash, fill = fillWord[0],
+                opacity = (fillWord.drop(1).toNumberOrNull()?.toFloat() ?: 100f) / 100, pattern = FillPattern.SOLID, symbol = symbol.removeSuffix("*"),
                 isSymbolInArea = symbol.endsWith("*"), isNamed = words.last() == "n",
             )
         }

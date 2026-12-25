@@ -207,7 +207,7 @@ public class WfsService internal constructor(
                 val root = if ("<html" in head) null else runCatching { XmlReader(text).read() }.getOrElse { if (isOk) throw it else null }
                 if (root != null && (root.name.endsWith("Report") || root.name.endsWith("Exception"))) {
                     val reason = (listOf(root) + root.all("Exception") + root.all("ExceptionText") + root.all("ServiceException"))
-                        .map { it.text }.filter { it.isNotEmpty() }.joinToString(" ").replace(Regex("\\s+"), " ")
+                        .flatMap { error -> error.text.split(' ', '\n', '\r', '\t') }.filter { it.isNotEmpty() }.joinToString(" ")
                     throw WfsException("The server reports: ${reason.ifEmpty { "an error without a reason" }.take(300)}")
                 }
                 if (isOk) return root ?: throw WfsException("The server sent a web page instead of data")
@@ -218,8 +218,8 @@ public class WfsService internal constructor(
         }
 
         private fun decode(body: ByteArray): String {
-            val isLatin = Regex("encoding=[\"'](iso-8859-1|windows-1252)", RegexOption.IGNORE_CASE)
-                .containsMatchIn(body.decodeToString(0, minOf(body.size, 100)))
+            val head = body.decodeToString(0, minOf(body.size, 100)).lowercase().replace('\'', '"')
+            val isLatin = "encoding=\"iso-8859-1" in head || "encoding=\"windows-1252" in head
             return if (isLatin) CharArray(body.size) { (body[it].toInt() and 0xFF).toChar() }.concatToString() else body.decodeToString()
         }
 
