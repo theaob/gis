@@ -11,7 +11,13 @@ import kotlin.test.assertTrue
 class S57ComparisonTest {
     private fun file(name: String) = checkNotNull(javaClass.getResourceAsStream("/$name")) { "$name is missing" }.use { it.readBytes() }
 
-    private class Line(val text: String, val numbers: List<Double>)
+    private class Line(text: String, val numbers: List<Double>) {
+        // GDAL writes 10.0 as 10.
+        val text = text.replace(Regex("\\.0(?=;|$)"), "")
+
+        /** Without areas and lengths, which GDAL and this module don't round in the same way. */
+        val order = this.text + numbers.drop(if (numbers.size > 4) 1 else 0).joinToString { "%012.7f".format(it) }
+    }
 
     @Test
     fun readsAChartWithItsUpdateAsGdalDoes() {
@@ -30,8 +36,7 @@ class S57ComparisonTest {
     }
 
     private fun describe(feature: ChartFeature): Line {
-        // GDAL writes 10.0 as 10.
-        val attributes = feature.attributes.filterValues { it.isNotEmpty() }.map { (name, value) -> "$name=${value.removeSuffix(".0")}" }.sorted().joinToString(";")
+        val attributes = feature.attributes.filterValues { it.isNotEmpty() }.map { (name, value) -> "$name=$value" }.sorted().joinToString(";")
         val bounds = feature.bounds.let { listOf(it.minX, it.minY, it.maxX, it.maxY) }
         val numbers = when (feature.geometry) {
             ChartGeometry.NONE -> emptyList()
@@ -58,7 +63,7 @@ class S57ComparisonTest {
     }
 
     private fun assertSame(expected: List<Line>, actual: List<Line>) {
-        val order = compareBy<Line> { it.text }.thenBy { line -> line.numbers.joinToString { "%012.4f".format(it) } }
+        val order = compareBy<Line> { it.order }
         val pairs = expected.sortedWith(order) zip actual.sortedWith(order)
         assertEquals(expected.map { it.text }.sorted(), actual.map { it.text }.sorted())
         for ((a, b) in pairs) {

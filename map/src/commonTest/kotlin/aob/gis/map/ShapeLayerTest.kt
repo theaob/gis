@@ -337,4 +337,16 @@ class ShapeLayerTest {
         assertEquals(1, lines)
         assertTrue(abs(area - 20_000) < 300, "$area")
     }
+
+    @Test
+    fun takesSeveralShapesAway() {
+        val layer = ShapeLayer()
+        val scene = scene(Equirectangular, layer)
+        val ids = List(5) { layer.add(Shape(PolygonForm(listOf(doubleArrayOf(10.0 * it, 0.0, 10.0 * it + 5, 0.0, 10.0 * it + 5, 5.0))), noOutline)) }
+        layer.update()
+        layer.removeAll(listOf(ids[1], ids[3], 99))
+        layer.update()
+        assertEquals(listOf(ids[0], ids[2], ids[4]), layer.ids)
+        assertEquals(listOf(1, 0, 1, 0, 1), List(5) { trianglesAt(layer, scene, 10.0 * it + 4, 1.0) })
+    }
 }

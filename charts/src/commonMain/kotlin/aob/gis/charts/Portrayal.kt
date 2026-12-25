@@ -22,7 +22,7 @@ internal class DrawnShape(val shape: Shape, val bounds: Bounds, val order: Int, 
 
 internal enum class MarkKind { SYMBOL, TEXT }
 
-/** What lies at one place. Of texts that would cover each other, only the one with the lowest [rank] is shown. */
+/** What lies at one place. Of symbols or texts that would cover each other, only the one with the lowest [rank] is shown. */
 internal class DrawnMark(
     val marks: List<Mark>, val longitude: Double, val latitude: Double, val kind: MarkKind, val rank: Int, val smallestScale: Double,
     /** The size of the area that it names in degrees, or 0. A text that is wider is not shown. */
@@ -225,11 +225,7 @@ internal class Portrayal(private val cell: ChartCell, private val settings: Char
         val isAlone = !isHarmless && waterLevel != "1" && waterLevel != "2" && (depthAround(x, y) ?: -1.0) >= settings.safetyDepth
         if (!shows(if (isAlone) ChartDetail.BASE else if (isHarmless) ChartDetail.ALL else ChartDetail.STANDARD)) return
         if (isAlone) return picture(feature, "isolated")
-        if (depth != null) {
-            picture(feature, "danger")
-            // It belongs to the symbol, so nothing may push it out.
-            return add(feature, depthText(x, y, depth, soundingColor(depth)), x, y, MarkKind.SYMBOL, 0)
-        }
+        if (depth != null) return picture(feature, if (isHarmless) "danger-deep" else "danger", more = depthText(x, y, depth, soundingColor(depth)))
         picture(
             feature, when (feature.type) {
                 "WRECKS" -> if (category == "1") "wreck-safe" else if (category == "4" || category == "5" || waterLevel == "2") "wreck-hull" else "wreck"
@@ -356,7 +352,7 @@ internal class Portrayal(private val cell: ChartCell, private val settings: Char
         for (line in feature.lines) shapes += DrawnShape(Shape(LineForm(line), style), feature.bounds, order, smallestScale(feature))
     }
 
-    private fun picture(feature: ChartFeature, name: String, angle: Double = 0.0) {
+    private fun picture(feature: ChartFeature, name: String, angle: Double = 0.0, more: List<Mark> = emptyList()) {
         if (feature.geometry == ChartGeometry.NONE) return
         val palette = settings.palette
         val colors = colors
@@ -364,7 +360,7 @@ internal class Portrayal(private val cell: ChartCell, private val settings: Char
         val (x, y) = feature.middle
         val mark = PictureMark(x, y, "chart/$palette/$name", angle, hasDirection) { scale -> ChartSymbols.draw(name, colors, scale) }
         val room = if (feature.geometry == ChartGeometry.POINT) 0.0 else maxOf(feature.bounds.width, feature.bounds.height)
-        add(feature, listOf(mark), x, y, MarkKind.SYMBOL, 0, room = room)
+        add(feature, listOf(mark) + more, x, y, MarkKind.SYMBOL, if (name.substringBefore(' ') in FIRST) 0 else 1, room = room)
     }
 
     private fun add(
@@ -389,6 +385,9 @@ internal class Portrayal(private val cell: ChartCell, private val settings: Char
         private const val SECTOR_LEG = 82f
         private const val SECTORS_UP_TO = 2.5
         private val FLOATING = setOf("LITVES", "LITFLT")
+
+        /** Symbols that stay where others crowd them. */
+        private val FIRST = setOf("buoy", "beacon", "top", "light", "isolated")
 
         /** Values of RESTRN: anchoring, and entry. */
         private val ANCHORING = 1..2

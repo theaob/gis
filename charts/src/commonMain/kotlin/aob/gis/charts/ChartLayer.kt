@@ -65,17 +65,23 @@ public class ChartLayer(font: LabelFont? = null, private val pixelScale: Float =
         private set
 
     private val drawn = HashMap<ChartCell, DrawnCell>()
-    private val frames = HashMap<ChartCell, List<LineForm>>()
+    private val frames = HashMap<ChartCell, DrawnShape>()
     private var work: Iterator<Unit>? = null
     private var isStale = false
 
-    /** The shapes on the map, to see if they are still the right ones, or null while they change. */
-    private var shownShapes: List<Shape>? = emptyList()
+    /** A shape on the map, with its number there. The [round] in which it was last wanted tells if it can go. */
+    private class Placed(val shape: DrawnShape, val id: Int, var round: Int)
+
+    /** All shapes on the map from bottom to top, also while they change. */
+    private val placed = ArrayList<Placed>()
+    private var round = 0
+    private var lastId = 0
     private var shownArea = Bounds.EMPTY
     private var shownScale = 0.0
 
     private var lastView = emptyList<Any>()
     private var movedAt = 0
+    private var workedAt = 0
 
     /** Points of new shapes in this frame. The map divides them into triangles when it draws. */
     private var pointsInFrame = 0
@@ -101,10 +107,13 @@ public class ChartLayer(font: LabelFont? = null, private val pixelScale: Float =
         }
         val work = work ?: return
         val started = TimeSource.Monotonic.markNow()
+        // On a computer that draws slowly, the work would never end with a few milliseconds in each frame.
+        val time = ((nowMillis - workedAt) / 4).coerceIn(FRAME_MILLIS, 20 * FRAME_MILLIS)
+        workedAt = nowMillis
         pointsInFrame = 0
         while (work.hasNext()) {
             work.next()
-            if (pointsInFrame > POINTS_IN_FRAME || started.elapsedNow() > FRAME) return
+            if (pointsInFrame > POINTS_IN_FRAME * time / FRAME_MILLIS || started.elapsedNow() > time.milliseconds) return
         }
         this.work = null
     }
@@ -135,36 +144,53 @@ public class ChartLayer(font: LabelFont? = null, private val pixelScale: Float =
             drawn[cell] = portrayal.result()
         }
 
-        val wanted = ArrayList<Shape>()
-        val frame = ShapeStyle(ChartColors.of(settings.palette).magenta, lineWidth = 1.2f, dash = LineDash.DASHED)
-        for (cell in near) if (cell !in ground) wanted += frames.getOrPut(cell) { frameOf(cell.bounds) }.map { Shape(it, frame) }
+        val wanted = ArrayList<DrawnShape>()
+        for (cell in near) if (cell !in ground) wanted += frameOf(cell)
         for (cell in ground) {
             val isDetailed = cell in detailed
             for (shape in drawn.getValue(cell).shapes) {
                 if (!isDetailed && shape.order > Portrayal.GROUND) break
-                if (scale <= shape.smallestScale && meets(shape.bounds, area)) wanted += shape.shape
+                if (scale <= shape.smallestScale && meets(shape.bounds, area)) wanted += shape
             }
             yield(Unit)
         }
         val marks = chooseMarks(near, ground, detailed, area, scale)
-        if (wanted != shownShapes) {
-            // The new shapes cover the old ones little by little, and then those go.
-            val old = shapes.ids
-            shownShapes = null
-            for (shape in wanted) {
-                shapes.add(shape)
-                pointsInFrame += 4 + shape.form.rings().sumOf { it.size } / 2
-                yield(Unit)
-            }
-            old.forEach(shapes::remove)
-            shownShapes = wanted
-        }
+        place(wanted)
         shapes.marks = marks
         shownCells = ground
     }
 
-    private fun frameOf(bounds: Bounds): List<LineForm> = with(bounds) {
-        if (isEmpty) emptyList() else listOf(LineForm(doubleArrayOf(minX, minY, maxX, minY, maxX, maxY, minX, maxY, minX, minY)))
+    /**
+     * Puts shapes on the map, and keeps those that are there already. New ones start under the old ones that are no longer
+     * wanted. Those go at the end, so the picture never has holes.
+     */
+    private suspend fun SequenceScope<Unit>.place(wanted: List<DrawnShape>) {
+        round++
+        val there = placed.mapTo(HashSet()) { it.shape }
+        var at = 0
+        for (shape in wanted) {
+            var found = if (shape in there) at else placed.size
+            while (found < placed.size && placed[found].shape !== shape) found++
+            if (found < placed.size) {
+                placed[found].round = round
+                at = found + 1
+                continue
+            }
+            placed.add(at, Placed(shape, ++lastId, round))
+            shapes.insert(lastId, shape.shape, at++)
+            pointsInFrame += 4 + shape.shape.form.rings().sumOf { it.size } / 2
+            yield(Unit)
+        }
+        shapes.removeAll(placed.filter { it.round != round }.map { it.id })
+        placed.removeAll { it.round != round }
+    }
+
+    private fun frameOf(cell: ChartCell): DrawnShape {
+        val rgb = ChartColors.of(settings.palette).magenta
+        frames[cell]?.takeIf { it.shape.style.lineRgb == rgb }?.let { return it }
+        val line = with(cell.bounds) { LineForm(doubleArrayOf(minX, minY, maxX, minY, maxX, maxY, minX, maxY, minX, minY)) }
+        val shape = Shape(line, ShapeStyle(rgb, lineWidth = 1.2f, dash = LineDash.DASHED))
+        return DrawnShape(shape, cell.bounds, 0, Portrayal.ANY_SCALE).also { frames[cell] = it }
     }
 
     /** Symbols, soundings and texts for a scale, without those that would cover each other. */
@@ -184,7 +210,9 @@ public class ChartLayer(font: LabelFont? = null, private val pixelScale: Float =
             result += TextMark(x, y, cell.name, ChartColors.of(settings.palette).magenta)
         }
         val texts = ArrayList<Pair<DrawnMark, ChartCell>>()
-        val symbols = ArrayList<Mark>()
+        val symbols = ArrayList<DrawnMark>()
+        val crowd = OccupiedBoxes()
+        val places = HashSet<Pair<Double, Double>>()
         fun above(cell: ChartCell) = detailed.filter { it.scale < cell.scale && meets(it.bounds, cell.bounds) }
         for (cell in detailed) {
             val above = above(cell)
@@ -199,24 +227,37 @@ public class ChartLayer(font: LabelFont? = null, private val pixelScale: Float =
                 }
                 // A symbol that is larger than its area says more than there is.
                 if (mark.room > 0 && mark.room * perDegree < SMALLEST_AREA) continue
-                symbols += mark.marks
-                room.take(mark.longitude * across, mark.latitude * perDegree, SYMBOL_SIZE, SYMBOL_SIZE)
+                symbols += mark
             }
             yield(Unit)
         }
+        val shown = ArrayList<DrawnMark>()
+        for (mark in symbols.sortedBy { it.rank }) {
+            // Where symbols crowd, only the first is shown. Those of one place, such as a buoy and its light, belong together.
+            val place = mark.longitude to mark.latitude
+            if (place !in places) {
+                if (!crowd.take(mark.longitude * across, mark.latitude * perDegree, SYMBOL_ROOM, SYMBOL_ROOM, isFirm = false)) continue
+                places += place
+            }
+            shown += mark
+            room.take(mark.longitude * across, mark.latitude * perDegree, SYMBOL_SIZE, SYMBOL_SIZE)
+        }
+        yield(Unit)
+        // The most important ones above the others.
+        val above = shown.sortedByDescending { it.rank }.flatMapTo(ArrayList()) { it.marks }
         for ((mark, _) in texts.sortedBy { it.first.rank }) {
             val text = mark.marks.first() as TextMark
             val width = (text.text.length + text.lowered.length) * LETTER_WIDTH
             if (mark.room > 0 && mark.room * perDegree < width) continue
             val x = mark.longitude * across + text.offsetX + width * (0.5 - text.align)
             val y = mark.latitude * perDegree - text.offsetY
-            if (room.take(x, y, width, LINE_HEIGHT, isFirm = false)) symbols += mark.marks
+            if (room.take(x, y, width, LINE_HEIGHT, isFirm = false)) above += mark.marks
         }
         for (cell in detailed) {
             result += chooseSoundings(drawn.getValue(cell), above(cell), room, area, scale, across, perDegree)
             yield(Unit)
         }
-        return result + symbols
+        return result + above
     }
 
     /**
@@ -337,16 +378,17 @@ public class ChartLayer(font: LabelFont? = null, private val pixelScale: Float =
         private const val MAX_CHANGE = 1.15
 
         /** How much smaller than its own scale a chart is shown with everything, and with only water and land. */
-        private const val DETAIL_UP_TO = 6.0
+        private const val DETAIL_UP_TO = 4.0
         private const val GROUND_UP_TO = 40.0
 
-        private val FRAME = 5.milliseconds
+        private const val FRAME_MILLIS = 5
         private const val POINTS_IN_FRAME = 6_000
 
         // Sizes in pixels.
         private const val LETTER_WIDTH = 6.5
         private const val LINE_HEIGHT = 14.0
         private const val SYMBOL_SIZE = 14.0
+        private const val SYMBOL_ROOM = 14.0
         private const val SMALLEST_AREA = 24.0
         private const val SOUNDING_WIDTH = 30.0
         private const val SOUNDING_HEIGHT = 22.0

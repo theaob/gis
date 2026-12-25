@@ -7,12 +7,14 @@ import aob.gis.charts.ChartHit
 import aob.gis.charts.ChartLayer
 import aob.gis.charts.ChartNames
 import aob.gis.charts.ChartPalette
+import aob.gis.charts.ChartSettings
 import aob.gis.charts.S57
+import aob.gis.geometry.Bounds
 import aob.gis.map.LabelFont
 import aob.gis.map.MapScene
 import aob.gis.projection.Equirectangular
-import aob.gis.geometry.Bounds
 import aob.gis.raster.ByteSource
+import aob.gis.raster.MemorySource
 import aob.gis.raster.ZipFile
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.Continuation
@@ -84,7 +86,7 @@ class Charts(
         get() = layer.settings.inFeet
         set(value) = change { it.copy(inFeet = value) }
 
-    private fun change(edit: (aob.gis.charts.ChartSettings) -> aob.gis.charts.ChartSettings) {
+    private fun change(edit: (ChartSettings) -> ChartSettings) {
         layer.settings = edit(layer.settings)
         version++
     }
@@ -105,7 +107,8 @@ class Charts(
         val problems = ArrayList<String>()
         for ((name, file) in files) {
             if (isZip(name)) {
-                val zip = ZipFile.open(file)
+                // In a browser, every read waits for the next frame, and a ZIP file can have hundreds of files.
+                val zip = ZipFile.open(if (file.size < IN_MEMORY) MemorySource(file.read(0, file.size.toInt())) else file)
                 for (inside in zip.names) if (isChart(inside)) parts[plainName(inside)] = { zip.read(inside) }
             } else if (isChart(name)) {
                 parts[plainName(name)] = { file.read(0, file.size.toInt()) }
@@ -114,6 +117,8 @@ class Charts(
         val cells = ArrayList<ChartCell>()
         val groups = parts.keys.groupBy { it.substringBeforeLast('.') }
         for ((name, group) in groups) {
+            // A read from the file itself lets the browser draw between two charts.
+            files.first().second.let { if (it.size > 0) it.read(0, 1) }
             try {
                 val base = parts["$name.000"] ?: throw ChartException("The file $name.000 is missing, which its updates change")
                 val updates = group.filter { !it.endsWith(".000") }.sorted().map { parts.getValue(it)() }
@@ -210,6 +215,7 @@ class Charts(
 
     companion object {
         private const val CLICK_RADIUS = 8f
+        private const val IN_MEMORY = 100_000_000L
         val PALETTES = listOf("Day", "Dusk", "Night")
         val DETAILS = listOf("Base", "Standard", "Everything")
         const val NOTICE = "Not for navigation. The charts are drawn in a simplified way."

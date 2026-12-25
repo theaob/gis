@@ -139,6 +139,15 @@ public class ShapeLayer(private val font: LabelFont? = null, public val aboveIte
         return true
     }
 
+    /** Takes several shapes away, faster than one by one. */
+    public fun removeAll(ids: Collection<Int>) {
+        val gone = ids.mapNotNullTo(HashSet()) { byId.remove(it) }
+        val first = entries.indexOfFirst { it in gone }
+        if (first < 0) return
+        entries.removeAll { it in gone }
+        moved(first)
+    }
+
     public fun clear() {
         entries.clear()
         byId.clear()

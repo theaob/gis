@@ -134,6 +134,7 @@ internal object ChartSymbols {
         "unknown" to "om- 0 0 1.5;o-m 0 0 5",
         "dot" to "ok- 0 0 2",
         "danger" to "oWk1.2 0 0 13 9",
+        "danger-deep" to "o-g1 0 0 13 9",
         "isolated" to "omw 0 0 9;lw2.5 -5 -5 5 5;lw2.5 -5 5 5 -5",
         "wreck" to "oWk1 0 0 12 7;lk1.5 -8 0 8 0;lk1.5 -4 -3.5 -4 3.5;lk1.5 0 -5 0 5;lk1.5 4 -3.5 4 3.5",
         "wreck-safe" to "lk1.5 -8 0 8 0;lk1.5 -4 -3.5 -4 3.5;lk1.5 0 -5 0 5;lk1.5 4 -3.5 4 3.5",

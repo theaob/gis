@@ -16,3 +16,7 @@ Run it with a newer pyproj to get a newer EPSG dataset.
 connection, and needs `pip install numpy rasterio requests`.
 
 `blue_marble.sh` loads the Blue Marble tiles of the demo from NASA GIBS. It needs only `curl`.
+
+`s57_sample.py` makes the chart of a harbour that doesn't exist, for the tests of `charts` and as the example of the demo, where
+it is `example.zip`. `s57_expected.py` writes what GDAL reads from a chart, which the test compares with. It needs GDAL for Python
+(`apt install python3-gdal`). `s57_catalogue.py` makes the names of S-57 from the tables that come with GDAL.
