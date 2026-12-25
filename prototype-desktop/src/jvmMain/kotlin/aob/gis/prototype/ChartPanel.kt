@@ -85,10 +85,10 @@ internal class ChartPanel(private val charts: Charts, private val focusMap: () -
 
     private fun refresh() {
         shown = charts.version
-        state.text = charts.describe().ifEmpty { "Open S-57 or S-101 charts: files that end with .000 and their updates, folders with them, or ZIP files." }
+        state.text = charts.describe().ifEmpty { "Open S-57 or S-101 charts (.000 files and their updates), S-102 depth grids (.h5), folders with them, or ZIP files." }
         problem.text = charts.problem
         problem.parent.isVisible = charts.problem.isNotEmpty()
-        remove.isVisible = charts.cells.isNotEmpty()
+        remove.isVisible = charts.count > 0
         updates.forEach { it() }
         if (charts.picked !== shownObjects) {
             shownObjects = charts.picked
@@ -104,7 +104,7 @@ internal class ChartPanel(private val charts: Charts, private val focusMap: () -
 
     private fun choose() {
         val chooser = JFileChooser().apply {
-            dialogTitle = "Open nautical charts: .000 files, ZIP files or folders"
+            dialogTitle = "Open nautical charts: .000 and .h5 files, ZIP files or folders"
             fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
             isMultiSelectionEnabled = true
         }

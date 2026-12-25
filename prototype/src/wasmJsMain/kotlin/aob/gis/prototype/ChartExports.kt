@@ -44,9 +44,9 @@ fun chartsProblem(): String = charts.problem
 @JsExport
 fun chartsNotice(): String = Charts.NOTICE
 
-/** The number of open charts. */
+/** The number of open charts and depth grids. */
 @JsExport
-fun chartCount(): Int = charts.cells.size
+fun chartCount(): Int = charts.count
 
 /** The names for a setting, one per line. */
 @JsExport

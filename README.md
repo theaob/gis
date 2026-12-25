@@ -50,7 +50,7 @@ appear in the same panel, so leave it open. **Layers** tells how many features a
 also has **Remove layer**.
 
 **Nautical charts**, or N on the desktop, opens electronic charts in the format S-57, or S-101 of the newer S-100: files that end with `.000`, with
-their updates, or ZIP files as chart offices give them out. The desktop also takes folders, and `-Pfile=folder` opens them at the start.
+their updates, S-102 depth grids that end with `.h5`, or ZIP files as chart offices give them out. The desktop also takes folders, and `-Pfile=folder` opens them at the start.
 **Show example** has a small made-up harbour. The charts of the United States are free at
 [NOAA](https://www.charts.noaa.gov/ENCs/ENCs.shtml). Choose colours for day, dusk or night, how much is shown, and the depth that your ship
 needs. Click the chart to see what is there. It is not for navigation.
@@ -187,15 +187,15 @@ python3 -m http.server -d build/site
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 43 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 306 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 53 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 280 KB |
-| `charts` | Nautical charts in the formats S-57 and S-101 with their updates, drawn in the manner of ship displays. Optional | 160 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, depth grids of S-102, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 314 KB |
+| `charts` | Nautical charts in the formats S-57 and S-101 with their updates, drawn in the manner of ship displays. Optional | 161 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 57 KB |
 | `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 60 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 36 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 487 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 496 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 The JARs have no names of local variables, which only a debugger inside the library would show, and no notes for the compiler about
@@ -374,10 +374,25 @@ charts.featuresAt(scene, x, y, 8f).map { ChartNames.type(it.feature.type) }     
 - The work is divided over many frames, so the map goes on moving while charts are drawn.
 - Tested with 60 charts of NOAA: all 48,000 objects are the same as GDAL reads them, updates included.
 - **S-101 looks and reads the same.** Its features get the short names of S-57, and what S-57 doesn't have keeps its name, such as
-  `MooringArea`. Of S-100, only S-101 can be read, and its rules for drawing are not used: the look is that of S-57. Tried with
+  `MooringArea`. The rules of S-101 for drawing are not used: the look is that of S-57. Tried with
   charts of Saint-Malo from SHOM, which has the same ones in both formats.
+- **Depth grids of S-102** are in the module `raster`, because they are pictures and not lines. `DepthGrid` reads the HDF5 files,
+  and `DepthSource` shows them. When the map is zoomed out, each pixel has the least depth in it. Tried with 10 files of NOAA and
+  SHOM: number, sum, least and greatest depth are the same as with h5py. Of S-100, nothing else can be read.
 - It can't read encrypted charts (S-63), and it doesn't show how good the positions are or which objects belong together.
 - **Not for navigation.** It doesn't replace an approved system.
+
+```kotlin
+val depths = DepthSource(listOf(DepthGrid.open(FileSource(File("102US005AK2JY262257.h5")))))
+depths.depthAt(-135.33, 57.05)                                   // metres, or null where nothing was measured
+scene.addRaster(RasterLayer(depths))
+
+// Under a chart, in its colours. The chart leaves out its own water there.
+depths.style = DepthSource.bands(charts.settings.waterColors)
+charts.settings = charts.settings.copy(measuredAreas = depths.grids.map { it.bounds })
+```
+
+Where such a grid has gaps, the map below shows. The demo puts a second `ChartLayer` under the grid, so the chart fills them.
 
 `ShapeLayer.marks` puts such symbols, texts and short lines on any map. They keep their size on the screen.
 
