@@ -21,10 +21,10 @@ for r in read("s57expectedinput.csv"):
 with open("charts/src/commonMain/kotlin/aob/gis/charts/S57Names.kt", "w", encoding="utf-8") as out:
     out.write("package aob.gis.charts\n\n// Made by tools/s57_catalogue.py from the tables of GDAL. Don't change it by hand.\n\n")
     out.write("/** The object classes of S-57, one per line: number, short name, name. */\n")
-    out.write('internal const val S57_CLASSES: String = """')
+    out.write('internal val S57_CLASSES: String = """')
     out.write("\n".join(f"{r['Code']} {r['Acronym']} {capital(clean(r['ObjectClass']))}" for r in classes))
     out.write('"""\n\n/** The attributes in the same way, then the meaning of each number that a value can have. */\n')
-    out.write('internal const val S57_ATTRIBUTES: String = """')
+    out.write('internal val S57_ATTRIBUTES: String = """')
     out.write("\n".join("|".join([f"{r['Code']} {r['Acronym']} {capital(clean(r['Attribute']))}"] + values.get(int(r["Code"]), []))
                         for r in attributes))
     out.write('"""\n')

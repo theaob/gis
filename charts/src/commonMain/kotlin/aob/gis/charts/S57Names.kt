@@ -3,7 +3,7 @@ package aob.gis.charts
 // Made by tools/s57_catalogue.py from the tables of GDAL. Don't change it by hand.
 
 /** The object classes of S-57, one per line: number, short name, name. */
-internal const val S57_CLASSES: String = """1 ADMARE Administration area (Named)
+internal val S57_CLASSES: String = """1 ADMARE Administration area (Named)
 2 AIRARE Airport / airfield
 3 ACHBRT Anchor berth
 4 ACHARE Anchorage area
@@ -184,7 +184,7 @@ internal const val S57_CLASSES: String = """1 ADMARE Administration area (Named)
 402 C_STAC Stacked on/stacked under"""
 
 /** The attributes in the same way, then the meaning of each number that a value can have. */
-internal const val S57_ATTRIBUTES: String = """1 AGENCY Agency responsible for production
+internal val S57_ATTRIBUTES: String = """1 AGENCY Agency responsible for production
 2 BCNSHP Beacon shape|1 stake, pole, perch, post|2 whity|3 beacon tower|4 lattice beacon|5 pile beacon|6 cairn|7 buoyant beacon
 3 BUISHP Building shape|5 high-rise building|6 pyramid|7 cylindrical|8 spherical|9 cubic
 4 BOYSHP Buoy shape|1 conical (nun, ogival)|2 can (cylindrical)|3 spherical|4 pillar|5 spar (spindle)|6 barrel (tun)|7 super-buoy|8 ice buoy
