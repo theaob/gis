@@ -772,6 +772,11 @@ lines it takes 8.3 ms, and with the labels of all items as well, 15 ms. These ar
 pixels, measured on 24 December 2026 with up to two frames under way at once. One frame alone takes
 longer from its start until it is finished: about 16 ms, or 22 ms with heading lines.
 
+## Releases
+
+The programs of each version are on the [releases page](https://github.com/theaob/gis/releases). To publish a new version, add
+its number and commit to `releases/versions.txt` and its notes as `releases/0.4.0.md`. Merging that to `main` publishes it. What the programs contain from others is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
 ## Known limits of 0.1
 
 - The API will change. Nothing is published to Maven Central.
