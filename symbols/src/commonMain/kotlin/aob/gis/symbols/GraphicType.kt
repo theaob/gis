@@ -7,9 +7,10 @@ import aob.gis.map.SymbolDrawing
 import aob.gis.map.SymbolSketch
 
 /**
- * A line or an area of MIL-STD-2525D, such as a phase line or an engagement area. A [GraphicSource]
+ * A line or an area of MIL-STD-2525D or APP-6D, such as a phase line or an engagement area. A [GraphicSource]
  * has the list of them.
  *
+ * @param standard the standard that it is from.
  * @param entity the six digits that name it in a [SymbolCode].
  * @param name its name in the standard. Some only make sense with the [path], such as "Circular".
  * @param path the groups that it is in, from the widest to the nearest.
@@ -17,6 +18,7 @@ import aob.gis.map.SymbolSketch
  * @param amplifiers the texts that it can have.
  */
 public class GraphicType internal constructor(
+    public val standard: SymbolStandard,
     public val entity: String,
     public val name: String,
     public val path: List<String>,
@@ -68,7 +70,7 @@ public class GraphicType internal constructor(
     /** The code of this graphic. [size] only matters if [hasSize] is true. */
     public fun code(
         identity: Identity = Identity.FRIEND, status: Status = Status.PRESENT, size: Size = Size.NONE,
-    ): SymbolCode = SymbolCode.of(identity, SymbolSet.CONTROL_MEASURE, entity, status = status, size = size)
+    ): SymbolCode = SymbolCode.of(identity, SymbolSet.CONTROL_MEASURE, entity, status = status, size = size, standard = standard)
 
     override fun toString(): String = fullName
 
@@ -121,6 +123,11 @@ public class GraphicType internal constructor(
             324 to HOOK,
             326 to "Click the corner, then the tips of the two arrows. Or click tip, end, end and tip of two arrows.",
             327 to "Click the centre of the circle, the tip of the arrow, then the side of the bend.",
+            330 to "Click the tip of the arrow, its end, then the point that sets the size of the arrowhead.",
+            331 to "Click the two ends of the straight part, the point that sets the width of the bend, then its side.",
+            332 to "Click the end of the straight part, the middle of the bend, then the tip of the arrow.",
+            333 to "Click the two ends of the straight part, then the tip of the arrow after the bend.",
+            350 to "Click where the line goes, then its two ends.",
             501 to "Click the tip of the arrow, then back along the axis. The last point sets the width. Right-click or click it again to finish.",
             502 to "Click the tip of the arrow, then back along the axis. The last point sets the width. Right-click or click it again to finish.",
         )
@@ -147,12 +154,14 @@ public class GraphicRequest internal constructor(
 
 /** Draws lines and areas. The desktop has `JavaSymbolSource` and the browser `loadSymbolSource`. */
 public interface GraphicSource {
-    /** All lines and areas of the standard, in its order. */
-    public val graphicTypes: List<GraphicType>
+    /** All lines and areas of the [standard], in its order. */
+    public fun graphicTypes(standard: SymbolStandard = SymbolStandard.MIL_STD_2525D): List<GraphicType>
 
     /** The one with this code, or null if it is something else, such as a unit. */
-    public fun graphicType(code: SymbolCode): GraphicType? =
-        if (code.symbolSet == SymbolSet.CONTROL_MEASURE) graphicTypes.find { it.entity == code.entity } else null
+    public fun graphicType(code: SymbolCode): GraphicType? {
+        if (code.symbolSet != SymbolSet.CONTROL_MEASURE) return null
+        return graphicTypes(code.standard ?: SymbolStandard.MIL_STD_2525D).find { it.entity == code.entity }
+    }
 
     /** Returns null if it cannot be drawn. */
     public fun draw(request: GraphicRequest): SymbolDrawing?

@@ -27,6 +27,7 @@ import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
 import aob.gis.symbols.SymbolIcons
 import aob.gis.symbols.SymbolSource
+import aob.gis.symbols.SymbolStandard
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -177,17 +178,33 @@ class Demo(
     var symbolSource: SymbolSource? = null
         private set
 
-    /** Draws the items as MIL-STD-2525D symbols. The first [source] stays, with the pictures that it has drawn. */
+    /** The standard of the symbols and of new tactical graphics. A graphic on the map keeps its own. */
+    var standard: SymbolStandard
+        get() = tactical.standard
+        set(value) {
+            if (tactical.standard == value) return
+            tactical.standard = value
+            symbols?.let(::setSymbols)
+        }
+
+    /** Position in [SYMBOL_CHOICES] of what the items look like. */
+    val symbolChoice: Int get() = if (showsSymbols) standard.ordinal else SymbolStandard.entries.size
+
+    /** Draws the items as military symbols of the [standard]. The first [source] stays, with the pictures that it has drawn. */
     fun showSymbols(source: SymbolSource) {
         val symbols = knownSymbols ?: SymbolIcons(source, icons, (SYMBOL_SIZE * pixelRatio).roundToInt())
         if (knownSymbols == null) symbolSource = source
         knownSymbols = symbols
         this.symbols = symbols
+        setSymbols(symbols)
+    }
+
+    private fun setSymbols(symbols: SymbolIcons) {
         for (item in 0 until items.capacity) setSymbol(item, symbols)
     }
 
     private fun setSymbol(item: Int, symbols: SymbolIcons) =
-        items.setIcon(item, symbols.icon(DemoSymbols.code(feed, item)))
+        items.setIcon(item, symbols.icon(DemoSymbols.code(feed, item, standard)))
 
     /** Draws the items as arrows. */
     fun showArrows() {
@@ -293,6 +310,9 @@ class Demo(
         private const val LABELS_FROM_METRES_PER_PIXEL = 2_500.0
         private const val KNOTS_PER_METRE_PER_SECOND = 1.943844f
         private val SIDE_NAMES = listOf("FRD", "HOS", "NEU", "UNK")
+
+        /** The standards of the symbols, and arrows instead of symbols. */
+        val SYMBOL_CHOICES: List<String> = SymbolStandard.entries.map { it.title } + "Arrows"
 
         /** Some are made for the middle of the screen. Choosing them again moves them to where it is by then. */
         val PROJECTIONS = listOf(

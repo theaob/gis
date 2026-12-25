@@ -9,11 +9,11 @@ import kotlin.math.roundToInt
 
 // The part of mil-sym-ts that draws lines and areas.
 
-internal fun readGraphicTypes(library: JsAny): List<GraphicType> =
-    describeTypes(library).split('\n').filter { it.isNotEmpty() }.map { line ->
+internal fun readGraphicTypes(library: JsAny, standard: SymbolStandard): List<GraphicType> =
+    describeTypes(library, standard.version).split('\n').filter { it.isNotEmpty() }.map { line ->
         val parts = line.split('\t')
         GraphicBuilder.type(
-            parts[0], parts[1], parts[2], parts[3], parts[4].toInt(), parts[5].toInt(),
+            standard, parts[0], parts[1], parts[2], parts[3], parts[4].toInt(), parts[5].toInt(),
             parts[6].toDouble().coerceAtMost(Int.MAX_VALUE.toDouble()).toInt(), parts[7].split(','),
         )
     }
@@ -92,13 +92,13 @@ private fun numberAt(drawing: JsAny, at: Int): Double = js("drawing.numbers[at]"
 private fun textAt(drawing: JsAny, at: Int): String = js("drawing.texts[at]")
 private fun imageAt(drawing: JsAny, at: Int): JsAny? = js("drawing.images[at]")
 
-private fun describeTypes(library: JsAny): String = js(
+private fun describeTypes(library: JsAny, version: Int): String = js(
     """{
-    const lookup = library.MSLookup.getInstance(), version = 11, lines = [];
+    const lookup = library.MSLookup.getInstance(), lines = [];
     for (const id of [...new Set(lookup.getIDList(version))].filter(id => id.startsWith("25")).sort()) {
         const info = lookup.getMSLInfo(id, version), entity = id.substring(2), least = info.getMinPointCount();
         if (info.getDrawRule() === 0) continue;
-        if (least <= 1 && !library.SymbolUtilities.isMultiPoint("1103250000" + entity + "0000")) continue;
+        if (least <= 1 && !library.SymbolUtilities.isMultiPoint(version + "03250000" + entity + "0000")) continue;
         lines.push([entity, info.getName(), info.getPath() || "", info.getGeometry() || "", info.getDrawRule(), least,
             info.getMaxPointCount(), (info.getModifiers() || []).join(",")].join("\t"));
     }

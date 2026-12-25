@@ -75,10 +75,26 @@ internal class GraphicBuilder(private val request: GraphicRequest, private val t
 
         /** Makes the list of types from what a library knows about each. */
         fun type(
-            entity: String, name: String, path: String, geometry: String, rule: Int, least: Int, most: Int, amplifiers: List<String>,
+            standard: SymbolStandard, entity: String, name: String, path: String, geometry: String,
+            rule: Int, least: Int, most: Int, amplifiers: List<String>,
         ) = GraphicType(
-            entity, name.trim(), path.split('/').map { it.trim() }.filter { it.isNotEmpty() }, geometry.equals("area", ignoreCase = true),
+            standard, entity, name.trim(), path.split('/').map { it.trim() }.filter { it.isNotEmpty() }, geometry.equals("area", ignoreCase = true),
             Amplifier.entries.filter { it.key in amplifiers }.toSet(), "B_ECHELON" in amplifiers, rule, least, most,
         )
+    }
+}
+
+/** The lines and areas of each standard. A standard is only read when somebody asks for it. */
+internal class GraphicTypes(private val read: (SymbolStandard) -> List<GraphicType>) {
+    private val lists = HashMap<SymbolStandard, List<GraphicType>>()
+    private val byEntity = HashMap<SymbolStandard, Map<String, GraphicType>>()
+
+    fun of(standard: SymbolStandard): List<GraphicType> = lists.getOrPut(standard) { read(standard) }
+
+    fun find(code: SymbolCode): GraphicType? {
+        if (code.symbolSet != SymbolSet.CONTROL_MEASURE) return null
+        // Later versions are looked up in the standard that they come from.
+        val standard = code.standard ?: SymbolStandard.MIL_STD_2525D
+        return byEntity.getOrPut(standard) { of(standard).associateBy { it.entity } }[code.entity]
     }
 }

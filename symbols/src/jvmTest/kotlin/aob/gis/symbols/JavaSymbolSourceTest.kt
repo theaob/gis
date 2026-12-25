@@ -1,7 +1,17 @@
 package aob.gis.symbols
 
+import aob.gis.map.CorridorForm
+import aob.gis.map.EllipseForm
 import aob.gis.map.IconAtlas
 import aob.gis.map.IconImage
+import aob.gis.map.LineForm
+import aob.gis.map.LocalPlane
+import aob.gis.map.PolygonForm
+import aob.gis.map.RectangleForm
+import aob.gis.map.SectorForm
+import aob.gis.map.ShapeForm
+import aob.gis.map.ShapeStyle
+import aob.gis.map.SymbolSketch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -44,6 +54,49 @@ class JavaSymbolSourceTest {
             assertTrue(source.canDraw(code), "$set")
             assertTrue(draw(code).pixels.count { it ushr 24 != 0 } > 200, "$set")
         }
+    }
+
+    @Test
+    fun eachStandardHasSymbolsThatTheOtherLacks() {
+        fun code(set: SymbolSet, entity: String, standard: SymbolStandard) =
+            SymbolCode.of(Identity.FRIEND, set, entity, standard = standard)
+        for ((set, entity) in listOf(SymbolSet.DISMOUNTED_INDIVIDUAL to "110101", SymbolSet.LAND_UNIT to "120300")) {
+            val code = code(set, entity, SymbolStandard.APP_6D)
+            assertTrue(source.canDraw(code), "$code")
+            assertTrue(draw(code).pixels.count { it ushr 24 != 0 } > 200, "$code")
+            assertFalse(source.canDraw(code(set, entity, SymbolStandard.MIL_STD_2525D)), "$code")
+        }
+        assertFalse(source.canDraw(code(SymbolSet.CYBERSPACE, "110100", SymbolStandard.APP_6D)))
+    }
+
+    @Test
+    fun everyLineAndAreaOfBothStandardsIsDrawn() {
+        val plane = LocalPlane(0.25, 0.25, 110.0)
+        for ((standard, count) in listOf(SymbolStandard.MIL_STD_2525D to 265, SymbolStandard.APP_6D to 294)) {
+            val types = source.graphicTypes(standard)
+            assertEquals(count, types.size)
+            for (type in types) {
+                val code = type.code()
+                assertEquals(standard, code.standard)
+                assertEquals(type, source.graphicType(code))
+                assertNotNull(TacticalGraphic(code, source = source).draw(form(type), ShapeStyle(0x80E0FF), plane, null, 1f), "$standard $type")
+            }
+        }
+    }
+
+    /** Some points or measures that suit the [type], on a map of a few hundred pixels. */
+    private fun form(type: GraphicType): ShapeForm = when (type.sketch) {
+        SymbolSketch.LINE -> LineForm(POINTS.copyOf(type.minPoints * 2))
+        SymbolSketch.AREA -> PolygonForm(0.1, 0.1, 0.4, 0.1, 0.4, 0.4, 0.1, 0.4)
+        SymbolSketch.CORRIDOR -> CorridorForm(doubleArrayOf(0.1, 0.1, 0.4, 0.2), 4_000.0)
+        SymbolSketch.RECTANGLE -> RectangleForm(0.2, 0.2, 20_000.0, 10_000.0, 20.0)
+        SymbolSketch.CIRCLE -> EllipseForm(0.2, 0.2, 15_000.0)
+        SymbolSketch.ELLIPSE -> EllipseForm(0.2, 0.2, 15_000.0, 8_000.0)
+        SymbolSketch.SECTOR -> SectorForm(0.2, 0.2, 4_000.0, 20_000.0, 20.0, 60.0)
+    }
+
+    private companion object {
+        val POINTS = doubleArrayOf(0.1, 0.1, 0.4, 0.15, 0.25, 0.35, 0.1, 0.3, 0.3, 0.45, 0.45, 0.3, 0.2, 0.05, 0.05, 0.2)
     }
 
     @Test

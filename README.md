@@ -18,9 +18,9 @@ name, and on the desktop also its key. An icon with a small corner opens a menu.
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
-The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
+The items are military symbols. **Military symbols** chooses between MIL-STD-2525D, NATO's APP-6D and plain arrows. Zoom in to see their labels, and drag a label to move it. In the
 browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
-click switches a label on or off, S switches between symbols and arrows, H switches the heading lines,
+click switches a label on or off, S goes through the two standards and arrows, H switches the heading lines,
 and L goes from the labels that fit to all labels and to none. **Labels** in the toolbar does the same.
 
 **Debug** changes the number of symbols and how often each one is updated, while the map is running. On
@@ -31,7 +31,7 @@ title to sort by that column, click again to reverse it, and drag it to move the
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
 
-**Tactical graphics**, or C on the desktop, draws the lines and areas of MIL-STD-2525D, such as phase lines,
+**Tactical graphics**, or C on the desktop, draws the lines and areas of MIL-STD-2525D or APP-6D, such as phase lines,
 objectives and minefields. Search for one, click its points on the map, then change its side, name and times in the panel.
 **Add examples** shows a made-up operation.
 
@@ -170,7 +170,7 @@ python3 -m http.server -d build/site
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
 | `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 342 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
-| `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
+| `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
@@ -464,7 +464,15 @@ val symbols = SymbolIcons(JavaSymbolSource(), scene.icons)   // in the browser: 
 val fighter = SymbolCode.of(Identity.HOSTILE, SymbolSet.AIR, "110104")
 items.setIcon(item, symbols.icon(fighter))
 items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
+
+// APP-6D, the standard of NATO
+val rifleman = SymbolCode.of(Identity.FRIEND, SymbolSet.DISMOUNTED_INDIVIDUAL, "110301", standard = SymbolStandard.APP_6D)
 ```
+
+- The first two digits of a code tell its standard: 11 is MIL-STD-2525D change 1, and 10 is APP-6D. Symbols of both can be
+  on one map. The first edition of MIL-STD-2525D also used 10, and such codes are drawn as APP-6D.
+- The two share most codes. Only APP-6D has individuals on foot and tasks such as Envelop, Pursue and Infiltrate. What
+  the renderer has only for MIL-STD-2525D are cyberspace, signals intelligence and ice and sea charts.
 
 - Units, equipment, installations, activities and every other symbol with one position can be drawn.
   `canDraw` tells if the standard has a symbol. Lines and areas are [tactical graphics](#tactical-graphics).
@@ -472,8 +480,8 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
   has room for a few thousand different pictures.
 - `Amplifier` adds text around a symbol. Text that differs for every item belongs in a label.
 - The pictures come from [mil-sym-java](https://github.com/missioncommand/mil-sym-java) and
-  [mil-sym-ts](https://github.com/missioncommand/mil-sym-ts), Apache License 2.0. They support
-  MIL-STD-2525D change 1, codes that start with 11.
+  [mil-sym-ts](https://github.com/missioncommand/mil-sym-ts), Apache License 2.0. They
+  include later proposals for APP-6D, so some symbols are not in the published edition.
 - In the browser, a bundler or an import map has to provide `@armyc2.c5isr.renderer/mil-sym-ts-web`.
   `prototype/src/wasmJsMain/resources/index.html` shows how.
 
@@ -481,7 +489,7 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
 
 ```kotlin
 val source = JavaSymbolSource()                  // in the browser: loadSymbolSource
-val phaseLine = source.graphicTypes.first { it.name == "Phase Line" }
+val phaseLine = source.graphicTypes().first { it.name == "Phase Line" }
 val iron = TacticalGraphic(phaseLine.code(Identity.FRIEND), mapOf(Amplifier.UNIQUE_DESIGNATION to "IRON"), source)
 shapes.add(Shape(LineForm(points), ShapeStyle(0x80E0FF), symbol = iron))
 
@@ -491,7 +499,8 @@ ShapeJson.read(text) { TacticalGraphic.of(it, source) }
 
 - A tactical graphic is a [shape](#shapes) with a `symbol`. It is drawn, changed, saved and undone like any other shape,
   in every projection and on the globe.
-- `graphicTypes` has all 265 lines and areas of the control measures. Each knows how many points it needs, which
+- `graphicTypes()` has all 265 lines and areas of the control measures in MIL-STD-2525D, and
+  `graphicTypes(SymbolStandard.APP_6D)` the 294 in APP-6D. Each knows how many points it needs, which
   texts it can have, and a hint for the user. Weather graphics are not there.
 - Teeth, arrowheads and texts keep their size on the screen, so a graphic is drawn again when the zoom has settled. Far away,
   names disappear first, and then only the outline is left.

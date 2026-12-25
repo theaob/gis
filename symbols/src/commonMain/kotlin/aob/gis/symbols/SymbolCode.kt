@@ -2,6 +2,20 @@ package aob.gis.symbols
 
 import kotlin.jvm.JvmInline
 
+/**
+ * The standard that a [SymbolCode] belongs to. The two share most of their codes, but not all, and each
+ * has symbols that the other lacks.
+ *
+ * @param title its name for people.
+ */
+public enum class SymbolStandard(internal val version: Int, public val title: String) {
+    /** The standard of the United States, with change 1. */
+    MIL_STD_2525D(11, "MIL-STD-2525D"),
+
+    /** The standard of NATO. The first edition of MIL-STD-2525D has the same version number, so its codes count as APP-6D. */
+    APP_6D(10, "APP-6D"),
+}
+
 /** Whose side something is on. It decides the shape and the colour of the frame. */
 public enum class Identity(internal val digit: Int) {
     PENDING(0), UNKNOWN(1), ASSUMED_FRIEND(2), FRIEND(3), NEUTRAL(4), SUSPECT(5), HOSTILE(6)
@@ -39,12 +53,14 @@ public enum class Size(internal val number: Int) {
 }
 
 /**
- * The code of a symbol in MIL-STD-2525D: 20 digits, or 30 with the extra digits of change 1.
+ * The code of a symbol in MIL-STD-2525D or APP-6D: 20 digits, or 30 with extra ones. The first two tell the standard.
  *
  * Use [parse] for a code from a message, or [of] to put one together.
  */
 @JvmInline
 public value class SymbolCode private constructor(public val digits: String) {
+    /** Null for another version, such as MIL-STD-2525E. */
+    public val standard: SymbolStandard? get() = SymbolStandard.entries.find { it.version == digits.substring(0, 2).toInt() }
     public val identity: Identity? get() = Identity.entries.find { it.digit == digits[3].digitToInt() }
     public val context: Context? get() = Context.entries.find { it.digit == digits[2].digitToInt() }
     public val symbolSet: SymbolSet? get() = SymbolSet.entries.find { it.number == digits.substring(4, 6).toInt() }
@@ -72,10 +88,10 @@ public value class SymbolCode private constructor(public val digits: String) {
 
         /** @throws IllegalArgumentException unless the text is 20 or 30 digits. */
         public fun parse(text: String): SymbolCode =
-            requireNotNull(parseOrNull(text)) { "A 2525D symbol code has 20 or 30 digits, unlike \"$text\"" }
+            requireNotNull(parseOrNull(text)) { "A symbol code has 20 or 30 digits, unlike \"$text\"" }
 
         /**
-         * Puts a code together, for MIL-STD-2525D change 1.
+         * Puts a code together.
          *
          * @param entity six digits from the table of the [symbolSet], such as `110104` for a fighter in [SymbolSet.AIR].
          * @param modifier1 two digits from the table for the upper modifier.
@@ -91,12 +107,13 @@ public value class SymbolCode private constructor(public val digits: String) {
             role: Role = Role.NONE,
             status: Status = Status.PRESENT,
             context: Context = Context.REALITY,
+            standard: SymbolStandard = SymbolStandard.MIL_STD_2525D,
         ): SymbolCode {
             require(entity.length == 6 && modifier1.length == 2 && modifier2.length == 2) {
                 "An entity has 6 digits and a modifier 2, unlike \"$entity\", \"$modifier1\" and \"$modifier2\""
             }
             return parse(
-                "11${context.digit}${identity.digit}${twoDigits(symbolSet.number)}${status.digit}${role.digit}" +
+                "${standard.version}${context.digit}${identity.digit}${twoDigits(symbolSet.number)}${status.digit}${role.digit}" +
                     twoDigits(size.number) + entity + modifier1 + modifier2,
             )
         }

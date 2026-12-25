@@ -29,6 +29,16 @@ class SymbolCodeTest {
     }
 
     @Test
+    fun theFirstDigitsTellTheStandard() {
+        val friend = SymbolCode.of(Identity.FRIEND, SymbolSet.LAND_UNIT, "121100", standard = SymbolStandard.APP_6D)
+        assertEquals("10031000001211000000", friend.digits)
+        assertEquals(SymbolStandard.APP_6D, friend.standard)
+        assertEquals(SymbolStandard.APP_6D, friend.with(Identity.HOSTILE).standard)
+        assertEquals(SymbolStandard.MIL_STD_2525D, SymbolCode.of(Identity.FRIEND, SymbolSet.LAND_UNIT, "121100").standard)
+        assertNull(SymbolCode.parse("15031000001211000000").standard)
+    }
+
+    @Test
     fun onlyTwentyOrThirtyDigitsAreACode() {
         assertEquals(30, SymbolCode.parse("1".repeat(30)).digits.length)
         for (text in listOf("", "SFGPUCI----D---", "1".repeat(19), "1".repeat(25), "١".repeat(20))) {

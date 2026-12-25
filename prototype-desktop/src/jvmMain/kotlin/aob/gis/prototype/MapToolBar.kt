@@ -71,7 +71,7 @@ internal class MapToolBar(
             coordinates.isVisible = !coordinates.isVisible
         })
         main.addGap()
-        main.add(toggle("symbols", "Military symbols (S)", { demo.showsSymbols }) { demo.switchSymbols() })
+        main.add(menu("symbols", "Military symbols (S)", { Demo.SYMBOL_CHOICES }, { demo.symbolChoice }) { demo.chooseSymbols(it) })
         main.add(toggle("headings", "Heading lines (H)", { demo.showsHeadings }) { demo.showsHeadings = !demo.showsHeadings })
         main.add(menu("labels", "Labels (L)", { LABEL_MODES }, { demo.labelMode.ordinal }) { demo.labelMode = LabelMode.entries[it] })
         main.add(toggle("group", "Group nearby items (G)", { demo.scene.clustering != null }) {

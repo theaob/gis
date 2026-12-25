@@ -18,12 +18,11 @@ public fun loadSymbolSource(onReady: (WebSymbolSource) -> Unit, onError: (String
 
 /** Draws symbols, lines and areas with mil-sym-ts. [loadSymbolSource] hands it over. */
 public class WebSymbolSource internal constructor(private val library: JsAny) : SymbolSource, GraphicSource {
-    override val graphicTypes: List<GraphicType> by lazy { readGraphicTypes(library) }
+    private val types = GraphicTypes { readGraphicTypes(library, it) }
 
-    private val typesByEntity by lazy { graphicTypes.associateBy { it.entity } }
+    override fun graphicTypes(standard: SymbolStandard): List<GraphicType> = types.of(standard)
 
-    override fun graphicType(code: SymbolCode): GraphicType? =
-        if (code.symbolSet == SymbolSet.CONTROL_MEASURE) typesByEntity[code.entity] else null
+    override fun graphicType(code: SymbolCode): GraphicType? = types.find(code)
 
     override fun draw(request: GraphicRequest): SymbolDrawing? =
         graphicType(request.code)?.let { drawGraphic(library, request, it) }
