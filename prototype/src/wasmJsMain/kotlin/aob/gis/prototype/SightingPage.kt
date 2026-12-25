@@ -46,6 +46,25 @@ fun chooseSightingBeam(isFixed: Boolean, bearing: Double, width: Double, lowest:
     sighting.limitAngles(lowest, highest)
 }
 
+/** @param color 0xRRGGBB. */
+@JsExport
+fun changeSightingTarget(index: Int, height: Double, color: Int) {
+    sighting.setTargetHeight(index, height)
+    if (sighting.targets.getOrNull(index)?.rgb != color) sighting.setTargetColor(index, color)
+}
+
+@JsExport
+fun addSightingTarget(): Unit = sighting.addTarget()
+
+@JsExport
+fun removeSightingTarget(index: Int): Unit = sighting.removeTarget(index)
+
+/** Whether the targets are above the sea, and not above the ground. */
+@JsExport
+fun measureSightingFromSea(on: Boolean) {
+    sighting.isAboveSea = on
+}
+
 /** Shows a viewshed or an antenna below the pointer before the click. */
 @JsExport
 fun followSightingPointer(on: Boolean) {

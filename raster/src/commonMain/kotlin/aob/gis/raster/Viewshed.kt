@@ -16,6 +16,15 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+/** What the height of a target is measured from. */
+public enum class HeightReference {
+    /** The ground below the target, so it follows the land. */
+    GROUND,
+
+    /** The sea, as the altitude of an aircraft. What would be inside a mountain is hidden. */
+    SEA,
+}
+
 /**
  * Everything that can be seen from one place, up to some distance. Make one with [of], and show it on
  * a map with [picture].
@@ -84,13 +93,24 @@ public class Viewshed private constructor(
         return beam.highSlope?.let { beamHeight(cell, it) } ?: Double.POSITIVE_INFINITY
     }
 
-    /** Whether something can be seen that is [targetHeight] metres above the ground. */
-    public fun sight(longitude: Double, latitude: Double, targetHeight: Double = 0.0): Sight {
+    /** Whether something can be seen that is [targetHeight] metres above the [reference]. */
+    public fun sight(
+        longitude: Double, latitude: Double, targetHeight: Double = 0.0, reference: HeightReference = HeightReference.GROUND,
+    ): Sight {
         val cell = cellAt(longitude, latitude)
-        return if (cell < 0) Sight.UNKNOWN else sight(cell, targetHeight.toFloat())
+        return if (cell < 0) Sight.UNKNOWN else sight(cell, targetHeight.toFloat(), reference)
     }
 
-    internal fun sight(cell: Int, targetHeight: Float): Sight {
+    internal fun sight(cell: Int, targetHeight: Float, reference: HeightReference): Sight {
+        if (reference == HeightReference.GROUND) return sight(cell, targetHeight)
+        val height = targetHeight - heights[cell]
+        val isInside = beam.covers(cell % size - reach, reach - cell / size)
+        // An unknown height is no number, which is not below 0 either.
+        return if (height < 0 && isInside) Sight.HIDDEN else sight(cell, height)
+    }
+
+    /** @param targetHeight above the ground. */
+    private fun sight(cell: Int, targetHeight: Float): Sight {
         val value = needed[cell]
         return when {
             !beam.covers(cell % size - reach, reach - cell / size) -> Sight.UNKNOWN
@@ -117,18 +137,29 @@ public class Viewshed private constructor(
     }
 
     /** Square metres inside the radius and the sides of the beam where something of this height is [Sight.VISIBLE], [Sight.HIDDEN] or [Sight.UNKNOWN]. */
-    public fun area(sight: Sight, targetHeight: Double = 0.0): Double {
+    public fun area(sight: Sight, targetHeight: Double = 0.0, reference: HeightReference = HeightReference.GROUND): Double {
         val target = targetHeight.toFloat()
         var count = 0
         for (y in -reach..reach) for (x in -reach..reach) {
-            if (isInside(x, y) && sight((reach - y) * size + x + reach, target) == sight) count++
+            if (isInside(x, y) && sight((reach - y) * size + x + reach, target, reference) == sight) count++
         }
         return count * cellSize * cellSize
     }
 
     /** A picture of it for a [aob.gis.map.RasterLayer]. */
     public fun picture(targetHeight: Double = 0.0, style: ViewshedStyle = ViewshedStyle()): ViewshedPicture =
-        ViewshedPicture(this, targetHeight, style)
+        ViewshedPicture(this, listOf(targetHeight to style.visible), HeightReference.GROUND, style.hidden)
+
+    /**
+     * A picture for several heights at once. Each place has the colour of the lowest target that can be
+     * seen there. The colour for hidden places comes from the [style], and is for those where none can be seen.
+     */
+    public fun picture(
+        targets: List<ViewshedTarget>, reference: HeightReference = HeightReference.GROUND, style: ViewshedStyle = ViewshedStyle(),
+    ): ViewshedPicture {
+        require(targets.isNotEmpty()) { "A picture needs at least one target" }
+        return ViewshedPicture(this, targets.sortedBy { it.height }.map { it.height to it.pixel }, reference, style.hidden)
+    }
 
     internal fun isInside(x: Int, y: Int) = beam.covers(x, y) && hypot(x.toDouble(), y.toDouble()) * cellSize <= radius
 
