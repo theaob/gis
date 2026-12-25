@@ -129,7 +129,7 @@ public class GraphicType internal constructor(
             314 to "Click the tips of the two arrows.", 318 to "Click the tips of the two arrows.",
             324 to HOOK,
             326 to "Click the corner, then the tips of the two arrows. Or click tip, end, end and tip of two arrows.",
-            327 to "Click the centre of the circle, the tip of the arrow, then the side of the bend.",
+            327 to "Click the centre of the circle, the tip of the arrow, then the side of the bend. Right-click to finish.",
             330 to "Click the tip of the arrow, its end, then the point that sets the size of the arrowhead.",
             331 to "Click the two ends of the straight part, the tip of the arrow further along it, then the side of the bend.",
             332 to "Click the end of the straight part, the middle of the bend, then the tip of the arrow.",
