@@ -46,6 +46,26 @@ fun chooseSightingBeam(isFixed: Boolean, bearing: Double, width: Double, lowest:
     sighting.limitAngles(lowest, highest)
 }
 
+/** Shows a viewshed or an antenna below the pointer before the click. */
+@JsExport
+fun followSightingPointer(on: Boolean) {
+    sighting.followsPointer = on
+}
+
+/** @param index of one of the analyses in [sightingState]. */
+@JsExport
+fun selectSighting(index: Int): Unit = sighting.select(index)
+
+@JsExport
+fun removeSighting(index: Int): Unit = sighting.remove(index)
+
+@JsExport
+fun clearSightings(): Unit = sighting.clear()
+
+/** The pointer left the map. */
+@JsExport
+fun sightingLeave(): Unit = sighting.leave()
+
 /** Shows a place of the profile on the map. @param place one of the chart, or -1 for none. */
 @JsExport
 fun markSighting(place: Int) {

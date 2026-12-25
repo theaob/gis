@@ -447,7 +447,10 @@ private fun listenToInput(
             demo.coordinates.pointAt(event.x * scale, event.y * scale)
         }
 
-        override fun mouseExited(event: MouseEvent) = demo.coordinates.pointAt(Double.NaN, Double.NaN)
+        override fun mouseExited(event: MouseEvent) {
+            demo.coordinates.pointAt(Double.NaN, Double.NaN)
+            demo.activeTool?.leave()
+        }
 
         override fun mouseWheelMoved(event: MouseWheelEvent) {
             val scale = map.pixelRatio.toDouble()

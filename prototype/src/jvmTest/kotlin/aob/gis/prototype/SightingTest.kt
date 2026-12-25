@@ -43,7 +43,8 @@ class SightingTest {
         demo.activeTool!!.up(x, y)
     }
 
-    private fun viewsheds() = demo.layers.layers.filter { it.name == "Viewshed" }
+    private fun layers(kind: String) = demo.layers.layers.filter { it.name.startsWith("$kind ") }
+    private fun viewsheds() = layers("Viewshed")
 
     @Test
     fun twoClicksShowTheLineOfSight() {
@@ -74,8 +75,8 @@ class SightingTest {
         waitFor { sighting.profile!!.places.last() > before + 0.1 }
         demo.press(ToolKey.UNDO)
         waitFor { sighting.profile!!.places.last() == before }
-        demo.press(ToolKey.UNDO)
-        demo.press(ToolKey.UNDO)
+        // The height of the target and both clicks.
+        repeat(3) { demo.press(ToolKey.UNDO) }
         assertTrue(sighting.isEmpty)
         waitFor { sighting.profile == null }
     }
@@ -126,7 +127,7 @@ class SightingTest {
 
     @Test
     fun anAntennaCanBeTurnedOnTheMap() {
-        fun coverage() = demo.layers.layers.filter { it.name == "Antenna coverage" }
+        fun coverage() = layers("Antenna")
         fun percent() = sighting.result.substringBefore(" %").toIntOrNull()
         sighting.mode = SightMode.ANTENNA
         sighting.radius = 10_000.0
@@ -158,10 +159,93 @@ class SightingTest {
         sighting.mode = SightMode.VIEWSHED
         assertEquals(2.0, sighting.targetHeight)
         assertEquals("", sighting.result)
-        assertFalse(sighting.down(500f, 400f, 8f))
-        sighting.cancelPointer()
-        click(500f, 400f)
+        click(700f, 400f)
         waitFor { "% visible" in sighting.result }
-        waitFor { coverage().isEmpty() && viewsheds().size == 1 }
+        assertEquals(1, coverage().size)
+        assertEquals(1, viewsheds().size)
+    }
+
+    @Test
+    fun manyAnalysesStayOnTheMap() {
+        sighting.mode = SightMode.ANTENNA
+        sighting.radius = 5_000.0
+        click(200f, 200f)
+        click(500f, 400f)
+        sighting.targetHeight = 1000.0
+        sighting.mode = SightMode.VIEWSHED
+        click(800f, 200f)
+        sighting.mode = SightMode.LINE
+        click(300f, 600f)
+        click(600f, 650f)
+        waitFor { sighting.names.none { "working" in it } }
+        assertEquals(listOf("Antenna 1", "Antenna 2", "Viewshed 1", "Line of sight 1"), sighting.names.map { it.substringBefore(':') })
+        waitFor { layers("Antenna").size == 2 && viewsheds().size == 1 }
+        assertEquals(3, sighting.selectedIndex)
+        assertNotNull(sighting.sight)
+
+        // A click on a point selects it, with its own numbers.
+        click(200f, 200f)
+        assertEquals(4, sighting.names.size)
+        assertEquals(SightMode.ANTENNA, sighting.mode)
+        assertEquals(100.0, sighting.targetHeight)
+        sighting.select(1)
+        assertEquals(1000.0, sighting.targetHeight)
+        sighting.update()
+        assertNull(sighting.sight)
+
+        // One goes, the others stay. The next one takes the free name.
+        demo.press(ToolKey.REMOVE)
+        waitFor { layers("Antenna").size == 1 }
+        assertEquals(3, sighting.names.size)
+        assertEquals(-1, sighting.selectedIndex)
+        demo.press(ToolKey.REMOVE)
+        assertEquals(3, sighting.names.size, "nothing is selected")
+        demo.press(ToolKey.UNDO)
+        waitFor { layers("Antenna").size == 2 && sighting.names.none { "working" in it } }
+        assertEquals(1, sighting.selectedIndex)
+        sighting.clear()
+        waitFor { layers("Antenna").isEmpty() && viewsheds().isEmpty() }
+        demo.press(ToolKey.UNDO)
+        assertEquals(4, sighting.names.size)
+        repeat(30) { click(100f + 25 * it, 750f) }
+        assertEquals(20, sighting.names.size)
+        assertContains(sighting.result, "room for 20")
+    }
+
+    @Test
+    fun theResultFollowsThePointer() {
+        sighting.mode = SightMode.VIEWSHED
+        sighting.radius = 20_000.0
+        sighting.move(300f, 300f)
+        assertEquals("", sighting.result, "only if it is switched on")
+        sighting.followsPointer = true
+        val results = HashSet<String>()
+        for (x in 300..600 step 10) {
+            sighting.move(x.toFloat(), 300f)
+            waitFor { "% visible" in sighting.result }
+            repeat(5) { waitFor { true } }
+            results += sighting.result
+        }
+        assertTrue(results.size > 5, "$results")
+        assertTrue(sighting.isEmpty)
+        assertTrue(viewsheds().isEmpty(), "it is no layer of its own")
+
+        // At rest, it is as exact as after the click.
+        Thread.sleep(200)
+        val end = System.nanoTime() + 1_500_000_000
+        waitFor { System.nanoTime() > end }
+        val exact = sighting.result
+        click(600f, 300f)
+        val later = System.nanoTime() + 1_500_000_000
+        waitFor { System.nanoTime() > later }
+        assertEquals(exact, sighting.result)
+        assertEquals(1, viewsheds().size)
+        assertEquals(1, sighting.names.size)
+
+        sighting.move(400f, 500f)
+        waitFor { sighting.result != exact }
+        sighting.leave()
+        waitFor { true }
+        assertEquals(exact, sighting.result, "the selected one again")
     }
 }

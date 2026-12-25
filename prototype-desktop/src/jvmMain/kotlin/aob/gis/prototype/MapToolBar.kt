@@ -195,20 +195,29 @@ internal class MapToolBar(
         line.addNumber("Observer above ground, m", { sighting.observerHeight }, { heights() && !isAntenna() }) { sighting.observerHeight = it }
         line.addNumber("Antenna above ground, m", { sighting.observerHeight }, isAntenna) { sighting.observerHeight = it }
         line.addNumber("Target above ground, m", { sighting.targetHeight }, heights) { sighting.targetHeight = it }
-        line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode == SightMode.VIEWSHED || isAntenna() }) { sighting.radius = it * 1000 }
+        line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode.isArea }) { sighting.radius = it * 1000 }
+        val isArea = { sighting.mode.isArea }
+        line.add(toggle("follow", "Show the result below the mouse while it moves", { sighting.followsPointer }) {
+            sighting.followsPointer = !sighting.followsPointer
+        }.also { updates += { it.isVisible = isArea() } })
         line.add(menu("radar", "Seen by", { listOf("Eye or camera", "Radar") }, { if (sighting.isRadar) 1 else 0 }) { sighting.isRadar = it == 1 }.also {
             updates += { it.isVisible = !isAntenna() }
         })
         line.addGap()
         line.add(button("undo", "Undo (Z)", { sighting.canUndo }) { sighting.key(ToolKey.UNDO) })
         line.add(button("redo", "Redo (Y)", { sighting.canRedo }) { sighting.key(ToolKey.REDO) })
-        line.add(button("clear", "Clear (Delete)", { !sighting.isEmpty }) { sighting.clear() })
+        line.add(menu("analyses", "Choose one of the analyses on the map", { sighting.names }, { sighting.selectedIndex }, sighting::select).also {
+            updates += { it.isEnabled = !sighting.isEmpty }
+        })
+        line.add(button("delete", "Remove the selected analysis (Delete)", { sighting.selectedIndex >= 0 }) { sighting.key(ToolKey.REMOVE) })
+        line.add(button("clear", "Remove all analyses", { !sighting.isEmpty }) { sighting.clear() })
         line.add(JLabel().apply {
             foreground = TEXT
             border = BorderFactory.createEmptyBorder(0, 10, 0, 10)
             minimumSize = Dimension(0, 0)
             updates += {
-                text = sighting.result.replace("\n", ". ")
+                val name = sighting.names.getOrNull(sighting.selectedIndex)?.substringBefore(':')
+                text = listOfNotNull(name, sighting.result.replace("\n", ". ").ifEmpty { null }).joinToString(": ")
                 toolTipText = text.ifEmpty { null }
             }
         })
