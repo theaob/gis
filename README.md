@@ -181,21 +181,21 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 115 KB |
-| `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 123 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 111 KB |
+| `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 120 KB |
 | `index` | Packed Hilbert R-tree | 6 KB |
-| `formats` | GeoJSON, WKB and WKT, reading and writing | 48 KB |
-| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 335 KB |
-| `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 56 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 314 KB |
-| `charts` | Nautical charts in the formats S-57 and S-101 with their updates, drawn in the manner of ship displays. Optional | 152 KB |
-| `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 62 KB |
-| `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 63 KB, and 1.9 MB for mil-sym-java |
-| `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 37 KB |
+| `formats` | GeoJSON, WKB and WKT, reading and writing | 43 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 306 KB |
+| `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 53 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 280 KB |
+| `charts` | Nautical charts in the formats S-57 and S-101 with their updates, drawn in the manner of ship displays. Optional | 160 KB |
+| `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 57 KB |
+| `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 60 KB, and 1.9 MB for mil-sym-java |
+| `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 36 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 479 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 487 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 The JARs have no names of local variables, which only a debugger inside the library would show, and no notes for the compiler about
