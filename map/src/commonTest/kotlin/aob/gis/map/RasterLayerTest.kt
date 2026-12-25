@@ -3,8 +3,10 @@ package aob.gis.map
 import aob.gis.geometry.Bounds
 import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.Gnomonic
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
+import aob.gis.projection.Mercator
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
@@ -59,7 +61,7 @@ class RasterLayerTest {
     @Test
     fun everyPixelIsCoveredExactlyOnce() {
         for (grid in listOf(TileGrid.webMercator(), TileGrid.geographic())) {
-            for (projection in listOf(WebMercator, Equirectangular, TransverseMercator.utm(35, north = true), PolarStereographic.ARCTIC, LambertConformalConic.around(29.0, 41.0), AzimuthalEquidistant(10.0, 41.0))) {
+            for (projection in listOf(WebMercator, Equirectangular, TransverseMercator.utm(35, north = true), PolarStereographic.ARCTIC, LambertConformalConic.around(29.0, 41.0), AzimuthalEquidistant(10.0, 41.0), Mercator(), Gnomonic(10.0, 41.0))) {
                 val layer = RasterLayer(TestSource(grid))
                 val scene = scene(layer, projection)
                 scene.view.lookAt(29.3, 60.7, 3111.0)
@@ -183,7 +185,7 @@ class RasterLayerTest {
     @Test
     fun picturesLieWhereTheProjectionPutsThem() {
         val grid = TileGrid.webMercator(maxZoom = 3)
-        for (projection in listOf(PolarStereographic.ARCTIC, TransverseMercator.utm(35, north = true), Equirectangular, LambertConformalConic.around(29.0, 41.0), AzimuthalEquidistant(10.0, 41.0))) {
+        for (projection in listOf(PolarStereographic.ARCTIC, TransverseMercator.utm(35, north = true), Equirectangular, LambertConformalConic.around(29.0, 41.0), AzimuthalEquidistant(10.0, 41.0), Mercator(), Gnomonic(10.0, 41.0))) {
             val layer = RasterLayer(TestSource(grid))
             val scene = scene(layer, projection)
             scene.view.lookAt(27.0, 55.0, 8000.0)

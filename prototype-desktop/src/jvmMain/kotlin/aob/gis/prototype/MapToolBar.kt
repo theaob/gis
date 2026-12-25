@@ -15,6 +15,7 @@ import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.ButtonGroup
 import javax.swing.JButton
+import javax.swing.JColorChooser
 import javax.swing.JComponent
 import javax.swing.JFileChooser
 import javax.swing.JLabel
@@ -57,7 +58,7 @@ internal class MapToolBar(
     init {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
         val main = line()
-        main.add(menu("projection", "Projection (1 to 8)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
+        main.add(menu("projection", "Projection (1 to 9)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
         main.add(toggle("globe", "3D globe (W)", { demo.showsGlobe }) { demo.showsGlobe = !demo.showsGlobe })
         main.add(menu("background", "Background (B)", { Background.NAMES }, { Background.NAMES.indexOf(demo.background.name) }) {
             demo.background.choose(it, pixelRatio())
@@ -73,7 +74,7 @@ internal class MapToolBar(
             coordinates.isVisible = !coordinates.isVisible
         })
         main.addGap()
-        main.add(toggle("symbols", "Military symbols (S)", { demo.showsSymbols }) { demo.switchSymbols() })
+        main.add(menu("symbols", "Military symbols (S)", { Demo.SYMBOL_CHOICES }, { demo.symbolChoice }) { demo.chooseSymbols(it) })
         main.add(toggle("headings", "Heading lines (H)", { demo.showsHeadings }) { demo.showsHeadings = !demo.showsHeadings })
         main.add(menu("labels", "Labels (L)", { LABEL_MODES }, { demo.labelMode.ordinal }) { demo.labelMode = LabelMode.entries[it] })
         main.add(toggle("group", "Group nearby items (G)", { demo.scene.clustering != null }) {
@@ -194,7 +195,7 @@ internal class MapToolBar(
         val isAntenna = { sighting.mode == SightMode.ANTENNA }
         line.addNumber("Observer above ground, m", { sighting.observerHeight }, { heights() && !isAntenna() }) { sighting.observerHeight = it }
         line.addNumber("Antenna above ground, m", { sighting.observerHeight }, isAntenna) { sighting.observerHeight = it }
-        line.addNumber("Target above ground, m", { sighting.targetHeight }, heights) { sighting.targetHeight = it }
+        line.addNumber("Target above ground, m", { sighting.targetHeight }, { heights() && !isAntenna() }) { sighting.targetHeight = it }
         line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode.isArea }) { sighting.radius = it * 1000 }
         val isArea = { sighting.mode.isArea }
         line.add(toggle("follow", "Show the result below the mouse while it moves", { sighting.followsPointer }) {
@@ -244,17 +245,76 @@ internal class MapToolBar(
         line.addNumber("Lowest beam angle, °", { sighting.lowestAngle }, always) { sighting.limitAngles(it, sighting.highestAngle) }
         line.addNumber("Highest beam angle, °", { sighting.highestAngle }, always) { sighting.limitAngles(sighting.lowestAngle, it) }
         line.add(Box.createHorizontalGlue())
+        val targets = targetLine().also(::add)
         updates += {
             val isUsed = sighting.isActive && sighting.mode == SightMode.ANTENNA
             if (line.isVisible != isUsed) {
                 line.isVisible = isUsed
+                targets.isVisible = isUsed
                 revalidate()
             }
         }
     }
 
+    /** The altitudes that an antenna looks for, each with its colour. */
+    private fun targetLine(): JPanel {
+        val sighting = demo.sighting
+        val line = line().apply { isVisible = false }
+        line.add(menu("altitude", "Altitudes above the ground or above sea level", { listOf("Above ground", "Above sea level") }, { if (sighting.isAboveSea) 1 else 0 }) {
+            sighting.isAboveSea = it == 1
+        })
+        line.add(JLabel().apply {
+            foreground = TEXT
+            border = BorderFactory.createEmptyBorder(0, 6, 0, 10)
+            updates += { text = "Target altitudes ${if (sighting.isAboveSea) "above sea level" else "above ground"}, m" }
+        })
+        for (index in 0 until Sighting.MAX_TARGETS) {
+            val isUsed = { index < sighting.targets.size }
+            val swatch = Swatch()
+            line.add(setUp(swatch, "Colour of altitude ${index + 1}") {
+                JColorChooser.showDialog(this, "Colour of altitude ${index + 1}", swatch.color)?.let { sighting.setTargetColor(index, it.rgb) }
+                update()
+                focusMap()
+            })
+            line.addNumber("Altitude ${index + 1}, m", { sighting.targets.getOrNull(index)?.height ?: 0.0 }, isUsed, hasLabel = false) {
+                sighting.setTargetHeight(index, it)
+            }
+            val remove = button("clear", "Remove altitude ${index + 1}") { sighting.removeTarget(index) }
+            line.add(remove)
+            updates += {
+                swatch.isVisible = isUsed()
+                sighting.targets.getOrNull(index)?.let { swatch.color = Color(it.rgb) }
+                remove.isVisible = isUsed() && sighting.targets.size > 1
+            }
+        }
+        line.add(button("add", "Add an altitude", { sighting.canAddTarget }) { sighting.addTarget() })
+        line.add(Box.createHorizontalGlue())
+        return line
+    }
+
+    /** A button that shows a colour. */
+    private class Swatch : JButton() {
+        init {
+            isOpaque = false
+        }
+
+        var color: Color = Color.WHITE
+            set(value) {
+                if (field == value) return
+                field = value
+                repaint()
+            }
+
+        override fun paintComponent(graphics: Graphics) {
+            graphics.color = color
+            graphics.fillRect(8, 8, width - 16, height - 16)
+        }
+    }
+
     /** A field for a number, with its name before it. */
-    private fun JPanel.addNumber(name: String, current: () -> Double, isUsed: () -> Boolean, apply: (Double) -> Unit) {
+    private fun JPanel.addNumber(
+        name: String, current: () -> Double, isUsed: () -> Boolean, hasLabel: Boolean = true, apply: (Double) -> Unit,
+    ) {
         val label = JLabel(name).apply {
             foreground = MUTED
             border = BorderFactory.createEmptyBorder(0, 6, 0, 6)
@@ -288,7 +348,7 @@ internal class MapToolBar(
         add(label)
         add(field)
         updates += {
-            label.isVisible = isUsed()
+            label.isVisible = hasLabel && isUsed()
             field.isVisible = isUsed()
             // The map and the keys can change it too.
             if (!field.isFocusOwner) show()

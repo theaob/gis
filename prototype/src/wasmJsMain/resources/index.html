@@ -110,7 +110,7 @@
     <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2,.zip,.000,.001,.002,.003,.004,.005,.006,.007,.008,.009" multiple hidden>
   </div>
   <div class="tool-group" role="group" aria-label="Items">
-    <button id="symbols" class="tool" data-tip="Military symbols" aria-label="Military symbols" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#symbols"/></svg></button>
+    <label class="tool" data-tip="Military symbols"><svg aria-hidden="true"><use href="icons.svg#symbols"/></svg><select id="symbols" aria-label="Military symbols" disabled></select></label>
     <button id="headings" class="tool" data-tip="Heading lines" aria-label="Heading lines" aria-pressed="true" disabled><svg aria-hidden="true"><use href="icons.svg#headings"/></svg></button>
     <label class="tool" data-tip="Labels"><svg aria-hidden="true"><use href="icons.svg#labels"/></svg><select id="labels" aria-label="Labels" disabled>
       <option value="0">Hidden</option>
@@ -199,7 +199,7 @@
 
   const element = id => document.getElementById(id);
   const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
-  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic", "Lambert cylindrical", "Geographic", "Lambert conformal conic", "Azimuthal equidistant"];
+  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic", "Lambert cylindrical", "Geographic", "Lambert conformal conic", "Azimuthal equidistant", "Mercator (constant bearing)", "Gnomonic (great circles)"];
   // Add ?items=20000 to the address to try another number of items.
   const MAX_ITEMS = 2e6;
   let items = Math.max(1, Math.min(MAX_ITEMS, Number(new URLSearchParams(location.search).get("items")) || 100000));
@@ -369,6 +369,8 @@
       }
       // Choosing a projection ends the globe too.
       if (isPressed(globe) !== map.isGlobe()) setPressed(globe, map.isGlobe());
+      // The panel of the tactical graphics can change the standard too.
+      if (!symbols.disabled && symbols.value !== String(map.symbolChoice())) symbols.value = map.symbolChoice();
       const credit = [map.backgroundCredit(), map.terrainCredit()].filter(text => text).join(" · ");
       const problem = [failure, map.backgroundProblem(), map.terrainProblem(), sampleProblem, symbolProblem].filter(text => text).join("\n");
       // Map files can contain markup in their credit, so only its text is shown.
@@ -390,14 +392,17 @@
         symbols.disabled = running;
         symbols.removeAttribute("aria-busy");
         symbolProblem = problem ? "The military symbols could not be loaded." : "";
-        setPressed(symbols, !problem);
+        symbols.value = map.symbolChoice();
         if (problem) console.error(problem);
       });
     }
-    symbols.onclick = () => {
-      if (!isPressed(symbols)) return loadSymbols();
-      map.showArrows();
-      setPressed(symbols, false);
+    const symbolChoices = map.symbolChoices().split("\n");
+    symbols.replaceChildren(...symbolChoices.map((name, index) => new Option(name, index)));
+    symbols.onchange = () => {
+      const choice = Number(symbols.value), shown = map.symbolChoice();
+      if (choice === symbolChoices.length - 1) return map.showArrows();
+      map.setSymbolStandard(choice);
+      if (shown === symbolChoices.length - 1) loadSymbols();
     };
     const headings = element("headings");
     headings.onclick = () => {

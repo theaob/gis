@@ -14,13 +14,13 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 | Desktop (OpenGL 3.3) | `./gradlew :prototype-desktop:runDesktop` |
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
-name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 8 on the desktop, and 0 shows
+name, and on the desktop also its key. An icon with a small corner opens a menu. The **projection** can also be changed with keys 1 to 9 on the desktop, and 0 shows
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 
-The items are MIL-STD-2525D symbols. Zoom in to see their labels, and drag a label to move it. In the
+The items are military symbols. **Military symbols** chooses between MIL-STD-2525D, NATO's APP-6D and plain arrows. Zoom in to see their labels, and drag a label to move it. In the
 browser, click a symbol to switch its label off or to write a note in it. On the desktop, a right
-click switches a label on or off, S switches between symbols and arrows, H switches the heading lines,
+click switches a label on or off, S goes through the two standards and arrows, H switches the heading lines,
 and L goes from the labels that fit to all labels and to none. **Labels** in the toolbar does the same.
 
 **Debug** changes the number of symbols and how often each one is updated, while the map is running. On
@@ -31,7 +31,7 @@ title to sort by that column, click again to reverse it, and drag it to move the
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
 
-**Tactical graphics**, or C on the desktop, draws the lines and areas of MIL-STD-2525D, such as phase lines,
+**Tactical graphics**, or C on the desktop, draws the lines and areas of MIL-STD-2525D or APP-6D, such as phase lines,
 objectives and minefields. Search for one, click its points on the map, then change its side, name and times in the panel.
 **Add examples** shows a made-up operation.
 
@@ -151,6 +151,10 @@ seen around an observer. **Antenna** does the same for an antenna on the ground.
 a fixed one a sector with a direction and a width. Both can have a lowest and a highest beam angle, which leaves a hole
 above the antenna. Drag the end of the dashed line to turn a fixed antenna. Heights are in metres above the ground.
 
+An antenna can look for up to six **target altitudes** at once, each in a colour of your choice. Every place on the map
+gets the colour of the lowest altitude that is covered there, and the result lists how much is covered at each. The
+altitudes are above the ground or above sea level. Above sea level, what would be inside a mountain counts as hidden.
+
 Up to 20 of these analyses can be on the map at the same time, each with its own settings and colour. Click a point or a
 row of the list to select one, and drag its points to move it. Delete removes the selected one. A single area also
 shows in dark what is hidden, but with several of them only what is seen has a colour. **Follow the mouse** shows
@@ -172,21 +176,21 @@ python3 -m http.server -d build/site
 
 | Module | Contents | Desktop size |
 | --- | --- | --- |
-| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 111 KB |
+| `core` | Geometry in flat arrays, Web Mercator, geographic (equirectangular), Lambert cylindrical equal-area, Lambert conformal conic, azimuthal equidistant, Mercator, gnomonic, UTM, polar stereographic, Albers and other projections of national grids on any ellipsoid, datum shifts, MGRS, distances, directions and areas | 115 KB |
 | `epsg` | 5,833 coordinate systems of the EPSG register with their datum shifts. Optional | 123 KB |
 | `index` | Packed Hilbert R-tree | 6 KB |
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 48 KB |
-| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 334 KB |
+| `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 335 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 56 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 309 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 314 KB |
 | `charts` | Nautical charts in the format S-57 with their updates, drawn in the manner of ship displays. Optional | 152 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 62 KB |
-| `symbols` | MIL-STD-2525D symbol codes, pictures and tactical graphics. Optional | 58 KB, and 1.9 MB for mil-sym-java |
+| `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 63 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 37 KB |
 | `prototype`, `prototype-desktop` | The demo programs, not part of the library | |
 | `benchmarks` | Processor benchmarks, not part of the library | |
 
-The whole browser prototype, with the Kotlin runtime, is 474 KB compressed, plus map data. The
+The whole browser prototype, with the Kotlin runtime, is 479 KB compressed, plus map data. The
 military symbols are another 1.5 MB compressed, which the browser loads only when an app asks for them.
 
 The JARs have no names of local variables, which only a debugger inside the library would show. Line numbers are there.
@@ -201,6 +205,10 @@ The JARs have no names of local variables, which only a debugger inside the libr
   with standard parallels 10 degrees north and south of it. Give the parallels yourself for a national grid, for example
   `LambertConformalConic(10.0, 52.0, 35.0, 65.0, 4_000_000.0, 2_800_000.0)` for the parameters of EPSG:3034. On
   `AzimuthalEquidistant(29.0, 41.0)`, every distance and direction from that place is true, up to 15,000 km.
+- **Sea charts.** On `Mercator()` (EPSG:3395), a straight line keeps the same bearing all the way, which is the course a
+  ship steers. On `Gnomonic(-40.0, 45.0)`, a straight line is a great circle, the shortest way. It reaches 60 degrees
+  from that place, enough for one ocean. The earth is a little flattened, so the exact shortest way can lie up to 6 km
+  beside the line on a crossing of 8,700 km. Polar waters have `PolarStereographic`, and harbours UTM.
 - **The graphics card moves the items.** An update stores a position and a speed. Between updates
   the shader works out where each item is, so an item without news costs nothing.
 - **Coordinates go to the graphics card as 32-bit whole numbers**, accurate to about 1 cm anywhere
@@ -425,6 +433,10 @@ val rotating = radar.within(AntennaBeam.rotating(lowest = 0.0, highest = 40.0))
 val fixed = radar.within(AntennaBeam.fixed(bearing = 120.0, width = 60.0))
 fixed.area(Sight.VISIBLE, targetHeight = 300.0)
 
+// Several altitudes in one picture, here above sea level. Each place has the colour of the lowest one covered.
+val altitudes = listOf(ViewshedTarget(3_000.0, 0xFFE14D), ViewshedTarget(5_000.0, 0x5C8DFF))
+scene.addRaster(RasterLayer(rotating.picture(altitudes, HeightReference.SEA)))
+
 // A coarse one at once, for example while the observer follows the mouse
 Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 20_000.0, maxCells = 150)
 ```
@@ -508,7 +520,15 @@ val symbols = SymbolIcons(JavaSymbolSource(), scene.icons)   // in the browser: 
 val fighter = SymbolCode.of(Identity.HOSTILE, SymbolSet.AIR, "110104")
 items.setIcon(item, symbols.icon(fighter))
 items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
+
+// APP-6D, the standard of NATO
+val rifleman = SymbolCode.of(Identity.FRIEND, SymbolSet.DISMOUNTED_INDIVIDUAL, "110301", standard = SymbolStandard.APP_6D)
 ```
+
+- The first two digits of a code tell its standard: 11 is MIL-STD-2525D change 1, and 10 is APP-6D. Symbols of both can be
+  on one map. The first edition of MIL-STD-2525D also used 10, and such codes are drawn as APP-6D.
+- The two share most codes. Only APP-6D has individuals on foot and tasks such as Envelop, Pursue and Infiltrate. What
+  the renderer has only for MIL-STD-2525D are cyberspace, signals intelligence and ice and sea charts.
 
 - Units, equipment, installations, activities and every other symbol with one position can be drawn.
   `canDraw` tells if the standard has a symbol. Lines and areas are [tactical graphics](#tactical-graphics).
@@ -516,8 +536,8 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
   has room for a few thousand different pictures.
 - `Amplifier` adds text around a symbol. Text that differs for every item belongs in a label.
 - The pictures come from [mil-sym-java](https://github.com/missioncommand/mil-sym-java) and
-  [mil-sym-ts](https://github.com/missioncommand/mil-sym-ts), Apache License 2.0. They support
-  MIL-STD-2525D change 1, codes that start with 11.
+  [mil-sym-ts](https://github.com/missioncommand/mil-sym-ts), Apache License 2.0. They
+  include later proposals for APP-6D, so some symbols are not in the published edition.
 - In the browser, a bundler or an import map has to provide `@armyc2.c5isr.renderer/mil-sym-ts-web`.
   `prototype/src/wasmJsMain/resources/index.html` shows how.
 
@@ -525,7 +545,7 @@ items.setIcon(other, symbols.icon(SymbolCode.parse("11031000161211000000")))
 
 ```kotlin
 val source = JavaSymbolSource()                  // in the browser: loadSymbolSource
-val phaseLine = source.graphicTypes.first { it.name == "Phase Line" }
+val phaseLine = source.graphicTypes().first { it.name == "Phase Line" }
 val iron = TacticalGraphic(phaseLine.code(Identity.FRIEND), mapOf(Amplifier.UNIQUE_DESIGNATION to "IRON"), source)
 shapes.add(Shape(LineForm(points), ShapeStyle(0x80E0FF), symbol = iron))
 
@@ -535,7 +555,8 @@ ShapeJson.read(text) { TacticalGraphic.of(it, source) }
 
 - A tactical graphic is a [shape](#shapes) with a `symbol`. It is drawn, changed, saved and undone like any other shape,
   in every projection and on the globe.
-- `graphicTypes` has all 265 lines and areas of the control measures. Each knows how many points it needs, which
+- `graphicTypes()` has all 265 lines and areas of the control measures in MIL-STD-2525D, and
+  `graphicTypes(SymbolStandard.APP_6D)` the 294 in APP-6D. Each knows how many points it needs, which
   texts it can have, and a hint for the user. Weather graphics are not there.
 - Teeth, arrowheads and texts keep their size on the screen, so a graphic is drawn again when the zoom has settled. Far away,
   names disappear first, and then only the outline is left.
@@ -662,7 +683,7 @@ scene.clustering = null                                                      // 
 ./gradlew checkSizes                          # fails when the library or the web demo gets too large
 ```
 
-Projections are tested against PROJ to 1 mm, also all 5,222 systems of the `epsg` module and 790 datum shifts, MGRS against GEOTRANS, and WKB and WKT against JTS.
+Projections are tested against PROJ to 1 mm (the gnomonic one against its view from the centre of the earth), also all 5,222 systems of the `epsg` module and 790 datum shifts, MGRS against GEOTRANS, and WKB and WKT against JTS.
 
 Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 

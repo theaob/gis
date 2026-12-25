@@ -3,8 +3,10 @@ package aob.gis.map
 import aob.gis.geometry.Bounds
 import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.Gnomonic
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
+import aob.gis.projection.Mercator
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
@@ -33,6 +35,7 @@ class VisibleAreaTest {
             PolarStereographic.ARCTIC, PolarStereographic.ANTARCTIC,
             LambertConformalConic.around(27.0, 40.0), LambertConformalConic.around(180.0, 40.0),
             LambertConformalConic.around(-90.0, -30.0), AzimuthalEquidistant(27.0, 40.0), AzimuthalEquidistant(179.0, -60.0),
+            Mercator(), Gnomonic(27.0, 40.0), Gnomonic(179.0, -60.0), Gnomonic(0.0, 90.0),
         )
         for (projection in projections) for (scale in listOf(100.0, 3_000.0, 20_000.0)) {
             for ((longitude, latitude) in listOf(27.0 to 40.0, 179.5 to 60.0, -179.5 to -65.0, 0.0 to 89.0)) {

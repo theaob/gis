@@ -17,11 +17,11 @@ import aob.gis.map.SymbolSketch
 import aob.gis.projection.Geodesic
 
 /**
- * Draws a [aob.gis.map.Shape] as a line or an area of MIL-STD-2525D. Give it to the shape as its
+ * Draws a [aob.gis.map.Shape] as a line or an area of MIL-STD-2525D or APP-6D. Give it to the shape as its
  * symbol:
  *
  * ```
- * val type = source.graphicTypes.first { it.name == "Phase Line" }
+ * val type = source.graphicTypes().first { it.name == "Phase Line" }
  * val symbol = TacticalGraphic(type.code(Identity.FRIEND), mapOf(Amplifier.UNIQUE_DESIGNATION to "IRON"), source)
  * layer.add(Shape(LineForm(points), ShapeStyle(0x80E0FF), symbol = symbol))
  * ```

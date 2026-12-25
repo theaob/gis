@@ -209,6 +209,52 @@ class ViewshedTest {
     }
 
     @Test
+    fun altitudesCanBeAboveTheSea() {
+        // The land is 300 m high to the west of column 60, and 0 m to the east.
+        val step = openDted(dted(10, 0) { column, _ -> if (column < 60) 300 else 0 })
+        val view = assertNotNull(viewshed(step, 10.5, 0.5, 1000.0, 30_000.0))
+        val west = destination(10.5, 0.5, 270.0, 15_000.0)
+        val east = destination(10.5, 0.5, 90.0, 15_000.0)
+        assertEquals(Sight.HIDDEN, view.sight(west[0], west[1], 200.0, HeightReference.SEA), "inside the land")
+        assertEquals(Sight.VISIBLE, view.sight(west[0], west[1], 400.0, HeightReference.SEA))
+        assertEquals(Sight.VISIBLE, view.sight(west[0], west[1], 200.0))
+        assertEquals(Sight.VISIBLE, view.sight(east[0], east[1], 200.0, HeightReference.SEA))
+        // The beam ends at the same height for both, whatever they are measured from.
+        val beam = view.within(AntennaBeam.rotating(highest = 0.0))
+        val top = assertNotNull(beam.beamTop(west[0], west[1]))
+        assertEquals(Sight.VISIBLE, beam.sight(west[0], west[1], top + 299, HeightReference.SEA))
+        assertEquals(Sight.HIDDEN, beam.sight(west[0], west[1], top + 301, HeightReference.SEA))
+        val sector = view.within(AntennaBeam.fixed(90.0, 60.0))
+        assertEquals(Sight.UNKNOWN, sector.sight(west[0], west[1], 200.0, HeightReference.SEA), "beside the beam")
+        val half = kotlin.math.PI * 4.5e8
+        assertEquals(half, view.area(Sight.HIDDEN, 200.0, HeightReference.SEA), half * 0.1)
+        val gap = openDted(dted(10, 0) { column, _ -> if (column in 60..62) null else 0 })
+        val unsure = assertNotNull(viewshed(gap, 10 + 55 / 120.0, 0.5, 50.0, 30_000.0))
+        assertEquals(Sight.UNKNOWN, unsure.sight(10 + 61 / 120.0, 0.5, 200.0, HeightReference.SEA))
+    }
+
+    @Test
+    fun aPictureShowsTheLowestTargetOfSeveral() {
+        val view = assertNotNull(viewshed(wall, 10 + 50 / 120.0, 0.5, 20.0, 30_000.0))
+        val behind = destination(view.longitude, view.latitude, 90.0, 20 * view.cellSize)
+        val needed = assertNotNull(view.neededHeight(behind[0], behind[1]))
+        val low = ViewshedTarget(0.0, 0xFF0000, 1f)
+        val high = ViewshedTarget(needed + 1, 0x0000FF, 1f)
+        val style = ViewshedStyle(hiddenRgb = 0x00FF00, hiddenOpacity = 1f)
+        fun color(targets: List<ViewshedTarget>, east: Int): Int {
+            val image = await { view.picture(targets, style = style).load(0, 0, 0) } as PixelImage
+            return image.pixels[view.reach * image.width + view.reach + east]
+        }
+        // The lowest byte is red.
+        for (targets in listOf(listOf(low, high), listOf(high, low))) {
+            assertEquals(0xFF0000FF.toInt(), color(targets, -5))
+            assertEquals(0xFFFF0000.toInt(), color(targets, 20))
+        }
+        assertEquals(0xFF00FF00.toInt(), color(listOf(low), 20))
+        assertFailsWith<IllegalArgumentException> { view.picture(emptyList()) }
+    }
+
+    @Test
     fun fewerCellsAreCoarser() {
         val start = 10 + 50 / 120.0
         val exact = assertNotNull(viewshed(wall, start, 0.5, 20.0, 30_000.0))

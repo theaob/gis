@@ -14,12 +14,14 @@ import aob.gis.map.ShapeStyle
 import aob.gis.projection.Geodesic
 import aob.gis.raster.AntennaBeam
 import aob.gis.raster.DtedSource
+import aob.gis.raster.HeightReference
 import aob.gis.raster.LineOfSight
 import aob.gis.raster.Refraction
 import aob.gis.raster.Sight
 import aob.gis.raster.TerrainProfile
 import aob.gis.raster.Viewshed
 import aob.gis.raster.ViewshedStyle
+import aob.gis.raster.ViewshedTarget
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -44,11 +46,15 @@ enum class SightMode(val title: String) {
  * the selected one, or to the next one if none is selected.
  */
 class Sighting(private val scene: MapScene, private val terrain: Terrain, private val pixelRatio: Float) : MapTool {
+    /** @param rgb null for the colour of the analysis. */
+    private data class Target(val height: Double, val rgb: Int? = null)
+
     /** Metres above the ground, metres to the edge, and degrees. Not every kind of analysis needs all of them. */
     private data class Settings(
-        val height: Double, val targetHeight: Double, val radius: Double, val isRadar: Boolean = false,
+        val height: Double, val targets: List<Target>, val radius: Double, val isRadar: Boolean = false,
         val isFixed: Boolean = false, val bearing: Double = 0.0, val beamWidth: Double = 90.0,
         val lowest: Double = -90.0, val highest: Double = 90.0,
+        val reference: HeightReference = HeightReference.GROUND,
     )
 
     private data class Analysis(
@@ -86,14 +92,17 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
 
     private data class ViewQuestion(
         val terrain: DtedSource, val observer: List<Double>, val height: Double, val radius: Double, val isRadar: Boolean,
-        val targetHeight: Double, val beam: AntennaBeam,
+        val targets: List<ViewshedTarget>, val reference: HeightReference, val beam: AntennaBeam,
         /** For a place that still moves: a coarse answer that comes at once. */
         val isQuick: Boolean,
     )
 
-    /** @param isCoarse false if a quick question got a full answer, because that was there already. */
+    /**
+     * @param seen square metres for each target.
+     * @param isCoarse false if a quick question got a full answer, because that was there already.
+     */
     private class ViewAnswer(
-        val question: ViewQuestion, val viewshed: Viewshed?, val seen: Double, val unknown: Double, val isCoarse: Boolean,
+        val question: ViewQuestion, val viewshed: Viewshed?, val seen: List<Double>, val unknown: Double, val isCoarse: Boolean,
     )
 
     /** What is known about one analysis. */
@@ -162,9 +171,9 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
 
     /** What the next analysis of each kind gets: the numbers that were used last. */
     private val defaults = HashMap<SightMode, Settings>().also {
-        for (mode in SightMode.entries) it[mode] = Settings(2.0, 2.0, 10_000.0)
+        for (mode in SightMode.entries) it[mode] = Settings(2.0, listOf(Target(2.0)), 10_000.0)
         // An antenna stands higher and sees farther than a person.
-        it[SightMode.ANTENNA] = Settings(10.0, 100.0, 30_000.0, isRadar = true)
+        it[SightMode.ANTENNA] = Settings(10.0, listOf(Target(100.0)), 30_000.0, isRadar = true)
     }
 
     private val selected: Analysis? get() = state.analyses.find { it.id == state.selected }
@@ -195,9 +204,44 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     var observerHeight: Double
         get() = settings.height
         set(value) = set(settings.copy(height = value.coerceIn(0.0, MAX_HEIGHT)))
+
+    /** Metres of the target, or of the first one of an antenna. */
     var targetHeight: Double
-        get() = settings.targetHeight
-        set(value) = set(settings.copy(targetHeight = value.coerceIn(0.0, MAX_HEIGHT)))
+        get() = settings.targets[0].height
+        set(value) = changeTarget(0) { it.copy(height = value.coerceIn(0.0, MAX_HEIGHT)) }
+
+    /** What an antenna looks for. Each place on the map gets the colour of the lowest one that it covers. */
+    val targets: List<ViewshedTarget> get() = targets(settings, selected?.rgb ?: AREA_COLORS[nextColor()])
+
+    private fun targets(settings: Settings, rgb: Int) = settings.targets.map { ViewshedTarget(it.height, it.rgb ?: rgb) }
+
+    private fun changeTarget(index: Int, change: (Target) -> Target) =
+        set(settings.copy(targets = settings.targets.mapIndexed { i, target -> if (i == index) change(target) else target }))
+
+    fun setTargetHeight(index: Int, height: Double) = changeTarget(index) { it.copy(height = height.coerceIn(0.0, MAX_HEIGHT)) }
+
+    fun setTargetColor(index: Int, rgb: Int) = changeTarget(index) { it.copy(rgb = rgb and 0xFFFFFF) }
+
+    val canAddTarget: Boolean get() = settings.targets.size < MAX_TARGETS
+
+    /** Adds one that is higher than the others, in a colour that none of them has. */
+    fun addTarget() {
+        if (!canAddTarget) return
+        val used = targets
+        val rgb = TARGET_COLORS.first { color -> used.none { it.rgb == color } }
+        val height = (used.maxOf { it.height } * 2).coerceIn(100.0, MAX_HEIGHT)
+        set(settings.copy(targets = settings.targets + Target(height, rgb)))
+    }
+
+    /** The last one stays. */
+    fun removeTarget(index: Int) {
+        if (settings.targets.size > 1) set(settings.copy(targets = settings.targets.filterIndexed { i, _ -> i != index }))
+    }
+
+    /** Whether the heights of the targets are altitudes above the sea, and not above the ground. */
+    var isAboveSea: Boolean
+        get() = settings.reference == HeightReference.SEA
+        set(value) = set(settings.copy(reference = if (value) HeightReference.SEA else HeightReference.GROUND))
 
     /** Metres from the observer or the antenna to the edge of what is worked out. */
     var radius: Double
@@ -372,11 +416,12 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     private fun next(id: Int, place: List<Double>): Analysis {
         val all = state.analyses
         val numbers = all.filter { it.mode == mode }.map { it.number }
-        val areas = all.filter { it.mode.isArea }
-        return Analysis(
-            id, mode, (1..all.size + 1).first { it !in numbers },
-            AREA_COLORS.indices.minBy { color -> areas.count { it.color == color } }, place, settings,
-        )
+        return Analysis(id, mode, (1..all.size + 1).first { it !in numbers }, nextColor(), place, settings)
+    }
+
+    private fun nextColor(): Int {
+        val areas = state.analyses.filter { it.mode.isArea }
+        return AREA_COLORS.indices.minBy { color -> areas.count { it.color == color } }
     }
 
     /** Shows what can be seen from a place. */
@@ -658,7 +703,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         if (profile == null || !profile.isStraight || analysis.mode == SightMode.PROFILE) {
             outcome.sight = null
         } else if (outcome.sightSettings != analysis.settings) {
-            outcome.sight = profile.lineOfSight(analysis.settings.height, analysis.settings.targetHeight, analysis.refraction)
+            outcome.sight = profile.lineOfSight(analysis.settings.height, analysis.settings.targets[0].height, analysis.refraction)
         }
         outcome.sightSettings = if (profile == null) null else analysis.settings
     }
@@ -666,7 +711,7 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     private fun askView(analysis: Analysis, outcome: Outcome, source: DtedSource?) {
         val isQuick = isMoving && (analysis.id == PREVIEW || dragged != -1 && analysis.id == state.selected)
         val question = if (source == null) null else with(analysis.settings) {
-            ViewQuestion(source, analysis.points, height, radius, isRadar, targetHeight, analysis.beam, isQuick)
+            ViewQuestion(source, analysis.points, height, radius, isRadar, targets(this, analysis.rgb), reference, analysis.beam, isQuick)
         }
         if (question == outcome.askedView) return
         outcome.askedView = question
@@ -684,15 +729,15 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         val refraction = if (isRadar) Refraction.RADAR else Refraction.LIGHT
         // The answer before is good for every height of the target, and for every beam.
         val last = outcomes[id]?.view
-        val isKnown = last?.question?.copy(targetHeight = targetHeight, beam = beam, isQuick = isQuick) == question &&
+        val isKnown = last?.question?.copy(targets = targets, reference = reference, beam = beam, isQuick = isQuick) == question &&
             (isQuick || !last.isCoarse)
         val maxCells = if (isQuick) QUICK_CELLS else Viewshed.MAX_CELLS
         val before = if (isKnown) last?.viewshed else null
         val viewshed = (before ?: Viewshed.of(terrain, observer[0], observer[1], height, radius, refraction, maxCells))?.within(beam)
         val all = PI * radius * radius * beam.width / 360
-        val hidden = viewshed?.area(Sight.HIDDEN, targetHeight) ?: 0.0
-        val seen = viewshed?.area(Sight.VISIBLE, targetHeight) ?: 0.0
-        ViewAnswer(this, viewshed, seen, (all - seen - hidden).coerceAtLeast(0.0), isCoarse = if (isKnown) last.isCoarse else isQuick)
+        val hidden = viewshed?.area(Sight.HIDDEN, targets[0].height, reference) ?: 0.0
+        val seen = targets.map { viewshed?.area(Sight.VISIBLE, it.height, reference) ?: 0.0 }
+        ViewAnswer(this, viewshed, seen, (all - seen[0] - hidden).coerceAtLeast(0.0), isCoarse = if (isKnown) last.isCoarse else isQuick)
     }
 
     private fun showPicture(analysis: Analysis, outcome: Outcome, showsHidden: Boolean) {
@@ -705,8 +750,8 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         outcome.shownView = answer
         outcome.showsHidden = showsHidden
         val next = answer?.viewshed?.let {
-            val style = if (showsHidden) ViewshedStyle(analysis.rgb) else ViewshedStyle(analysis.rgb, hiddenOpacity = 0f)
-            RasterLayer(it.picture(answer.question.targetHeight, style))
+            val style = if (showsHidden) ViewshedStyle() else ViewshedStyle(hiddenOpacity = 0f)
+            RasterLayer(it.picture(answer.question.targets, answer.question.reference, style))
         }
         val last = outcome.picture
         // The new one gets the place and the settings of the last one, which goes once the new one is drawn.
@@ -869,14 +914,19 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         val viewshed = view.viewshed ?: return "The height of the ground is not known at the $name"
         // The edge of the circle cuts through cells, which is not worth a line.
         val unknown = view.unknown / wholeArea(view)
-        return "${percent(analysis, view)}, ${MeasureUnits.METRIC.area(view.seen)}\nThe $name stands at ${metres(viewshed.groundHeight)}" +
+        val word = if (analysis.mode == SightMode.ANTENNA) "covered" else "visible"
+        val lines = view.question.targets.indices.sortedBy { view.question.targets[it].height }.joinToString("\n") {
+            val height = if (view.seen.size > 1) "${metres(view.question.targets[it].height)}: " else ""
+            val area = if (view.seen[it] > 0) ", ${MeasureUnits.METRIC.area(view.seen[it])}" else ""
+            "$height${percent(view, it)} % $word$area"
+        }
+        return "$lines\nThe $name stands at ${metres(viewshed.groundHeight)}" +
             if (unknown > 0.02) "\nNot known for ${(unknown * 100).roundToInt()} %, because heights are missing" else ""
     }
 
     private fun wholeArea(view: ViewAnswer) = with(view.question) { PI * radius * radius * beam.width / 360 }
 
-    private fun percent(analysis: Analysis, view: ViewAnswer) =
-        "${(view.seen / wholeArea(view) * 100).roundToInt()} % ${if (analysis.mode == SightMode.ANTENNA) "covered" else "visible"}"
+    private fun percent(view: ViewAnswer, target: Int) = (view.seen[target] / wholeArea(view) * 100).roundToInt()
 
     /** The result in a few words, for a list. */
     private fun summary(analysis: Analysis): String {
@@ -884,7 +934,10 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         if (outcome.problem.isNotEmpty()) return "failed"
         if (analysis.mode.isArea) {
             val view = outcome.view ?: return "working"
-            return if (view.viewshed == null) "not known" else percent(analysis, view)
+            if (view.viewshed == null) return "not known"
+            val percents = view.seen.indices.map { percent(view, it) }
+            if (percents.size > 1) return "${percents.min()} to ${percents.max()} %"
+            return "${percents[0]} % ${if (analysis.mode == SightMode.ANTENNA) "covered" else "visible"}"
         }
         val profile = outcome.profile ?: return "working"
         if (analysis.mode == SightMode.PROFILE) return length(profile.length)
@@ -915,13 +968,17 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         return places.toIntArray()
     }
 
+    private fun color(rgb: Int) = "#${rgb.toString(16).padStart(6, '0')}"
+
     /** Everything the page shows about the tool, as JSON. */
     fun describe(): String {
+        val targets = targets.joinToString(",", "[", "]") { """{"height":${it.height},"color":"${color(it.rgb)}"}""" }
         val analyses = state.analyses.joinToString(",", "[", "]") {
-            """{"name":"${it.name}","summary":"${summary(it)}","color":"#${it.rgb.toString(16).padStart(6, '0')}"}"""
+            """{"name":"${it.name}","summary":"${summary(it)}","color":"${color(it.rgb)}"}"""
         }
         return """{"mode":"${mode.name}","observer":$observerHeight,"target":$targetHeight,"radius":${radius / 1000},"radar":$isRadar,""" +
             """"fixed":$isFixed,"bearing":$bearing,"width":$beamWidth,"lowest":$lowestAngle,"highest":$highestAngle,""" +
+            """"targets":$targets,"canAddTarget":$canAddTarget,"sea":$isAboveSea,""" +
             """"canUndo":$canUndo,"canRedo":$canRedo,"analyses":$analyses,"selected":$selectedIndex,"follows":$followsPointer,"isDrawing":${!state.isFinished},""" +
             """"revision":$revision,"result":"${result.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}"}"""
     }
@@ -950,6 +1007,12 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
 
         /** Each area gets the first colour that the fewest others have. */
         private val AREA_COLORS = intArrayOf(0x3DDC97, 0x5CB3FF, 0xFF8AE2, 0xFFA64D, 0xB79CFF, 0x4FE0E8)
+
+        /** From yellow for low to blue for high targets. */
+        private val TARGET_COLORS = intArrayOf(0xFFE14D, 0xFF9F40, 0xFF6B6B, 0xE07BFF, 0x5C8DFF, 0x3DDC97, 0x4FE0E8)
+
+        /** How many targets one antenna can have. */
+        const val MAX_TARGETS = 6
 
         /** A large viewshed takes up to 72 MB. */
         private const val MAX_ANALYSES = 20

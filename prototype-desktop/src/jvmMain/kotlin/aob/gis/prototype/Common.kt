@@ -7,6 +7,7 @@ import aob.gis.raster.ByteSource
 import aob.gis.raster.FileSource
 import aob.gis.raster.MemorySource
 import aob.gis.symbols.JavaSymbolSource
+import aob.gis.symbols.SymbolStandard
 import java.awt.Font
 import java.io.File
 import kotlin.math.hypot
@@ -30,7 +31,14 @@ internal fun createDemo(width: Int, height: Int, pixelRatio: Float): Demo {
         }
 }
 
-internal fun Demo.switchSymbols(): Unit = if (showsSymbols) showArrows() else showSymbols(JavaSymbolSource())
+internal fun Demo.switchSymbols() = chooseSymbols((symbolChoice + 1) % Demo.SYMBOL_CHOICES.size)
+
+/** @param index in [Demo.SYMBOL_CHOICES]. */
+internal fun Demo.chooseSymbols(index: Int) {
+    val next = SymbolStandard.entries.getOrNull(index) ?: return showArrows()
+    standard = next
+    if (!showsSymbols) showSymbols(symbolSource ?: JavaSymbolSource())
+}
 
 internal fun Demo.switchLabels() {
     labelMode = when (labelMode) {

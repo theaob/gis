@@ -22,9 +22,10 @@ import aob.gis.symbols.GraphicType
 import aob.gis.symbols.Identity
 import aob.gis.symbols.Size
 import aob.gis.symbols.Status
+import aob.gis.symbols.SymbolStandard
 import aob.gis.symbols.TacticalGraphic
 
-/** The tactical graphics of the demo: lines and areas of MIL-STD-2525D, and what is needed to draw them. */
+/** The tactical graphics of the demo: lines and areas of MIL-STD-2525D or APP-6D, and what is needed to draw them. */
 class Tactical(private val scene: MapScene, font: LabelFont?, pixelRatio: Float) : MapTool {
     val layer = ShapeLayer(font, aboveItems = true).also {
         it.name = "Tactical graphics"
@@ -37,6 +38,16 @@ class Tactical(private val scene: MapScene, font: LabelFont?, pixelRatio: Float)
     var source: GraphicSource? = null
         set(value) {
             field = value
+            version++
+        }
+
+    /** The standard of new graphics. */
+    var standard = SymbolStandard.MIL_STD_2525D
+        set(value) {
+            if (field == value) return
+            field = value
+            // What was chosen may not exist in the other standard.
+            if (editor.symbol != null) editor.tool = DrawingTool.SELECT
             version++
         }
 
@@ -58,7 +69,7 @@ class Tactical(private val scene: MapScene, font: LabelFont?, pixelRatio: Float)
         editor.onChange = { version++ }
     }
 
-    val types: List<GraphicType> get() = source?.graphicTypes.orEmpty()
+    val types: List<GraphicType> get() = source?.graphicTypes(standard).orEmpty()
 
     /** The graphic that is selected or being drawn, or null. */
     val current: TacticalGraphic?
@@ -199,7 +210,7 @@ class Tactical(private val scene: MapScene, font: LabelFont?, pixelRatio: Float)
             entity: String, form: ShapeForm, name: String = "", side: Side = Side.FRIEND, isPlanned: Boolean = false,
             size: Size = Size.NONE, texts: Map<Amplifier, String> = emptyMap(),
         ) {
-            val type = source.graphicTypes.find { it.entity == entity } ?: return
+            val type = source.graphicTypes(standard).find { it.entity == entity } ?: return
             val code = type.code(side.identity, if (isPlanned) Status.PLANNED else Status.PRESENT, size)
             val amplifiers = texts + (Amplifier.UNIQUE_DESIGNATION to name)
             editor.add(Shape(form, styleOf(side), symbol = TacticalGraphic(code, amplifiers, source)))
@@ -234,7 +245,7 @@ class Tactical(private val scene: MapScene, font: LabelFont?, pixelRatio: Float)
         return """{"isReady":${source != null},"entity":"${graphic?.type?.entity.orEmpty()}","name":${quoted(graphic?.type?.fullName.orEmpty())},""" +
             """"isDrawing":${editor.isDrawing},"isChoosing":${editor.symbol != null},"selected":${editor.selected},"count":${layer.size},""" +
             """"canUndo":${editor.canUndo},"canRedo":${editor.canRedo},"hint":${quoted(hint)},""" +
-            """"side":"${currentSide.name}","isPlanned":$currentIsPlanned,"size":"${currentSize.name}","hasSize":${graphic?.type?.hasSize == true},""" +
+            """"standard":${standard.ordinal},"side":"${currentSide.name}","isPlanned":$currentIsPlanned,"size":"${currentSize.name}","hasSize":${graphic?.type?.hasSize == true},""" +
             """"fields":[$fields]}"""
     }
 

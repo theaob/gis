@@ -5,8 +5,10 @@ import aob.gis.geometry.GeometryType
 import aob.gis.geometry.PartType
 import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.Gnomonic
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
+import aob.gis.projection.Mercator
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.TransverseMercator
 import aob.gis.projection.WebMercator
@@ -72,6 +74,8 @@ class GlobeTest {
             LambertConformalConic.around(170.0, -41.0) to (-120.0 to -30.0),
             AzimuthalEquidistant(29.0, 41.0) to (29.0 to 41.0), AzimuthalEquidistant(29.0, 41.0) to (-60.0 to 20.0),
             AzimuthalEquidistant(29.0, 41.0) to (120.0 to 80.0), AzimuthalEquidistant(-170.0, -80.0) to (100.0 to 5.0),
+            Mercator() to (29.0 to 41.0), Gnomonic(29.0, 41.0) to (29.0 to 41.0), Gnomonic(29.0, 41.0) to (-10.0 to 55.0),
+            Gnomonic(-170.0, -80.0) to (100.0 to -50.0),
         )
         for ((flat, center) in flats) {
             val view = MapView(flat, 1000, 800)

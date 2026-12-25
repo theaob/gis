@@ -21,3 +21,17 @@ t("+proj=lcc +lat_0=41 +lon_0=29 +lat_1=41 +lat_2=41 +datum=WGS84",[(29.0,41.0),
 for lon,lat in ((29,41),(-179,0),(-45,90),(0,-90),(100.25,-62.5)):
     t(f"+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84",
       [(29.0,41.0),(29.001,41.001),(-122.4194,37.7749),(-70.5,-54.2),(179.9,-10.0)])
+t("EPSG:3395",[(0.0,0.0),(29.0,41.0),(-122.4194,37.7749),(179.9,84.9),(-70.5,-54.2)])
+# Gnomonic: where a ray from the centre of the earth meets the flat sheet that touches the middle of the map.
+def gnomonic(lon,lat,pts):
+    print("gnomonic",lon,lat)
+    topo=f"+proj=topocentric +ellps=WGS84 +lon_0={lon} +lat_0={lat} +h_0=0"
+    cx,cy,cz=Transformer.from_pipeline(topo).transform(0,0,0)
+    f=Transformer.from_pipeline("+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=WGS84 +step "+topo)
+    for lo,la in pts:
+        x,y,z=f.transform(lo,la,0); s=cz/(cz-z)
+        print(f"        Case({lo!r}, {la!r}, {cx+s*(x-cx):.6f}, {cy+s*(y-cy):.6f}),")
+gnomonic(29.0,41.0,[(29.0,41.0),(29.001,41.001),(-10.0,65.0),(85.0,20.0)])
+gnomonic(-179.0,0.0,[(-150.0,20.0),(179.9,-10.0)])
+gnomonic(-45.0,90.0,[(29.0,41.0),(179.9,60.0)])
+gnomonic(100.25,-62.5,[(18.4,-34.0),(151.2,-33.9)])

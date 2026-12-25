@@ -2,8 +2,10 @@ package aob.gis.map
 
 import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.Gnomonic
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
+import aob.gis.projection.Mercator
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
@@ -54,18 +56,22 @@ internal enum class FlatForm {
     /** Azimuthal equidistant around any place. */
     AZIMUTHAL,
 
+    /** The same with great circles as straight lines. */
+    GNOMONIC,
+
     /** Transverse Mercator around the middle of the screen. For UTM, and near enough for any other. */
     LOCAL,
     ;
 
     companion object {
         fun of(projection: Projection): FlatForm = when {
-            projection === WebMercator -> MERCATOR
+            projection === WebMercator || projection is Mercator -> MERCATOR
             projection === Equirectangular -> GEOGRAPHIC
             projection is LambertCylindrical -> EQUAL_AREA
             projection is PolarStereographic -> if (projection.isNorth) NORTH_POLE else SOUTH_POLE
             projection is LambertConformalConic -> CONIC
             projection is AzimuthalEquidistant -> AZIMUTHAL
+            projection is Gnomonic -> GNOMONIC
             else -> LOCAL
         }
     }
@@ -76,6 +82,7 @@ internal class GlobeCamera(view: MapView) {
     private val globe = checkNotNull(view.globe) { "The view shows a flat map" }
     private val bend = globe.bend
     private val form = FlatForm.of(globe.flat)
+    private val isAzimuthal = form == FlatForm.AZIMUTHAL || form == FlatForm.GNOMONIC
     private val latitude: Double
     private val sine: Double
     private val cosine: Double
@@ -107,7 +114,7 @@ internal class GlobeCamera(view: MapView) {
         else -> 4.0
     }
 
-    /** What only the conic and the azimuthal map need, as [FORM_FLOATS] values. Their names are below. */
+    /** What only the conic and the azimuthal maps need, as [FORM_FLOATS] values. Their names are below. */
     private val more = DoubleArray(FORM_FLOATS)
 
     /** Pixels right of the middle of the screen, and above it, after [locate]. */
@@ -134,11 +141,13 @@ internal class GlobeCamera(view: MapView) {
             FlatForm.GEOGRAPHIC -> 1 / sqrt(safe)
             FlatForm.NORTH_POLE -> 2 / maxOf(1 + sine, 0.001)
             FlatForm.SOUTH_POLE -> 2 / maxOf(1 - sine, 0.001)
-            FlatForm.AZIMUTHAL -> {
-                val flat = globe.flat as AzimuthalEquidistant
-                val half = sin((flat.longitude - longitudeDegrees) * DEGREES / 2)
-                val middle = flat.latitude * DEGREES
-                sqrt(stretch(cos(latitude - middle) - 2 * cosine * cos(middle) * half * half))
+            FlatForm.AZIMUTHAL, FlatForm.GNOMONIC -> {
+                val (flatLongitude, flatLatitude) = middleOf(globe.flat)
+                val half = sin((flatLongitude - longitudeDegrees) * DEGREES / 2)
+                val middle = flatLatitude * DEGREES
+                val across = stretch(cos(latitude - middle) - 2 * cosine * cos(middle) * half * half)
+                // Away from the middle, a gnomonic map grows by the square of what it grows to the sides.
+                if (form == FlatForm.GNOMONIC) across.pow(1.5) else sqrt(across)
             }
             else -> 1.0
         }
@@ -147,7 +156,7 @@ internal class GlobeCamera(view: MapView) {
         turnSine = sin(turn)
         turnCosine = cos(turn)
         if (form == FlatForm.CONIC) prepareConic(globe.flat as LambertConformalConic, longitudeDegrees)
-        if (form == FlatForm.AZIMUTHAL) prepareAzimuthal(globe.flat as AzimuthalEquidistant, longitudeDegrees, latitudeDegrees)
+        if (isAzimuthal) prepareAzimuthal(longitudeDegrees, latitudeDegrees)
     }
 
     private fun prepareConic(flat: LambertConformalConic, longitude: Double) {
@@ -168,10 +177,11 @@ internal class GlobeCamera(view: MapView) {
      * Finds the directions of the flat map in its middle: right, up, and away from the earth. Each has
      * three parts, to the east, to the north and upwards in the middle of the screen.
      */
-    private fun prepareAzimuthal(flat: AzimuthalEquidistant, longitude: Double, latitude: Double) {
-        val east = (flat.longitude - longitude) * DEGREES
-        val middleSine = sin(flat.latitude * DEGREES)
-        val middleCosine = cos(flat.latitude * DEGREES)
+    private fun prepareAzimuthal(longitude: Double, latitude: Double) {
+        val (flatLongitude, flatLatitude) = middleOf(globe.flat)
+        val east = (flatLongitude - longitude) * DEGREES
+        val middleSine = sin(flatLatitude * DEGREES)
+        val middleCosine = cos(flatLatitude * DEGREES)
         val away = doubleArrayOf(
             middleCosine * sin(east),
             middleSine * cosine - middleCosine * sine * cos(east),
@@ -187,7 +197,9 @@ internal class GlobeCamera(view: MapView) {
             more[MAP_AWAY + i] = away[i]
         }
         more[MAP_STRETCH] = stretch(away[2])
-        more[MAP_REACH] = cos(AzimuthalEquidistant.MAX_DISTANCE / MEAN_RADIUS) - 0.31 * bend.pow(16)
+        val reach = if (form == FlatForm.GNOMONIC) Gnomonic.MAX_ANGLE * DEGREES else AzimuthalEquidistant.MAX_DISTANCE / MEAN_RADIUS
+        // On the finished ball, nothing is missing.
+        more[MAP_REACH] = cos(reach) - (1.02 + cos(reach)) * bend.pow(16)
     }
 
     /** How far the flat map is turned to the left in the middle of the screen, in radians. */
@@ -198,7 +210,7 @@ internal class GlobeCamera(view: MapView) {
             val turn = (difference - 360 * round(difference / 360)) * DEGREES
             return if (flat.isNorth) turn else -turn
         }
-        if (form != FlatForm.LOCAL && form != FlatForm.CONIC && form != FlatForm.AZIMUTHAL) return 0.0
+        if (form != FlatForm.LOCAL && form != FlatForm.CONIC && !isAzimuthal) return 0.0
         val step = if (latitude > 0) -1e-4 else 1e-4
         val points = doubleArrayOf(longitude, latitude, longitude, latitude + step)
         flat.forward(points, 0, points, 0, 2)
@@ -239,7 +251,7 @@ internal class GlobeCamera(view: MapView) {
     private fun isOnFlatMap(east: Double, north: Double, ballX: Double, ballY: Double, sunk: Double): Boolean = when (form) {
         FlatForm.CONIC -> abs(east - conicTurns(east) + more[CONE_OFFSET]) <= sideways &&
             more[CONE_SIDE] * (latitude + north) >= -more[CONE_REACH]
-        FlatForm.AZIMUTHAL -> more[MAP_AWAY + 2] + along(MAP_AWAY, ballX, ballY, sunk) >= more[MAP_REACH]
+        FlatForm.AZIMUTHAL, FlatForm.GNOMONIC -> more[MAP_AWAY + 2] + along(MAP_AWAY, ballX, ballY, sunk) >= more[MAP_REACH]
         else -> abs(east) <= sideways
     }
 
@@ -296,7 +308,7 @@ internal class GlobeCamera(view: MapView) {
                 x = more[CONE_RADIUS] * distance * sin(turn)
                 y = more[CONE_RADIUS] * (2 * exp(-way / 2) * sinh(way / 2) + 2 * distance * halfTurn * halfTurn)
             }
-            FlatForm.AZIMUTHAL -> {
+            FlatForm.AZIMUTHAL, FlatForm.GNOMONIC -> {
                 val from = more[MAP_AWAY + 2]
                 val change = along(MAP_AWAY, x, y, sunk)
                 val stretch = stretch(from + change)
@@ -311,6 +323,26 @@ internal class GlobeCamera(view: MapView) {
                 y = atan2(y, depth)
             }
         }
+    }
+
+    /**
+     * How much longer an arc on the flat map is than its shadow on the ground, given the cosine of the angle
+     * to the middle of the map. The angle divided by its sine makes a map equidistant.
+     */
+    private fun stretch(cosine: Double): Double {
+        if (form == FlatForm.GNOMONIC) return 1 / maxOf(cosine, GNOMONIC_END)
+        val down = 1 - cosine
+        if (down < 0.05) return 1 + down * (1.0 / 3 + down * (2.0 / 15 + down * (2.0 / 35 + down * 8 / 315)))
+        val sine = sqrt(maxOf(1 - cosine * cosine, 1e-4))
+        return atan2(sine, cosine) / sine
+    }
+
+    /** How fast [stretch] changes with the cosine. */
+    private fun stretchSlope(cosine: Double): Double {
+        if (form == FlatForm.GNOMONIC) return if (cosine < GNOMONIC_END) 0.0 else -1 / (cosine * cosine)
+        val down = 1 - cosine
+        if (down < 0.05) return -(1.0 / 3 + down * (4.0 / 15 + down * (6.0 / 35 + down * 32 / 315)))
+        return (cosine * stretch(cosine) - 1) / maxOf(1 - cosine * cosine, 1e-4)
     }
 
     /** The place at a pixel, as longitude and latitude in degrees, or `NaN` beside the ball. Only for a finished ball. */
@@ -381,23 +413,13 @@ internal class GlobeCamera(view: MapView) {
             return ln(maxOf(cos(half), 1e-6) / maxOf(sin(half), 1e-6))
         }
 
-        /**
-         * How much longer an arc on the ball is than its shadow on the ground: the angle divided by its
-         * sine. It is what makes an azimuthal map equidistant. [cosine] is that of the angle.
-         */
-        private fun stretch(cosine: Double): Double {
-            val down = 1 - cosine
-            if (down < 0.05) return 1 + down * (1.0 / 3 + down * (2.0 / 15 + down * (2.0 / 35 + down * 8 / 315)))
-            val sine = sqrt(maxOf(1 - cosine * cosine, 1e-4))
-            return atan2(sine, cosine) / sine
-        }
+        /** Longitude and latitude in the middle of an azimuthal map. */
+        private fun middleOf(flat: Projection): Pair<Double, Double> =
+            if (flat is Gnomonic) flat.longitude to flat.latitude
+            else (flat as AzimuthalEquidistant).run { longitude to latitude }
 
-        /** How fast [stretch] changes with the cosine. */
-        private fun stretchSlope(cosine: Double): Double {
-            val down = 1 - cosine
-            if (down < 0.05) return -(1.0 / 3 + down * (4.0 / 15 + down * (6.0 / 35 + down * 32 / 315)))
-            return (cosine * stretch(cosine) - 1) / maxOf(1 - cosine * cosine, 1e-4)
-        }
+        /** A gnomonic map has no end 90 degrees from its middle. From this cosine on, it stops growing. */
+        const val GNOMONIC_END = 0.2
 
         /**
          * How far east and west a circle on the ball reaches at a latitude, in radians. The circle has

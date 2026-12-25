@@ -17,17 +17,17 @@ import kotlin.math.roundToInt
 
 /** The part of mil-sym-java that draws lines and areas. */
 internal class JavaGraphics {
-    val types: List<GraphicType> by lazy {
+    fun types(standard: SymbolStandard): List<GraphicType> {
         val lookup = MSLookup.getInstance()
-        val version = 11
-        lookup.getIDList(version).filter { it.startsWith("25") }.distinct().sorted().mapNotNull { id ->
+        val version = standard.version
+        return lookup.getIDList(version).filter { it.startsWith("25") }.distinct().sorted().mapNotNull { id ->
             val info = lookup.getMSLInfo(id, version)
             val entity = id.substring(2)
             val isGraphic = info.drawRule != 0 &&
-                (info.minPointCount > 1 || SymbolUtilities.isMultiPoint("1103250000${entity}0000"))
+                (info.minPointCount > 1 || SymbolUtilities.isMultiPoint("${version}03250000${entity}0000"))
             if (!isGraphic) return@mapNotNull null
             GraphicBuilder.type(
-                entity, info.name, info.path.orEmpty(), info.geometry.orEmpty(), info.drawRule,
+                standard, entity, info.name, info.path.orEmpty(), info.geometry.orEmpty(), info.drawRule,
                 info.minPointCount, info.maxPointCount, info.modifiers.orEmpty(),
             )
         }
@@ -37,7 +37,7 @@ internal class JavaGraphics {
         val plane = request.plane
         val converter = object : IPointConversion {
             override fun PixelsToGeo(pixel: Point2D) = point(plane.toPlaces(doubleArrayOf(pixel.x, pixel.y)))
-            override fun GeoToPixels(place: Point2D) = point(plane.toPixels(doubleArrayOf(place.x, place.y)))
+            override fun GeoToPixels(place: Point2D) = point(request.toPixels(place.x, place.y))
         }
         val points = ArrayList<Point2D>()
         for (i in request.points.indices step 2) points += Point2D.Double(request.points[i], request.points[i + 1])

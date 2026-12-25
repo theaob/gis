@@ -125,7 +125,7 @@
     <h2>How it keeps up</h2>
     <div class="how">
       <div><h3>The graphics card moves the items</h3><p>An update stores a position and a speed. The shader works out where each item is between updates, so an item without news costs nothing.</p></div>
-      <div><h3>The projection belongs to the view</h3><p>Positions stay in longitude and latitude. Switch between Web Mercator, UTM, polar stereographic, two Lambert projections, azimuthal equidistant and geographic, and every item and line follows in the next frame. One more button bends the flat map into a 3D globe.</p></div>
+      <div><h3>The projection belongs to the view</h3><p>Positions stay in longitude and latitude. Switch between Web Mercator, UTM, polar stereographic, two Lambert projections, azimuthal equidistant, geographic and, for the sea, Mercator and gnomonic, and every item and line follows in the next frame. One more button bends the flat map into a 3D globe.</p></div>
       <div><h3>One renderer, thin platforms</h3><p>OpenGL and WebGL share the same shaders and renderer. A new platform implements about 100 lines.</p></div>
     </div>
   </section>
@@ -156,7 +156,7 @@ cd gis
 <script type="module">
   const element = id => document.getElementById(id);
   const canvas = element("map"), message = element("message"), pause = element("pause");
-  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic", "Lambert cylindrical", "Geographic", "Lambert conformal conic", "Azimuthal equidistant"];
+  const names = ["Web Mercator", "UTM", "Arctic", "Antarctic", "Lambert cylindrical", "Geographic", "Lambert conformal conic", "Azimuthal equidistant", "Mercator", "Gnomonic"];
 
   async function open() {
     const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });

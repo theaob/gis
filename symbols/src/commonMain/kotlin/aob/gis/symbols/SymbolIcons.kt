@@ -3,7 +3,7 @@ package aob.gis.symbols
 import aob.gis.map.IconAtlas
 import aob.gis.map.IconImage
 
-/** Text around a symbol, with the letter that MIL-STD-2525D gives it. */
+/** Text around a symbol, with the letter that the standards give it. */
 public enum class Amplifier(internal val key: String) {
     QUANTITY("C_QUANTITY"),
     REINFORCED_OR_REDUCED("F_REINFORCED_REDUCED"),
