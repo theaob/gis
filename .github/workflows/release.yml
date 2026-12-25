@@ -1,7 +1,8 @@
 name: Publish releases
 
 # Publishes each version of releases/versions.txt that has no release on GitHub yet, with its notes from releases/ and
-# its desktop programs. A pull request only builds the programs. Merging it publishes.
+# its desktop programs. A pull request only builds the programs. Merging it publishes. Changed notes of a published version
+# are changed on GitHub too.
 # It makes the tag, such as v0.4.0, unless that exists. There is no Mac program yet.
 on:
   push:
@@ -147,3 +148,20 @@ jobs:
       - run: |
           sha256sum packed/*
           gh release create "v$VERSION" packed/* --verify-tag --title "The AoB's GIS ${VERSION%.0}" --notes-file "releases/$VERSION.md"
+
+  notes:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Update the notes of published versions
+        run: |
+          while read -r version commit; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" --jq .body > published.md 2> /dev/null || continue
+            cmp -s published.md "releases/$version.md" || gh release edit "v$version" --notes-file "releases/$version.md"
+          done < releases/versions.txt
