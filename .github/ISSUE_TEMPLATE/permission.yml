@@ -1,0 +1,39 @@
+name: Ask for permission to use the library
+description: For commercial use and for government use, military use included
+title: "Permission request: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [license](https://github.com/theaob/gis/blob/main/LICENSE.md) asks for written permission before commercial or government use.
+        **This request is public.** Leave out anything confidential, and say so if you need to talk in private.
+  - type: input
+    id: who
+    attributes:
+      label: Who will use it
+      description: The name and country of the company or government body.
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of use
+      options:
+        - Commercial
+        - Government, not military
+        - Military or defence
+        - Work for a government body, as a contractor or supplier
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: purpose
+    attributes:
+      label: What for
+      description: The product or project, which parts of the library, and whether it is a trial or a delivery.
+    validations:
+      required: true
+  - type: input
+    id: scale
+    attributes:
+      label: For how long, and for how many users

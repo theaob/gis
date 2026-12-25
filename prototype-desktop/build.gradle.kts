@@ -74,6 +74,8 @@ tasks.register<JavaExec>("longTest") {
 val appJars = tasks.register<Sync>("appJars") {
     val compilation = kotlin.jvm().compilations["main"]
     from(tasks.named("jvmJar"), webJar, compilation.runtimeDependencyFiles)
+    // The license asks that every copy comes with it.
+    from(rootProject.file("LICENSE.md"))
     into(layout.buildDirectory.dir("jars"))
     duplicatesStrategy = DuplicatesStrategy.FAIL
 }
