@@ -774,9 +774,8 @@ longer from its start until it is finished: about 16 ms, or 22 ms with heading l
 
 ## Releases
 
-The programs of each version are on the [releases page](https://github.com/theaob/gis/releases). To publish a new version, push its
-tag, such as `v0.4.0`, then add its number and commit to `releases/versions.txt` and its notes as `releases/0.4.0.md`.
-Merging that to `main` publishes it. What the programs contain from others is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+The programs of each version are on the [releases page](https://github.com/theaob/gis/releases). To publish a new version, add
+its number and commit to `releases/versions.txt` and its notes as `releases/0.4.0.md`. Merging that to `main` publishes it. What the programs contain from others is in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 ## Known limits of 0.1
 

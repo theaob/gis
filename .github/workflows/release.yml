@@ -2,7 +2,7 @@ name: Publish releases
 
 # Publishes each version of releases/versions.txt that has no release on GitHub yet, with its notes from releases/ and
 # its desktop programs. A pull request only builds the programs. Merging it publishes.
-# The tag of the version, such as v0.4.0, must exist. There is no Mac program yet.
+# It makes the tag, such as v0.4.0, unless that exists. There is no Mac program yet.
 on:
   push:
     branches: [main]
@@ -134,8 +134,16 @@ jobs:
           pattern: ${{ matrix.version.version }}-*
           merge-multiple: true
           path: packed
-      - name: Check that the tag is on the right commit
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$COMMIT"
+      - name: Make the tag
+        run: |
+          tag="repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION"
+          gh api "$tag" > /dev/null 2>&1 || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$COMMIT" > /dev/null || {
+            # GitHub can refuse this for a commit whose workflows differ from those of main.
+            echo "::error::GitHub did not allow the tag. Run: git push origin $COMMIT:refs/tags/v$VERSION and then run the failed jobs again."
+            exit 1
+          }
+          # A tag with a note of its own points to that note first.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$COMMIT"
       - run: |
           sha256sum packed/*
           gh release create "v$VERSION" packed/* --verify-tag --title "The AoB's GIS ${VERSION%.0}" --notes-file "releases/$VERSION.md"
