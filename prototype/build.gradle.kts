@@ -35,7 +35,8 @@ kotlin {
     }
 }
 
-// The EPSG register, which the page loads when someone needs it.
+// The EPSG register, which the page loads when someone needs it, and the logo for its browser tab.
 tasks.named<ProcessResources>("wasmJsProcessResources") {
     from(project(":epsg").file("src/commonMain/resources/epsg.txt"))
+    from(rootProject.file("logo")) { include("icon-small.svg", "icon-touch.png") }
 }

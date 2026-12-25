@@ -19,6 +19,7 @@ import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import javax.imageio.ImageIO
 import javax.swing.JFrame
 import javax.swing.JPanel
 import javax.swing.JPopupMenu
@@ -39,6 +40,7 @@ internal fun openAppWindow(args: Array<String>) = SwingUtilities.invokeLater {
 
 private fun open(args: Array<String>) {
     val frame = JFrame("The AoB's GIS")
+    frame.iconImages = windowIcons()
     val ratio = frame.graphicsConfiguration.defaultTransform.scaleX.toFloat()
     val demo = createDemo(WINDOW_WIDTH, WINDOW_HEIGHT, ratio)
     demo.openFile(args)
@@ -139,6 +141,11 @@ private fun open(args: Array<String>) {
     map.requestFocusInWindow()
 }
 
+/** The logo in the sizes that Windows and Linux show it in. `tools/app_icons.py` makes them. */
+private fun windowIcons() = listOf(16, 24, 32, 48, 64, 128, 256).map { size ->
+    loadResource("/icons/$size.png").inputStream().use { ImageIO.read(it) }
+}
+
 /**
  * Measures the map alone in a window of its own, whose size and drawing don't depend on the screen.
  *
@@ -146,6 +153,7 @@ private fun open(args: Array<String>) {
  */
 private fun measure(demo: Demo, clock: Clock, args: Array<String>, onDone: (String?) -> Unit) {
     val frame = JFrame("The AoB's GIS")
+    frame.iconImages = windowIcons()
     // Without waiting for the screen, the time between two frames is the time that a frame takes.
     val map = MapCanvas(demo, clock, args, waitsForScreen = false)
     map.preferredSize = Dimension(MEASURED_WIDTH, MEASURED_HEIGHT)

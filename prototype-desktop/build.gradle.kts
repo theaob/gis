@@ -54,7 +54,7 @@ val webJar = tasks.register<Jar>("webJar") {
     archiveBaseName = "web"
     from(project(":prototype").layout.buildDirectory.dir("dist/wasmJs/productionExecutable")) {
         val symbols = "vendors/@armyc2.c5isr.renderer/mil-sym-ts-web"
-        include("*.html", "*.mjs", "*.css", "*.wasm", "icons.svg", "land.geojson", "epsg.txt", "terrain/**", "bluemarble/**", "charts/**")
+        include("*.html", "*.mjs", "*.css", "*.wasm", "icons.svg", "icon-small.svg", "icon-touch.png", "land.geojson", "epsg.txt", "terrain/**", "bluemarble/**", "charts/**")
         include("$symbols/C5Ren.mjs", "$symbols/LICENSE")
     }
     into("web")
@@ -91,18 +91,20 @@ tasks.register<Exec>("app") {
     val apps = layout.buildDirectory.dir("apps").get().asFile
     val app = apps.resolve(if (system == "macos") "$title.app" else title)
     val jar = tasks.named<Jar>("jvmJar").flatMap { it.archiveFileName }.get()
+    val icon = file("icons/" + mapOf("macos" to "macos.icns", "windows" to "windows.ico", "linux" to "linux.png")[system])
     inputs.dir(input)
+    inputs.file(icon)
     outputs.dir(app)
     // A second program next to the first one.
     val longTest = layout.buildDirectory.file("long-test.properties").get().asFile
     doFirst {
         app.deleteRecursively()
-        longTest.writeText("arguments=--long-test\n")
+        longTest.writeText("arguments=--long-test\nicon=${icon.invariantSeparatorsPath}\n")
     }
     val jpackage = File(System.getProperty("java.home"), "bin/jpackage${if (system == "windows") ".exe" else ""}")
     commandLine(
         listOf(
-            jpackage.path, "--type", "app-image", "--name", title, "--app-version", "1.0.0",
+            jpackage.path, "--type", "app-image", "--name", title, "--app-version", "1.0.0", "--icon", icon.path,
             "--input", input.path, "--dest", apps.path, "--main-jar", jar, "--main-class", mainName,
             "--add-modules", "java.desktop,java.logging,java.management,java.net.http,java.prefs,java.sql,jdk.crypto.ec,jdk.httpserver,jdk.unsupported",
             "--add-launcher", "$title 8-hour test=${longTest.path}",

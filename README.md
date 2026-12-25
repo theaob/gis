@@ -1,5 +1,10 @@
 # The AoB's GIS
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo/logo-on-dark.svg">
+  <img src="logo/logo-on-light.svg" width="378" height="80" alt="">
+</picture>
+
 A pure Kotlin mapping library for command and control applications, on desktop (JVM) and in the
 browser (Kotlin/Wasm). This is release 0.1, the foundation: geometry, projections, file formats and
 a drawing prototype that keeps 100,000 items moving while the map projection changes.
