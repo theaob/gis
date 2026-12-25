@@ -6,6 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A small, pure Kotlin mapping library for command and control applications. See it move 1 million items in your browser.">
 <meta name="theme-color" content="#0b1a24">
+<link rel="icon" href="icon-small.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-touch.png">
 <style>
   :root {
     color-scheme: dark;
@@ -22,7 +24,7 @@
   .band { padding: clamp(40px, 6vw, 80px) max(5vw, 16px); }
   .band > * { max-width: 1180px; margin-inline: auto; }
   nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; padding: 10px max(5vw, 16px); }
-  nav strong { margin-right: auto; font-size: 19px; }
+  nav img { margin-right: auto; }
   nav a { padding: 10px 0; }
 
   .intro { padding-block: clamp(24px, 4vw, 48px) 28px; }
@@ -75,11 +77,13 @@
     .plan li span { grid-column: 2; }
     .controls a { margin-left: 0; }
   }
+  /* All links on one line, below the logo. */
+  @media (max-width: 480px) { nav img { margin-right: calc(100% - 189px); } }
 </style>
 </head>
 <body>
 <nav aria-label="Main">
-  <strong>The AoB's GIS</strong>
+  <img src="logo-on-dark.svg" width="189" height="40" alt="The AoB's GIS">
   <a href="#plan">Roadmap</a>
   <a href="#run">Run it</a>
   <a href="https://github.com/theaob/gis">GitHub</a>

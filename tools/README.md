@@ -16,3 +16,6 @@ Run it with a newer pyproj to get a newer EPSG dataset.
 connection, and needs `pip install numpy rasterio requests`.
 
 `blue_marble.sh` loads the Blue Marble tiles of the demo from NASA GIBS. It needs only `curl`.
+
+`app_icons.py` makes the icon files of the desktop programs, and the one for phones, from `logo/icon.svg` and
+`logo/icon-small.svg`. It needs `pip install cairosvg pillow`.

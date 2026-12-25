@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 web=prototype/build/dist/wasmJs/productionExecutable
 rm -rf build/site
 mkdir -p build/site/demo
-cp site/index.html build/site/
-cp "$web"/index.html "$web"/*.mjs "$web"/*.css "$web"/*.wasm "$web"/icons.svg "$web"/land.geojson "$web"/epsg.txt build/site/demo/
+cp site/index.html logo/logo-on-dark.svg logo/icon-small.svg logo/icon-touch.png build/site/
+cp "$web"/index.html "$web"/*.mjs "$web"/*.css "$web"/*.wasm "$web"/icons.svg "$web"/icon-small.svg "$web"/icon-touch.png "$web"/land.geojson "$web"/epsg.txt build/site/demo/
 # The DTED files that the demo loads when someone chooses to see terrain.
 cp -R "$web/terrain" "$web/dted0" build/site/demo/
 # The tiles of the Blue Marble, which the demo also loads only when it shows them.
