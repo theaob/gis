@@ -140,12 +140,16 @@ corners of a polygon. Shift adds to what is highlighted, and Alt takes away. On 
 through the kinds of area, and Enter closes a polygon.
 
 **Line of sight** works on the terrain that is open. Click an observer and a target to find out if one can see
-the other, and what is in the way. **Profile** shows the heights along a route. **Viewshed** colours the land
-around an observer: green can be seen, dark is hidden. **Antenna** does the same for an antenna on the ground. A rotating
-one covers the whole circle, and a fixed one a sector with a direction and a width. Both can have a lowest and a highest
-beam angle, which leaves a hole above the antenna. Drag the end of the dashed line to turn a fixed antenna. The heights of the observer and the target are in metres
-above the ground. Points can be dragged afterwards. On the desktop, V goes from one to the next, and the keys for
-undo work here too.
+the other, and what is in the way. **Profile** shows the heights along a route. **Viewshed** colours the land that can be
+seen around an observer. **Antenna** does the same for an antenna on the ground. A rotating one covers the whole circle, and
+a fixed one a sector with a direction and a width. Both can have a lowest and a highest beam angle, which leaves a hole
+above the antenna. Drag the end of the dashed line to turn a fixed antenna. Heights are in metres above the ground.
+
+Up to 20 of these analyses can be on the map at the same time, each with its own settings and colour. Click a point or a
+row of the list to select one, and drag its points to move it. Delete removes the selected one. A single area also
+shows in dark what is hidden, but with several of them only what is seen has a colour. **Follow the mouse** shows
+a viewshed or an antenna below the mouse while it moves, coarse at first and in full detail once it rests. On the desktop,
+V goes from one kind to the next, and the keys for undo work here too.
 
 ## Web page
 
@@ -383,6 +387,9 @@ val radar = Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 50_0
 val rotating = radar.within(AntennaBeam.rotating(lowest = 0.0, highest = 40.0))
 val fixed = radar.within(AntennaBeam.fixed(bearing = 120.0, width = 60.0))
 fixed.area(Sight.VISIBLE, targetHeight = 300.0)
+
+// A coarse one at once, for example while the observer follows the mouse
+Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 20_000.0, maxCells = 150)
 ```
 
 - The curve of the earth counts, and so does the air, which bends light and radar around it.
@@ -648,6 +655,7 @@ Measured on 23 December 2026 on a 4-core cloud machine without a graphics card:
 | Selecting with a box among 100,000 items, flat map / 3D globe (24 December) | 1.3 / 5.7 ms | 3.0 / 6.4 ms |
 | The same with a polygon of 20 corners | 3.3 / 7.7 ms | 6.1 / 10.0 ms |
 | Viewshed, 20 km around an observer, DTED level 2, 3.6 million heights (24 December) | 230 ms | 550 ms |
+| The same with `maxCells = 150`, as below the moving mouse (25 December) | 10 ms | 19 ms |
 | GeoJSON, 0.9 MB of coastlines (compared with Spatial K 0.8.0) | 2.9 ms (3.3×) | 4.9 ms (12.6×) |
 | GeoJSON, 10,000 features, 5.3 MB (compared with Spatial K 0.8.0) | 14 ms (4.8×) | 43 ms (6.5×) |
 | Projection change, 10,000 shapes, Web Mercator / UTM / polar | 135 / 100 / 202 ms | 343 / 185 / 503 ms |

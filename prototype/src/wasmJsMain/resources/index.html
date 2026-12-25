@@ -572,7 +572,10 @@
       map.cancelLabelDrag();
       dragged = -1;
     }
-    canvas.onpointerleave = () => map.coordinatesPointAt(NaN, NaN);
+    canvas.onpointerleave = () => {
+      map.coordinatesPointAt(NaN, NaN);
+      activeTool()?.leave?.();
+    };
     canvas.onpointercancel = event => {
       pointers.delete(event.pointerId);
       endDrag();
