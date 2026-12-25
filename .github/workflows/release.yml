@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: find
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
