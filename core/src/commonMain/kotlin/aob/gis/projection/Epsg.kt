@@ -15,8 +15,9 @@ public object Epsg {
         6933 -> LambertCylindrical(30.0)
         3413 -> PolarStereographic.ARCTIC
         3031 -> PolarStereographic.ANTARCTIC
-        32661 -> PolarStereographic.ups(north = true)
-        32761 -> PolarStereographic.ups(north = false)
+        // The same with easting first.
+        5041, 32661 -> PolarStereographic.ups(north = true)
+        5042, 32761 -> PolarStereographic.ups(north = false)
         in 32601..32660 -> TransverseMercator.utm(code - 32600, north = true)
         in 32701..32760 -> TransverseMercator.utm(code - 32700, north = false)
         else -> null

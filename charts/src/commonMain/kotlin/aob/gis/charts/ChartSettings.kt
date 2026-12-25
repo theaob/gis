@@ -1,5 +1,7 @@
 package aob.gis.charts
 
+import aob.gis.geometry.Bounds
+
 /** The colours of a chart. The bright one is for daylight, and the others don't dazzle in the dark. */
 public enum class ChartPalette { DAY, DUSK, NIGHT }
 
@@ -22,6 +24,8 @@ public enum class ChartDetail {
  *   Soundings that are not deeper are dark, and dangers above it stand out.
  * @param shallowDepth and [deepDepth] divide the colours of the water further. They lie on both sides of [safetyDepth].
  * @param inFeet writes depths in feet.
+ * @param measuredAreas places where a layer below the charts shows the measured depths, for example of an S-102 file, in
+ *   degrees. Water that touches one of them gets no colour of its own.
  */
 public data class ChartSettings(
     public val palette: ChartPalette = ChartPalette.DAY,
@@ -32,10 +36,20 @@ public data class ChartSettings(
     public val showsSoundings: Boolean = true,
     public val showsTexts: Boolean = true,
     public val inFeet: Boolean = false,
+    public val measuredAreas: List<Bounds> = emptyList(),
 ) {
     init {
         require(shallowDepth <= safetyDepth && safetyDepth <= deepDepth) { "The depths must be in order: shallow, safety, deep" }
     }
+
+    /**
+     * The colours of the water, `0xRRGGBB`, each with the depth from which it counts. The first one is for all ground that
+     * falls dry.
+     */
+    public val waterColors: List<Pair<Double, Int>>
+        get() = with(ChartColors.of(palette)) {
+            listOf(Double.NEGATIVE_INFINITY to drying, 0.0 to veryShallow, shallowDepth to shallow, safetyDepth to medium, deepDepth to deep)
+        }
 }
 
 /** Colours by what they mean, `0xRRGGBB`. */

@@ -80,7 +80,7 @@ internal class Portrayal(private val cell: ChartCell, private val settings: Char
     private fun draw(feature: ChartFeature) {
         when (feature.type) {
             "DEPARE", "DRGARE" -> if (feature.geometry == ChartGeometry.AREA) {
-                fill(feature, 0, waterColor(feature))
+                if (settings.measuredAreas.none { ChartLayer.meets(feature.bounds, it) }) fill(feature, 0, waterColor(feature))
                 // Dredged areas have a dashed edge.
                 if (feature.type == "DRGARE" && shows(ChartDetail.STANDARD)) line(feature, 32, ShapeStyle(colors.line, lineWidth = 1f, dash = LineDash.DASHED))
             }

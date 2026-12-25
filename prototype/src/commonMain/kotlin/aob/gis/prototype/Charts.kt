@@ -11,9 +11,13 @@ import aob.gis.charts.ChartSettings
 import aob.gis.geometry.Bounds
 import aob.gis.map.LabelFont
 import aob.gis.map.MapScene
+import aob.gis.map.RasterLayer
 import aob.gis.projection.Equirectangular
 import aob.gis.raster.ByteSource
+import aob.gis.raster.DepthGrid
+import aob.gis.raster.DepthSource
 import aob.gis.raster.MemorySource
+import aob.gis.raster.RasterException
 import aob.gis.raster.ZipFile
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.Continuation
@@ -21,7 +25,9 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 import kotlin.math.roundToInt
 
-/** Nautical charts from files, as a layer above the map pictures and under everything else. */
+/**
+ * Nautical charts from files, as a layer above the map pictures and under everything else. Depth grids are layers just below it.
+ */
 class Charts(
     private val scene: MapScene,
     private val list: LayerList,
@@ -31,7 +37,14 @@ class Charts(
 ) {
     private val layer = ChartLayer(font, pixelRatio).also { it.shapes.name = "Nautical charts" }
 
-    private class Opened(val cells: List<ChartCell>, val problems: List<String>)
+    /** The charts once more, below the depth grids, for the water in the gaps of a grid. */
+    private val below = ChartLayer(pixelScale = pixelRatio)
+
+    private class Opened(val cells: List<ChartCell>, val grids: Map<String, DepthGrid>, val problems: List<String>)
+
+    /** Depth grids by the names of their files, and a layer for each coordinate system. */
+    private val grids = LinkedHashMap<String, DepthGrid>()
+    private val gridLayers = HashMap<Int, RasterLayer>()
 
     /** Files are read on another thread. The next [update] takes the result from here. */
     @Volatile
@@ -50,9 +63,17 @@ class Charts(
 
     val cells: List<ChartCell> get() = layer.cells
 
+    /** The number of open files. */
+    val count: Int get() = cells.size + grids.size
+
     /** What was clicked last, from the smallest thing to the largest. */
     var picked: List<PickedObject> = emptyList()
         private set
+
+    /** The measured depth at the last click, which can come after some time, with the number of the click. */
+    @Volatile
+    private var measured: Pair<Int, Double>? = null
+    private var clicks = 0
 
     /** A thing on a chart for people: its name, and what is known about it. */
     class PickedObject(val title: String, val properties: List<Pair<String, String>>)
@@ -86,11 +107,22 @@ class Charts(
         set(value) = change { it.copy(inFeet = value) }
 
     private fun change(edit: (ChartSettings) -> ChartSettings) {
+        val before = layer.settings.waterColors
         layer.settings = edit(layer.settings)
+        if (layer.settings.waterColors != before) for (grid in gridLayers.values) {
+            (grid.source as DepthSource).style = depthStyle()
+            grid.reload()
+        }
         version++
     }
 
-    /** Opens charts, given with their names: `.000` files with their updates, or ZIP files with them. The charts from before stay. */
+    /** The colours of the charts, with less light on the slopes in the dark. */
+    private fun depthStyle() = DepthSource.bands(layer.settings.waterColors, if (layer.settings.palette == ChartPalette.DAY) 0.5f else 0.2f)
+
+    /**
+     * Opens charts, given with their names: `.000` files with their updates, depth grids that end
+     * with `.h5`, or ZIP files with them. What is open already stays.
+     */
     fun open(files: List<Pair<String, ByteSource>>) {
         if (isOpening) return
         isOpening = true
@@ -114,7 +146,15 @@ class Charts(
             }
         }
         val cells = ArrayList<ChartCell>()
-        val groups = parts.keys.groupBy { it.substringBeforeLast('.') }
+        val grids = LinkedHashMap<String, DepthGrid>()
+        for (name in parts.keys.filter(::isGrid).sorted()) {
+            try {
+                grids[name] = DepthGrid.open(MemorySource(parts.getValue(name)()))
+            } catch (error: RasterException) {
+                problems += "$name: ${error.message}"
+            }
+        }
+        val groups = parts.keys.filterNot(::isGrid).groupBy { it.substringBeforeLast('.') }
         for ((name, group) in groups) {
             // A read from the file itself lets the browser draw between two charts.
             files.first().second.let { if (it.size > 0) it.read(0, 1) }
@@ -126,8 +166,8 @@ class Charts(
                 problems += if (name in error.message.orEmpty()) error.message.orEmpty() else "$name: ${error.message}"
             }
         }
-        if (groups.isEmpty()) problems += "There are no charts in it"
-        return Opened(cells, problems)
+        if (parts.isEmpty()) problems += "There are no charts in it"
+        return Opened(cells, grids, problems)
     }
 
     /** Call it before each frame. */
@@ -138,26 +178,84 @@ class Charts(
             version++
             result.onSuccess(::show).onFailure { problem = it.message ?: "The charts could not be opened" }
         }
+        measured?.let { (click, depth) ->
+            measured = null
+            if (click == clicks) {
+                picked = listOf(PickedObject("Measured depth", listOf("Depth" to formatDepth(depth)))) + picked
+                version++
+            }
+        }
+        updateWater(nowMillis)
         if (cells.isNotEmpty()) layer.update(scene.view, nowMillis)
+    }
+
+    /** Where a grid is shown, the charts above it leave out their colours of the water, and those [below] it have them. */
+    private fun updateWater(nowMillis: Int) {
+        val areas = grids.values.filter { gridLayers[it.epsg]?.let(list::isShown) == true }.map { it.bounds }
+        layer.settings = layer.settings.copy(measuredAreas = areas)
+        val covered = if (areas.isEmpty()) emptyList() else cells
+        if (below.cells != covered) {
+            if (below.cells.isEmpty()) scene.addShapes(below.shapes, 0) else if (covered.isEmpty()) scene.removeShapes(below.shapes)
+            below.cells = covered
+        }
+        if (covered.isEmpty()) return
+        below.settings = layer.settings.copy(detail = ChartDetail.BASE, showsTexts = false, measuredAreas = emptyList())
+        LayerSettings(layer.shapes).applyTo(below.shapes)
+        val place = scene.layers.indexOfFirst { it in gridLayers.values }
+        if (scene.layers.indexOf(below.shapes) > place) scene.moveLayer(below.shapes, place)
+        below.update(scene.view, nowMillis)
     }
 
     private fun show(new: Opened) {
         // Hundreds of broken files are not worth hundreds of lines.
         problem = new.problems.take(3).joinToString("\n") + if (new.problems.size > 3) "\nand ${new.problems.size - 3} more" else ""
-        if (new.cells.isEmpty()) return
+        if (new.grids.isNotEmpty()) {
+            grids += new.grids
+            showGrids()
+        }
+        if (new.cells.isEmpty()) {
+            // The finest grid, as with charts.
+            val grid = new.grids.values.minByOrNull { it.bounds.height } ?: return
+            return showPlace(grid.bounds)
+        }
         val names = new.cells.map { it.name }.toSet()
         if (cells.isEmpty()) {
             scene.addShapes(layer.shapes, 0)
             layer.shapes.resetSettings()
-            list.added[layer.shapes] = AddedLayer(note = { describe() }, remove = ::clear)
+            list.added[layer.shapes] = AddedLayer(note = { describe() }, remove = ::clearCells)
         }
         layer.cells = cells.filter { it.name !in names } + new.cells
-        showPlace(new.cells)
+        // Charts of different oceans would only be dots together.
+        new.cells.filterNot { it.bounds.isEmpty }.minByOrNull { if (it.scale > 0) it.scale else Int.MAX_VALUE }?.let { showPlace(it.bounds) }
     }
 
-    private fun showPlace(cells: List<ChartCell>) {
-        // Charts of different oceans would only be dots together.
-        val area = cells.filterNot { it.bounds.isEmpty }.minByOrNull { if (it.scale > 0) it.scale else Int.MAX_VALUE }?.bounds ?: return
+    /** Makes the layers for [grids] again. Each keeps its settings. */
+    private fun showGrids() {
+        val wanted = grids.values.groupBy { it.epsg }
+        for (epsg in gridLayers.keys - wanted.keys) removeGridLayer(epsg)
+        for ((epsg, files) in wanted) {
+            val old = gridLayers[epsg]
+            if ((old?.source as? DepthSource)?.grids == files) continue
+            val new = RasterLayer(DepthSource(files, depthStyle())).also { it.name = "Measured depths" }
+            if (old == null) scene.addRaster(new) else scene.replaceRaster(old, new)
+            old?.let(list.added::remove)
+            gridLayers[epsg] = new
+            val note = if (files.size == 1) "Depth grid" else "${files.size} depth grids"
+            list.added[new] = AddedLayer(note = { note }, remove = {
+                grids.values.removeAll { it.epsg == epsg }
+                removeGridLayer(epsg)
+                version++
+            })
+        }
+    }
+
+    private fun removeGridLayer(epsg: Int) {
+        val layer = gridLayers.remove(epsg) ?: return
+        scene.removeRaster(layer)
+        list.added.remove(layer)
+    }
+
+    private fun showPlace(area: Bounds) {
         val degree = Equirectangular.METRES_PER_DEGREE
         val place = Bounds(area.minX * degree, area.minY * degree, area.maxX * degree, area.maxY * degree)
         if (!scene.view.showArea(place, Equirectangular)) {
@@ -166,8 +264,14 @@ class Charts(
         }
     }
 
-    /** Takes all charts off the map. */
+    /** Takes all charts and depth grids off the map. */
     fun clear() {
+        gridLayers.keys.toList().forEach(::removeGridLayer)
+        grids.clear()
+        clearCells()
+    }
+
+    private fun clearCells() {
         scene.removeShapes(layer.shapes)
         list.added.remove(layer.shapes)
         layer.cells = emptyList()
@@ -179,13 +283,16 @@ class Charts(
     /** What is on the map, for people. */
     fun describe(): String = when {
         isOpening -> "Opening the charts"
-        cells.isEmpty() -> ""
+        cells.isEmpty() && grids.isEmpty() -> ""
+        grids.isNotEmpty() -> listOf("chart" to cells.size, "depth grid" to grids.size).filter { it.second > 0 }
+            .joinToString(" and ") { (name, count) -> if (count == 1) "1 $name" else "$count ${name}s" }
         cells.size == 1 -> cells[0].let { "${it.name}, 1:${it.scale}, edition ${it.edition}, update ${it.update}" }
         else -> "${cells.size} charts"
     }
 
     /** Finds what is at a pixel for [picked]. Returns false if there is no chart. */
     fun pickAt(x: Float, y: Float): Boolean {
+        measureAt(x, y)
         val hits = if (cells.isEmpty()) emptyList() else layer.featuresAt(scene, x, y, CLICK_RADIUS * pixelRatio)
         if (hits.isEmpty() && picked.isEmpty()) return false
         picked = hits.map(::describe)
@@ -193,7 +300,19 @@ class Charts(
         return hits.isNotEmpty()
     }
 
+    /** Reads the measured depth at a pixel for [measured]. */
+    private fun measureAt(x: Float, y: Float) {
+        val click = ++clicks
+        val (longitude, latitude) = scene.view.toGeographic(x.toDouble(), y.toDouble())
+        if (longitude.isNaN() || latitude.isNaN()) return
+        val sources = gridLayers.values.filter(list::isShown).map { it.source as DepthSource }
+        if (sources.isEmpty()) return
+        val read: suspend () -> Double? = { sources.firstNotNullOfOrNull { it.depthAt(longitude, latitude) } }
+        read.startCoroutine(Continuation(EmptyCoroutineContext) { result -> result.getOrNull()?.let { measured = click to it } })
+    }
+
     fun clearPicked() {
+        clicks++
         if (picked.isEmpty()) return
         picked = emptyList()
         version++
@@ -202,7 +321,7 @@ class Charts(
     private fun describe(hit: ChartHit): PickedObject {
         val feature = hit.feature
         val properties = ArrayList<Pair<String, String>>()
-        hit.depth?.let { properties += "Depth" to "${(it * 10).roundToInt() / 10.0} m" }
+        hit.depth?.let { properties += "Depth" to formatDepth(it) }
         for ((name, value) in feature.attributes) {
             if (value.isBlank() || name in UNINTERESTING) continue
             properties += ChartNames.attribute(name) to ChartNames.value(name, value)
@@ -211,6 +330,8 @@ class Charts(
         val name = feature["OBJNAM"]?.let { ": $it" }.orEmpty()
         return PickedObject(ChartNames.type(feature.type) + name, properties)
     }
+
+    private fun formatDepth(metres: Double) = "${(metres * 10).roundToInt() / 10.0} m"
 
     companion object {
         private const val CLICK_RADIUS = 8f
@@ -227,7 +348,9 @@ class Charts(
 
         fun isZip(name: String): Boolean = name.endsWith(".zip", ignoreCase = true)
 
-        /** True for a chart or its update. The catalogue of a set of charts looks the same, but has none. */
-        fun isChart(name: String): Boolean = CHART_NAME.matches(name) && !plainName(name).startsWith("CATALOG")
+        private fun isGrid(name: String) = name.endsWith(".h5", ignoreCase = true)
+
+        /** True for a chart, its update or a depth grid. The catalogue of a set of charts looks the same, but has none. */
+        fun isChart(name: String): Boolean = isGrid(name) || CHART_NAME.matches(name) && !plainName(name).startsWith("CATALOG")
     }
 }

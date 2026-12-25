@@ -35,6 +35,11 @@ kotlin {
     }
 }
 
+// Nothing outside of the program uses its types, so they need no order that other programs could rely on. That saves 3 KB.
+tasks.withType<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenExec>().configureEach {
+    binaryenArguments.add("--minimize-rec-groups")
+}
+
 // The EPSG register, which the page loads when someone needs it, and the logo for its browser tab.
 tasks.named<ProcessResources>("wasmJsProcessResources") {
     from(project(":epsg").file("src/commonMain/resources/epsg.txt"))

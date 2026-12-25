@@ -67,9 +67,9 @@ internal class MapToolBar(
             demo.chooseTerrain(TerrainLook.entries[it])
         })
         main.add(menu("contours", "Contour lines (O)", { Terrain.CONTOURS }, { demo.terrain.contourChoice }) { demo.chooseContours(it) })
-        main.add(button("open", "Open map file: MBTiles, GeoTIFF, DTED, S-57 or S-101 charts") { openFile() })
+        main.add(button("open", "Open map file: MBTiles, GeoTIFF, DTED, S-57 or S-100 charts") { openFile() })
         main.add(toggle("features", "Data from a server: WFS (F)", { features.isVisible }) { features.isVisible = !features.isVisible })
-        main.add(toggle("charts", "Nautical charts: S-57 and S-101 (N)", { charts.isVisible }) { charts.isVisible = !charts.isVisible })
+        main.add(toggle("charts", "Nautical charts: S-57 and S-100 (N)", { charts.isVisible }) { charts.isVisible = !charts.isVisible })
         main.add(toggle("coordinates", "Coordinates: MGRS, UTM and national grids (P)", { coordinates.isVisible }) {
             coordinates.isVisible = !coordinates.isVisible
         })
