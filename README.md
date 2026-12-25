@@ -166,6 +166,12 @@ shows in dark what is hidden, but with several of them only what is seen has a c
 a viewshed or an antenna below the mouse while it moves, coarse at first and in full detail once it rests. On the desktop,
 V goes from one kind to the next, and the keys for undo work here too.
 
+## Use it in your application
+
+The [integration and migration guide](docs/integration-guide.md) shows how to put the library into a desktop or web application,
+what replaces the parts of WorldWind, ArcGIS, Luciad, Leaflet, OpenLayers, MapLibre and Cesium, and what is missing. Its last section
+has a prompt with which an AI assistant can assess how much work a migration of your code base is.
+
 ## Web page
 
 `site/index.html` is the project page, <https://theaob.github.io/gis/>. Each push to `main` publishes
