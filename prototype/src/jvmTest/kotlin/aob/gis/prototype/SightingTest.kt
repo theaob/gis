@@ -123,4 +123,45 @@ class SightingTest {
         // Outside the open file, there is the terrain of the whole world.
         waitFor { "% visible" in sighting.result }
     }
+
+    @Test
+    fun anAntennaCanBeTurnedOnTheMap() {
+        fun coverage() = demo.layers.layers.filter { it.name == "Antenna coverage" }
+        fun percent() = sighting.result.substringBefore(" %").toIntOrNull()
+        sighting.mode = SightMode.ANTENNA
+        sighting.radius = 10_000.0
+        click(500f, 400f)
+        waitFor { "% covered" in sighting.result }
+        assertEquals(1, coverage().size)
+
+        // The highest angle leaves a hole above the antenna.
+        val all = percent()!!
+        sighting.targetHeight = 3000.0
+        waitFor { percent()!! > all }
+        val high = percent()!!
+        sighting.limitAngles(-90.0, 20.0)
+        waitFor { percent()!! < high }
+
+        sighting.isFixed = true
+        sighting.beamWidth = 60.0
+        val length = (10_000 / (100 * cos(46.5 * PI / 180))).toFloat()
+        // The end of the middle line starts in the north. A drag takes it to the east.
+        assertTrue(sighting.down(500f, 400f - length, 8f))
+        sighting.move(500f + length, 400f)
+        sighting.up(500f + length, 400f)
+        assertEquals(90.0, sighting.bearing, 0.5)
+        waitFor { "% covered" in sighting.result }
+        demo.press(ToolKey.UNDO)
+        assertEquals(0.0, sighting.bearing)
+
+        // The other modes keep their own numbers, and leave the antenna alone.
+        sighting.mode = SightMode.VIEWSHED
+        assertEquals(2.0, sighting.targetHeight)
+        assertEquals("", sighting.result)
+        assertFalse(sighting.down(500f, 400f, 8f))
+        sighting.cancelPointer()
+        click(500f, 400f)
+        waitFor { "% visible" in sighting.result }
+        waitFor { coverage().isEmpty() && viewsheds().size == 1 }
+    }
 }

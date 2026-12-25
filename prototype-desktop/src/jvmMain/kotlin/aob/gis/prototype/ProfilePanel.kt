@@ -61,7 +61,7 @@ internal class ProfilePanel(private val sighting: Sighting) : JPanel() {
     }
 
     private fun refresh() {
-        val isUsed = sighting.isActive && sighting.mode != SightMode.VIEWSHED && sighting.profile?.range != null
+        val isUsed = sighting.isActive && sighting.mode in PROFILE_MODES && sighting.profile?.range != null
         if (isUsed != isVisible) {
             isVisible = isUsed
             parent.revalidate()
@@ -189,6 +189,7 @@ internal class ProfilePanel(private val sighting: Sighting) : JPanel() {
     }
 
     private companion object {
+        val PROFILE_MODES = setOf(SightMode.LINE, SightMode.PROFILE)
         const val LEFT = 70
         const val RIGHT = 16
         const val TOP = 30

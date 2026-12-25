@@ -144,6 +144,80 @@ class ViewshedTest {
     }
 
     @Test
+    fun aFixedAntennaCoversASector() {
+        val flat = openDted(dted(10, 0) { _, _ -> 0 })
+        val view = assertNotNull(viewshed(flat, 10.5, 0.5, 5000.0, 30_000.0))
+        for ((bearing, width) in listOf(0.0 to 90.0, 350.0 to 40.0, -90.0 to 180.0, 200.0 to 300.0)) {
+            val sector = view.within(AntennaBeam.fixed(bearing, width))
+            for (turn in 5..355 step 10) {
+                val place = destination(10.5, 0.5, turn.toDouble(), 25_000.0)
+                val aside = abs((turn - bearing).mod(360.0).let { if (it > 180) it - 360 else it })
+                // At this distance, a cell is 2 degrees wide.
+                if (abs(aside - width / 2) < 2) continue
+                val isCovered = aside < width / 2
+                assertEquals(if (isCovered) Sight.VISIBLE else Sight.UNKNOWN, sector.sight(place[0], place[1]), "$bearing $width $turn")
+                assertEquals(isCovered, sector.neededHeight(place[0], place[1]) != null)
+                assertEquals(isCovered, sector.beamTop(place[0], place[1]) != null)
+            }
+            assertEquals(kotlin.math.PI * 9e8 * width / 360, sector.area(Sight.VISIBLE), 6e7)
+            assertEquals(0.0, sector.area(Sight.HIDDEN) + sector.area(Sight.UNKNOWN))
+        }
+        // The beam before is forgotten, so an antenna can be turned as often as needed.
+        val turned = view.within(AntennaBeam.fixed(0.0, 10.0)).within(AntennaBeam.rotating())
+        assertEquals(view.area(Sight.VISIBLE), turned.area(Sight.VISIBLE))
+    }
+
+    @Test
+    fun aBeamHasALowerAndAnUpperEdge() {
+        val flat = openDted(dted(10, 0) { _, _ -> 50 })
+        val refraction = Refraction.RADAR
+        val view = assertNotNull(viewshed(flat, 10.5, 0.5, 20.0, 30_000.0, refraction)).within(AntennaBeam.rotating(0.0, 30.0))
+        for (cells in listOf(1, 5, 25)) {
+            val distance = cells * view.cellSize
+            val place = destination(10.5, 0.5, 90.0, distance)
+            // The ground curves away below a level beam.
+            val low = 20 + distance * distance / (2 * 6_371_008.8 * 4 / 3)
+            val high = low + distance / sqrt(3.0)
+            assertEquals(low, assertNotNull(view.neededHeight(place[0], place[1])), 0.01)
+            assertEquals(high, assertNotNull(view.beamTop(place[0], place[1])), 0.01)
+            assertEquals(Sight.HIDDEN, view.sight(place[0], place[1], low - 0.1))
+            assertEquals(Sight.VISIBLE, view.sight(place[0], place[1], low + 0.1))
+            assertEquals(Sight.VISIBLE, view.sight(place[0], place[1], high - 0.1))
+            assertEquals(Sight.HIDDEN, view.sight(place[0], place[1], high + 0.1))
+        }
+        assertEquals(Sight.HIDDEN, view.sight(10.5, 0.5, 1000.0), "right above the antenna")
+        val hole = view.area(Sight.HIDDEN, 5000.0)
+        assertEquals(kotlin.math.PI * 3 * 4980.0 * 4980, hole, hole * 0.1)
+    }
+
+    @Test
+    fun theLandStillHidesWhatIsInTheBeam() {
+        val view = assertNotNull(viewshed(wall, 10 + 50 / 120.0, 0.5, 20.0, 30_000.0))
+        val beam = view.within(AntennaBeam.fixed(90.0, 60.0, lowest = 0.0, highest = 45.0))
+        val behind = destination(view.longitude, view.latitude, 90.0, 20 * view.cellSize)
+        val needed = assertNotNull(view.neededHeight(behind[0], behind[1]))
+        assertTrue(needed > 100)
+        assertEquals(needed, beam.neededHeight(behind[0], behind[1]), "the wall is higher than the lower edge")
+        assertEquals(Sight.HIDDEN, beam.sight(behind[0], behind[1], needed - 1))
+        assertEquals(Sight.VISIBLE, beam.sight(behind[0], behind[1], needed + 1))
+
+        val gap = openDted(dted(10, 0) { column, _ -> if (column in 60..62) null else 0 })
+        val unsure = assertNotNull(viewshed(gap, 10 + 55 / 120.0, 0.5, 50.0, 30_000.0)).within(AntennaBeam.rotating(lowest = 0.0))
+        assertEquals(Sight.UNKNOWN, unsure.sight(10 + 61 / 120.0, 0.5, 200.0))
+        assertEquals(Sight.UNKNOWN, unsure.sight(10 + 66 / 120.0, 0.5, 200.0))
+        assertEquals(Sight.HIDDEN, unsure.sight(10 + 66 / 120.0, 0.5, 1.0), "below the beam, whatever the land is like")
+    }
+
+    @Test
+    fun aBeamMustMakeSense() {
+        assertFailsWith<IllegalArgumentException> { AntennaBeam.fixed(0.0, 0.0) }
+        assertFailsWith<IllegalArgumentException> { AntennaBeam.fixed(0.0, 361.0) }
+        assertFailsWith<IllegalArgumentException> { AntennaBeam.fixed(Double.NaN, 10.0) }
+        assertFailsWith<IllegalArgumentException> { AntennaBeam.rotating(30.0, 10.0) }
+        assertFailsWith<IllegalArgumentException> { AntennaBeam.rotating(-91.0, 10.0) }
+    }
+
+    @Test
     fun aPictureShowsEachCell() {
         val view = assertNotNull(viewshed(wall, 10 + 50 / 120.0, 0.5, 20.0, 30_000.0))
         val style = ViewshedStyle(visibleRgb = 0x00FF00, visibleOpacity = 1f, hiddenRgb = 0xFF0000, hiddenOpacity = 0.5f)
@@ -155,6 +229,10 @@ class ViewshedTest {
         assertEquals(0xFF00FF00.toInt(), pixel(-5, 0))
         assertEquals(0x80000080.toInt(), pixel(20, 0))
         assertEquals(0, pixel(view.reach, view.reach))
+
+        val west = await { view.within(AntennaBeam.fixed(270.0, 90.0)).picture(style = style).load(0, 0, 0) } as PixelImage
+        assertEquals(0xFF00FF00.toInt(), west.pixels[view.reach * west.width + view.reach - 5])
+        assertEquals(0, west.pixels[view.reach * west.width + view.reach + 20])
     }
 
     @Test

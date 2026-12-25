@@ -88,7 +88,7 @@ internal class MapToolBar(
         main.add(toggle("select-area", "Select items in an area (A)", { demo.selecting.isActive }) {
             demo.use(if (demo.selecting.isActive) null else demo.selecting)
         })
-        main.add(toggle("sight", "Line of sight, elevation profile and viewshed (V)", { demo.sighting.isActive }) {
+        main.add(toggle("sight", "Line of sight, elevation profile, viewshed and antenna coverage (V)", { demo.sighting.isActive }) {
             if (demo.sighting.isActive) demo.use(null) else demo.startSighting()
         })
         main.add(status)
@@ -186,12 +186,17 @@ internal class MapToolBar(
         mode("sight-line", "Line of sight: click the observer, then the target", SightMode.LINE)
         mode("profile", "Elevation profile: click for each point, right-click finishes", SightMode.PROFILE)
         mode("viewshed", "Viewshed: click where the observer is", SightMode.VIEWSHED)
+        mode("antenna", "Antenna coverage: click where the antenna stands", SightMode.ANTENNA)
         line.addGap()
         val heights = { sighting.mode != SightMode.PROFILE }
-        line.addNumber("Observer above ground, m", { sighting.observerHeight }, heights) { sighting.observerHeight = it }
+        val isAntenna = { sighting.mode == SightMode.ANTENNA }
+        line.addNumber("Observer above ground, m", { sighting.observerHeight }, { heights() && !isAntenna() }) { sighting.observerHeight = it }
+        line.addNumber("Antenna above ground, m", { sighting.observerHeight }, isAntenna) { sighting.observerHeight = it }
         line.addNumber("Target above ground, m", { sighting.targetHeight }, heights) { sighting.targetHeight = it }
-        line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode == SightMode.VIEWSHED }) { sighting.radius = it * 1000 }
-        line.add(menu("radar", "Seen by", { listOf("Eye or camera", "Radar") }, { if (sighting.isRadar) 1 else 0 }) { sighting.isRadar = it == 1 })
+        line.addNumber("Radius, km", { sighting.radius / 1000 }, { sighting.mode == SightMode.VIEWSHED || isAntenna() }) { sighting.radius = it * 1000 }
+        line.add(menu("radar", "Seen by", { listOf("Eye or camera", "Radar") }, { if (sighting.isRadar) 1 else 0 }) { sighting.isRadar = it == 1 }.also {
+            updates += { it.isVisible = !isAntenna() }
+        })
         line.addGap()
         line.add(button("undo", "Undo (Z)", { sighting.canUndo }) { sighting.key(ToolKey.UNDO) })
         line.add(button("redo", "Redo (Y)", { sighting.canRedo }) { sighting.key(ToolKey.REDO) })
@@ -206,6 +211,35 @@ internal class MapToolBar(
             }
         })
         line.add(Box.createHorizontalGlue())
+        addAntennaLine()
+    }
+
+    /** One more line for the beam of an antenna, because it needs many numbers. */
+    private fun addAntennaLine() {
+        val sighting = demo.sighting
+        val line = line().apply { isVisible = false }
+        add(line)
+        line.add(menu("rotating", "Rotating or fixed antenna", { listOf("Rotating, full circle", "Fixed, one sector") }, { if (sighting.isFixed) 1 else 0 }) {
+            sighting.isFixed = it == 1
+        })
+        line.add(JLabel().apply {
+            foreground = TEXT
+            border = BorderFactory.createEmptyBorder(0, 6, 0, 10)
+            updates += { text = if (sighting.isFixed) "Fixed antenna" else "Rotating antenna" }
+        })
+        val always = { true }
+        line.addNumber("Direction, ° from north", { sighting.bearing }, { sighting.isFixed }) { sighting.bearing = it }
+        line.addNumber("Beam width, °", { sighting.beamWidth }, { sighting.isFixed }) { sighting.beamWidth = it }
+        line.addNumber("Lowest beam angle, °", { sighting.lowestAngle }, always) { sighting.limitAngles(it, sighting.highestAngle) }
+        line.addNumber("Highest beam angle, °", { sighting.highestAngle }, always) { sighting.limitAngles(sighting.lowestAngle, it) }
+        line.add(Box.createHorizontalGlue())
+        updates += {
+            val isUsed = sighting.isActive && sighting.mode == SightMode.ANTENNA
+            if (line.isVisible != isUsed) {
+                line.isVisible = isUsed
+                revalidate()
+            }
+        }
     }
 
     /** A field for a number, with its name before it. */
@@ -225,7 +259,8 @@ internal class MapToolBar(
         }
         fun show() {
             val value = current()
-            field.text = if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+            val text = if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+            if (field.text != text) field.text = text
         }
         fun set() {
             field.text.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it != current() }?.let(apply)
@@ -244,6 +279,8 @@ internal class MapToolBar(
         updates += {
             label.isVisible = isUsed()
             field.isVisible = isUsed()
+            // The map and the keys can change it too.
+            if (!field.isFocusOwner) show()
         }
     }
 
