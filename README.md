@@ -145,6 +145,10 @@ seen around an observer. **Antenna** does the same for an antenna on the ground.
 a fixed one a sector with a direction and a width. Both can have a lowest and a highest beam angle, which leaves a hole
 above the antenna. Drag the end of the dashed line to turn a fixed antenna. Heights are in metres above the ground.
 
+An antenna can look for up to six **target altitudes** at once, each in a colour of your choice. Every place on the map
+gets the colour of the lowest altitude that is covered there, and the result lists how much is covered at each. The
+altitudes are above the ground or above sea level. Above sea level, what would be inside a mountain counts as hidden.
+
 Up to 20 of these analyses can be on the map at the same time, each with its own settings and colour. Click a point or a
 row of the list to select one, and drag its points to move it. Delete removes the selected one. A single area also
 shows in dark what is hidden, but with several of them only what is seen has a colour. **Follow the mouse** shows
@@ -172,7 +176,7 @@ python3 -m http.server -d build/site
 | `formats` | GeoJSON, WKB and WKT, reading and writing | 54 KB |
 | `map` | View, layers, moving items, icons, labels, clustering, shapes, line and raster layers, highlights, area selection, the globe, renderer for OpenGL and WebGL | 366 KB |
 | `drawing` | Drawing and editing shapes by pointer, saving them as GeoJSON, and measuring. Optional | 63 KB |
-| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 342 KB |
+| `raster` | Raster maps from tile servers, WMS, MBTiles and GeoTIFF, heights, slopes and contour lines from DTED, elevation profiles, lines of sight, viewsheds and antenna coverage. Optional | 348 KB |
 | `wfs` | Map data from feature services (WFS), loaded as GeoJSON for the part of the world in view. Optional | 74 KB |
 | `symbols` | MIL-STD-2525D and APP-6D symbol codes, pictures and tactical graphics. Optional | 64 KB, and 1.9 MB for mil-sym-java |
 | `table` | The logic of an item list: columns, sorting, filters and selection. Optional, and needs no other module | 41 KB |
@@ -387,6 +391,10 @@ val radar = Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 50_0
 val rotating = radar.within(AntennaBeam.rotating(lowest = 0.0, highest = 40.0))
 val fixed = radar.within(AntennaBeam.fixed(bearing = 120.0, width = 60.0))
 fixed.area(Sight.VISIBLE, targetHeight = 300.0)
+
+// Several altitudes in one picture, here above sea level. Each place has the colour of the lowest one covered.
+val altitudes = listOf(ViewshedTarget(3_000.0, 0xFFE14D), ViewshedTarget(5_000.0, 0x5C8DFF))
+scene.addRaster(RasterLayer(rotating.picture(altitudes, HeightReference.SEA)))
 
 // A coarse one at once, for example while the observer follows the mouse
 Viewshed.of(terrain, 7.5, 46.5, observerHeight = 10.0, radius = 20_000.0, maxCells = 150)

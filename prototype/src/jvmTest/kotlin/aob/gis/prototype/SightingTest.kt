@@ -213,6 +213,45 @@ class SightingTest {
     }
 
     @Test
+    fun anAntennaHasSeveralTargetAltitudes() {
+        sighting.mode = SightMode.ANTENNA
+        sighting.radius = 10_000.0
+        click(500f, 400f)
+        sighting.addTarget()
+        sighting.setTargetHeight(1, 2000.0)
+        sighting.setTargetColor(1, 0x123456)
+        waitFor { "2000 m: " in sighting.result }
+        assertEquals(listOf(100.0, 2000.0), sighting.targets.map { it.height })
+        assertEquals(0x123456, sighting.targets[1].rgb)
+        fun percents() = Regex("(\\d+) % covered").findAll(sighting.result).map { it.groupValues[1].toInt() }.toList()
+        val (low, high) = percents()
+        assertTrue(low < high, sighting.result)
+        assertContains(sighting.names.single(), "$low to $high %")
+        assertContains(sighting.describe(), """"targets":[{"height":100.0,"color":"#3ddc97"},{"height":2000.0,"color":"#123456"}]""")
+
+        // At 100 m above the sea, everything here is inside the mountains.
+        sighting.isAboveSea = true
+        waitFor { percents().first() == 0 }
+
+        // The next antenna starts with the same altitudes, and can have others.
+        click(200f, 200f)
+        assertEquals(2, sighting.targets.size)
+        assertTrue(sighting.isAboveSea)
+        sighting.removeTarget(1)
+        sighting.removeTarget(0)
+        assertEquals(listOf(100.0), sighting.targets.map { it.height }, "one stays")
+        sighting.select(0)
+        assertEquals(2, sighting.targets.size)
+        repeat(10) { sighting.addTarget() }
+        assertEquals(Sighting.MAX_TARGETS, sighting.targets.size)
+        assertEquals(Sighting.MAX_TARGETS, sighting.targets.map { it.rgb }.toSet().size)
+        demo.press(ToolKey.UNDO)
+        assertEquals(Sighting.MAX_TARGETS - 1, sighting.targets.size)
+        sighting.mode = SightMode.VIEWSHED
+        assertFalse(sighting.isAboveSea)
+    }
+
+    @Test
     fun theResultFollowsThePointer() {
         sighting.mode = SightMode.VIEWSHED
         sighting.radius = 20_000.0

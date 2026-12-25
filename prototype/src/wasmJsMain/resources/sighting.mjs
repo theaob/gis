@@ -26,6 +26,12 @@ const STYLE = `
   #sighting li button:first-child::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--color); border: 1px solid #0b1a24; }
   #sighting li span { margin-left: auto; font-variant-numeric: tabular-nums; }
   #sighting li button:last-child { width: 36px; padding: 0; }
+  #sighting fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
+  #sighting legend { padding: 0 0 8px; }
+  #sighting .target { display: flex; align-items: center; gap: 8px; }
+  #sighting .target input[type=color] { width: 44px; padding: 4px; flex: none; }
+  #sighting .target input[type=number] { flex: 1; min-width: 0; }
+  #sighting .target button { width: 40px; padding: 0; }
   #sighting input[type=checkbox] { width: 20px; min-height: 20px; }
   #sighting h2 { margin: 0; font-size: 16px; }
   #sighting p { margin: 0; color: #b4cbd6; }
@@ -73,7 +79,11 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     <label data-for="VIEWSHED ANTENNA">Follow the mouse <input data-value="follows" type="checkbox"></label>
     <label data-for="ANTENNA">Antenna <select data-value="fixed"><option value="">Rotating, full circle</option><option value="fixed">Fixed, one sector</option></select></label>
     <label data-for="LINE VIEWSHED ANTENNA"><span class="who"></span> <input data-value="observer" type="number" min="0" step="any"></label>
-    <label data-for="LINE VIEWSHED ANTENNA">Target above ground, m <input data-value="target" type="number" min="0" step="any"></label>
+    <label data-for="LINE VIEWSHED">Target above ground, m <input data-value="target" type="number" min="0" step="any"></label>
+    <fieldset data-for="ANTENNA"><legend>Target altitudes, m</legend>
+      <div class="targets"></div>
+      <div class="row"><select data-value="sea" aria-label="Altitudes are measured from"><option value="">Above ground</option><option value="sea">Above sea level</option></select><button data-add>Add</button></div>
+    </fieldset>
     <label data-for="VIEWSHED ANTENNA">Radius, km <input data-value="radius" type="number" min="0.1" max="500" step="any"></label>
     <label data-for="ANTENNA" data-fixed>Direction, ° from north <input data-value="bearing" type="number" step="any"></label>
     <label data-for="ANTENNA" data-fixed>Beam width, ° <input data-value="width" type="number" min="0.1" max="360" step="any"></label>
@@ -97,8 +107,10 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
   all("[data-key]").forEach(key => key.onclick = () => map.sightingKey(key.dataset.key));
   one("[data-clear]").onclick = () => map.clearSightings();
   field("follows").onchange = event => map.followSightingPointer(event.target.checked);
+  one("[data-add]").onclick = () => map.addSightingTarget();
+  field("sea").onchange = event => map.measureSightingFromSea(event.target.value === "sea");
   field("radar").onchange = event => map.chooseSightingRadar(event.target.value === "radar");
-  all("input[type=number], [data-value=fixed]").forEach(input => input.onchange = () => {
+  all("input[data-value][type=number], [data-value=fixed]").forEach(input => input.onchange = () => {
     const state = JSON.parse(map.sightingState());
     const value = name => field(name).value === "" ? state[name] : field(name).valueAsNumber;
     map.chooseSightingHeights(value("observer"), value("target"), value("radius"));
@@ -132,6 +144,30 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     else return;
     event.preventDefault();
   });
+
+  const rows = one(".targets");
+  /** A colour and a height for each target. */
+  function showTargets(targets) {
+    while (rows.children.length > targets.length) rows.lastChild.remove();
+    while (rows.children.length < targets.length) {
+      const index = rows.children.length, row = document.createElement("div");
+      row.className = "target";
+      row.innerHTML = `<input type="color" aria-label="Colour of altitude ${index + 1}"><input type="number" min="0" step="any" aria-label="Altitude ${index + 1} in metres"><button aria-label="Remove altitude ${index + 1}" title="Remove">×</button>`;
+      const [color, height, remove] = row.children;
+      color.onchange = height.onchange = () => {
+        if (height.value !== "") map.changeSightingTarget(index, height.valueAsNumber, parseInt(color.value.slice(1), 16));
+        shown = "";
+      };
+      remove.onclick = () => map.removeSightingTarget(index);
+      rows.append(row);
+    }
+    targets.forEach(({ height, color }, index) => {
+      const [picker, field, remove] = rows.children[index].children;
+      if (document.activeElement !== picker) picker.value = color;
+      if (document.activeElement !== field) field.value = height;
+      remove.hidden = targets.length === 1;
+    });
+  }
 
   const list = one("ul");
   let listed = "";
@@ -179,6 +215,9 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
       one("[data-key=REDO]").disabled = !state.canRedo;
       one("[data-clear]").disabled = !state.analyses.length;
       field("follows").checked = state.follows;
+      field("sea").value = state.sea ? "sea" : "";
+      one("[data-add]").disabled = !state.canAddTarget;
+      showTargets(state.targets);
       showList(state.analyses, state.selected);
       chart.dataset.revision = state.revision;
       chart.dataset.mode = state.mode;
