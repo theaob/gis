@@ -209,6 +209,21 @@ class ViewshedTest {
     }
 
     @Test
+    fun fewerCellsAreCoarser() {
+        val start = 10 + 50 / 120.0
+        val exact = assertNotNull(viewshed(wall, start, 0.5, 20.0, 30_000.0))
+        val coarse = assertNotNull(await { Viewshed.of(wall, start, 0.5, 20.0, 30_000.0, maxCells = 15) })
+        assertEquals(2000.0, coarse.cellSize)
+        assertTrue(exact.cellSize < 1000)
+        // An average makes the narrow wall lower, but it still hides what is behind it.
+        for (view in listOf(exact, coarse)) for ((bearing, sight) in listOf(90.0 to Sight.HIDDEN, 270.0 to Sight.VISIBLE)) {
+            val place = destination(start, 0.5, bearing, 14_000.0)
+            assertEquals(sight, view.sight(place[0], place[1]), "$bearing")
+        }
+        assertFailsWith<IllegalArgumentException> { await { Viewshed.of(wall, start, 0.5, 20.0, 30_000.0, maxCells = 0) } }
+    }
+
+    @Test
     fun aBeamMustMakeSense() {
         assertFailsWith<IllegalArgumentException> { AntennaBeam.fixed(0.0, 0.0) }
         assertFailsWith<IllegalArgumentException> { AntennaBeam.fixed(0.0, 361.0) }

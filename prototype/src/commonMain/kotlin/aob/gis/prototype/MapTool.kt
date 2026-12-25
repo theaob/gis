@@ -26,6 +26,9 @@ interface MapTool {
 
     fun up(x: Float, y: Float)
 
+    /** The pointer left the map without a press. */
+    fun leave() = Unit
+
     /** The press turned into something else, such as a pinch. */
     fun cancelPointer()
 
