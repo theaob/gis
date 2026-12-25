@@ -12,6 +12,7 @@ import aob.gis.map.SectorForm
 import aob.gis.map.ShapeForm
 import aob.gis.map.ShapeStyle
 import aob.gis.map.SymbolSketch
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -82,6 +83,21 @@ class JavaSymbolSourceTest {
                 assertNotNull(TacticalGraphic(code, source = source).draw(form(type), ShapeStyle(0x80E0FF), plane, null, 1f), "$standard $type")
             }
         }
+    }
+
+    @Test
+    fun anArrowReachesItsLastPointInTheMiddleOfThePlane() {
+        val infiltrate = source.graphicTypes(SymbolStandard.APP_6D).first { it.name == "Infiltrate" }
+        val plane = LocalPlane(0.4, 0.4, 200.0)
+        val form = LineForm(doubleArrayOf(0.1, 0.1, 0.2, 0.3, 0.4, 0.4))
+        val drawing = assertNotNull(TacticalGraphic(infiltrate.code(), source = source).draw(form, ShapeStyle(0x80E0FF), plane, null, 1f))
+        // Without its bend at the second point, the line starts where the renderer has lost the last one.
+        val line = drawing.paths.flatMap { it.points.asList().chunked(2) }
+        val far = line.maxOf { (x, y) -> hypot(x, y) }
+        val start = plane.toPixels(form.points)
+        assertEquals(hypot(start[0], start[1]), far, 1.0)
+        assertTrue(line.minOf { (x, y) -> hypot(x, y) } < 1)
+        assertTrue(line.count { (x, y) -> x < -1 && y > 1 } > 8)
     }
 
     /** Some points or measures that suit the [type], on a map of a few hundred pixels. */

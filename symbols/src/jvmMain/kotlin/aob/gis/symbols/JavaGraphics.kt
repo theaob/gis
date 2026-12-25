@@ -37,7 +37,7 @@ internal class JavaGraphics {
         val plane = request.plane
         val converter = object : IPointConversion {
             override fun PixelsToGeo(pixel: Point2D) = point(plane.toPlaces(doubleArrayOf(pixel.x, pixel.y)))
-            override fun GeoToPixels(place: Point2D) = point(plane.toPixels(doubleArrayOf(place.x, place.y)))
+            override fun GeoToPixels(place: Point2D) = point(request.toPixels(place.x, place.y))
         }
         val points = ArrayList<Point2D>()
         for (i in request.points.indices step 2) points += Point2D.Double(request.points[i], request.points[i + 1])

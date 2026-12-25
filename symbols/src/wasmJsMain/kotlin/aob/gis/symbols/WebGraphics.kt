@@ -32,7 +32,7 @@ internal fun drawGraphic(library: JsAny, request: GraphicRequest, type: GraphicT
         (PICTURE_SIZE * request.pixelScale).roundToInt(),
         if (clip == null) null else numbers(doubleArrayOf(clip.minX, clip.minY, clip.width, clip.height)),
         { x, y -> plane.toPlaces(doubleArrayOf(x, y)).let { pair(it[0], it[1]) } },
-        { x, y -> plane.toPixels(doubleArrayOf(x, y)).let { pair(it[0], it[1]) } },
+        { x, y -> request.toPixels(x, y).let { pair(it[0], it[1]) } },
     )
     val builder = GraphicBuilder(request, type)
     val reader = Reader(drawing)

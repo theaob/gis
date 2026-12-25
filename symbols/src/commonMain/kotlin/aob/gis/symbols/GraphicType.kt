@@ -47,7 +47,7 @@ public class GraphicType internal constructor(
     public val fullName: String get() = if (path.size > 1) "${path.drop(1).joinToString(", ")}: $name" else name
 
     /** Says which point goes where. */
-    public val hint: String get() = HINTS[rule] ?: when (sketch) {
+    public val hint: String get() = OWN_HINTS[entity] ?: HINTS[rule] ?: when (sketch) {
         SymbolSketch.AREA -> "Click around the area. Right-click or click the first point to finish."
         SymbolSketch.CORRIDOR -> "Click along the middle of the corridor. Right-click or click the last point again to finish. Its width can be dragged afterwards."
         SymbolSketch.RECTANGLE -> "Drag from corner to corner. It can be turned afterwards."
@@ -98,6 +98,13 @@ public class GraphicType internal constructor(
         private const val HOOK = "Click the tip of the arrow, the end of its straight part, then the other end of the bend."
         private const val BACK = "Click the tip of the arrow, then the two ends of the line behind it."
 
+        /** By entity, for those that look unlike the others with their draw rule. */
+        private val OWN_HINTS = mapOf(
+            "230100" to "Click the corner, then the two ends.",
+            "230200" to "Click the corner, then the two ends.",
+            "343300" to "Click the tip of the arrow, the end of its straight part, the start of the other side, then its end.",
+        )
+
         private val HINTS = mapOf(
             105 to "Click the two ends of the opening, then the end of the arrow.",
             106 to CIRCLE, 115 to CIRCLE, 116 to CIRCLE, 119 to CIRCLE,
@@ -124,7 +131,7 @@ public class GraphicType internal constructor(
             326 to "Click the corner, then the tips of the two arrows. Or click tip, end, end and tip of two arrows.",
             327 to "Click the centre of the circle, the tip of the arrow, then the side of the bend.",
             330 to "Click the tip of the arrow, its end, then the point that sets the size of the arrowhead.",
-            331 to "Click the two ends of the straight part, the point that sets the width of the bend, then its side.",
+            331 to "Click the two ends of the straight part, the tip of the arrow further along it, then the side of the bend.",
             332 to "Click the end of the straight part, the middle of the bend, then the tip of the arrow.",
             333 to "Click the two ends of the straight part, then the tip of the arrow after the bend.",
             350 to "Click where the line goes, then its two ends.",
@@ -150,7 +157,17 @@ public class GraphicRequest internal constructor(
     public val plane: LocalPlane,
     public val clip: Bounds?,
     public val pixelScale: Float,
-)
+) {
+    /**
+     * The pixels of a place. Both libraries take a point at exactly 0, 0 for a missing one, and one of
+     * the anchor points often is in the middle of the plane, so that one moves a little.
+     */
+    internal fun toPixels(longitude: Double, latitude: Double): DoubleArray {
+        val pixels = plane.toPixels(doubleArrayOf(longitude, latitude))
+        if (pixels[0] == 0.0 && pixels[1] == 0.0) pixels[0] = 0.01
+        return pixels
+    }
+}
 
 /** Draws lines and areas. The desktop has `JavaSymbolSource` and the browser `loadSymbolSource`. */
 public interface GraphicSource {
