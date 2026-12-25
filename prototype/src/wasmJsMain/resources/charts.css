@@ -1,0 +1,30 @@
+/* Nautical charts. The page itself is styled in index.html. */
+#charts, #chartObjects { padding: 14px 16px; background: #12283ff2; border: 1px solid #37596b; }
+#charts { width: 360px; max-width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+#charts[hidden], #charts [hidden], #chartObjects[hidden] { display: none; }
+#charts h2, #chartObjects h2 { margin: 0; font-size: 16px; }
+#charts p { margin: 0; color: #b4cbd6; font-size: 14px; overflow-wrap: anywhere; white-space: pre-line; }
+#charts .problem { color: #ffb59e; }
+#charts .notice { font-size: 13px; }
+#charts .row { display: flex; flex-wrap: wrap; gap: 8px; }
+#charts .settings { display: grid; gap: 8px; }
+#charts .settings label { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 8px; min-height: 28px; }
+#charts .settings label.toggle { grid-template-columns: auto minmax(0, 1fr); justify-content: start; }
+#charts .settings select, #charts .settings input[type=number] { width: 100%; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid #37596b; background: #0b1a24; color: inherit; font: inherit; }
+#charts input[type=checkbox] { width: 18px; height: 18px; accent-color: #80e0ff; }
+#charts :focus-visible, #chartObjects :focus-visible { outline: 3px solid #ffd166; outline-offset: -2px; }
+
+#chartObjects {
+  position: absolute; right: 16px; top: 16px; width: min(340px, calc(100% - 32px)); max-height: calc(100% - 32px);
+  display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px;
+}
+#chartObjects .things { overflow-y: auto; font-size: 14px; }
+#chartObjects details { border-top: 1px solid #37596b; }
+#chartObjects summary { padding: 8px 0; cursor: pointer; overflow-wrap: anywhere; }
+#chartObjects dl { margin: 0 0 8px; }
+#chartObjects dl div { display: grid; grid-template-columns: 2fr 3fr; gap: 10px; padding: 3px 0 3px 14px; }
+#chartObjects dt { color: #b4cbd6; overflow-wrap: anywhere; }
+#chartObjects dd { margin: 0; overflow-wrap: anywhere; }
+#chartObjects > button { justify-self: start; }
+
+@media (pointer: coarse) { #charts .settings label { min-height: 40px; } }

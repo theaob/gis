@@ -12,7 +12,7 @@ val checkSizes by tasks.registering {
     group = "verification"
     description = "Checks the size of the library on the desktop and of the whole demo in the browser."
     // The map has no limit of its own on the desktop. The symbol library and the map data don't count.
-    val modules = listOf("core", "epsg", "index", "formats", "drawing", "raster", "symbols", "table", "wfs")
+    val modules = listOf("core", "charts", "epsg", "index", "formats", "drawing", "raster", "symbols", "table", "wfs")
     val jars = modules.map { project(":$it").layout.buildDirectory.dir("libs") }
     val web = project(":prototype").layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
     dependsOn(modules.map { ":$it:jvmJar" }, ":prototype:wasmJsBrowserDistribution")

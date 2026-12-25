@@ -92,6 +92,7 @@
 <link rel="stylesheet" href="layers.css">
 <link rel="stylesheet" href="features.css">
 <link rel="stylesheet" href="coordinates.css">
+<link rel="stylesheet" href="charts.css">
 </head>
 <body>
 <header>
@@ -102,10 +103,11 @@
     <label class="tool" data-tip="Background"><svg aria-hidden="true"><use href="icons.svg#background"/></svg><select id="background" aria-label="Background" disabled></select></label>
     <label class="tool" data-tip="Terrain"><svg aria-hidden="true"><use href="icons.svg#terrain"/></svg><select id="terrain" aria-label="Terrain" disabled></select></label>
     <label class="tool" data-tip="Contour lines"><svg aria-hidden="true"><use href="icons.svg#contours"/></svg><select id="contours" aria-label="Contour lines" disabled></select></label>
-    <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF or DTED" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
+    <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF, DTED or S-57 charts" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
     <button id="featuresButton" class="tool" data-tip="Data from a server: WFS" aria-label="Data from a server: WFS" aria-pressed="false" aria-controls="features" disabled><svg aria-hidden="true"><use href="icons.svg#features"/></svg></button>
+    <button id="chartsButton" class="tool" data-tip="Nautical charts: S-57" aria-label="Nautical charts: S-57" aria-pressed="false" aria-controls="charts" disabled><svg aria-hidden="true"><use href="icons.svg#charts"/></svg></button>
     <button id="coordinatesButton" class="tool" data-tip="Coordinates: MGRS, UTM and national grids" aria-label="Coordinates: MGRS, UTM and national grids" aria-pressed="false" aria-controls="coordinates" disabled><svg aria-hidden="true"><use href="icons.svg#coordinates"/></svg></button>
-    <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2" multiple hidden>
+    <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2,.zip,.000,.001,.002,.003,.004,.005,.006,.007,.008,.009" multiple hidden>
   </div>
   <div class="tool-group" role="group" aria-label="Items">
     <button id="symbols" class="tool" data-tip="Military symbols" aria-label="Military symbols" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#symbols"/></svg></button>
@@ -139,6 +141,7 @@
     <p id="hint" hidden>Drag a label to move it. Double click puts it back.</p>
     <p id="problem" role="alert" hidden></p>
     <section id="features" aria-label="Data from a server" hidden></section>
+    <section id="charts" aria-label="Nautical charts" hidden></section>
     <section id="coordinates" aria-label="Coordinates" hidden></section>
     <section id="layers" aria-label="Layers" hidden></section>
     <section id="debug" aria-label="Debug" hidden>
@@ -173,6 +176,7 @@
     <div><button id="itemReset">Put label back</button><button id="itemClose">Close</button></div>
   </section>
   <section id="feature" aria-label="Selected feature" hidden></section>
+  <section id="chartObjects" aria-label="Selected place on the chart" hidden></section>
   <section id="report" hidden>
     <p id="reportText"></p>
     <button id="copy">Copy result</button>
@@ -183,6 +187,7 @@
 <script type="module">
   import { setupDrawing } from "./drawing.mjs";
   import { setupMeasuring } from "./measuring.mjs";
+  import { createCharts } from "./charts.mjs";
   import { createCoordinates } from "./coordinates.mjs";
   import { createFeatures } from "./features.mjs";
   import { createLayers } from "./layers.mjs";
@@ -257,7 +262,9 @@
     file.onchange = () => {
       const chosen = [...file.files], heights = chosen.filter(({ name }) => /\.dt[0-9]$/i.test(name));
       if (heights.length) openTerrain(heights.map(file => [file.name, file]), false);
-      const other = chosen.find(file => !heights.includes(file));
+      const nautical = chosen.filter(({ name }) => map.isChartFile(name));
+      if (nautical.length) charts.open(nautical);
+      const other = chosen.find(file => !heights.includes(file) && !nautical.includes(file));
       // A GeoTIFF can be in any coordinate system. Without the register, only the usual ones work.
       if (other && /\.g?tiff?$/i.test(other.name)) coordinates.load().catch(() => {}).then(() => map.openFile(other.name, other));
       else if (other) map.openFile(other.name, other);
@@ -480,6 +487,7 @@
     };
 
     const coordinates = createCoordinates(map, canvas, element("coordinates"), element("coordinatesButton"));
+    const charts = createCharts(map, element("charts"), element("chartsButton"), element("chartObjects"));
     const features = createFeatures(map, element("features"), element("featuresButton"), element("feature"));
     const layers = createLayers(map, element("layers"), element("layersButton"));
     const list = createList(map, element("list"), element("listButton"));
@@ -592,7 +600,8 @@
             select(item);
             if (item >= 0) list.pick(item, event);
             // Items lie above the data from servers.
-            if (item >= 0) map.clearFeature(); else map.pickFeature(x, y);
+            if (item >= 0) map.clearFeature();
+            if (item >= 0 || map.pickFeature(x, y)) map.clearChartObjects(); else map.pickChartObjects(x, y);
           };
           clearTimeout(waiting);
           // A second click puts a moved label back. The panel could cover the label, so it waits.
@@ -659,6 +668,7 @@
       list.pause(true);
       layers.pause(true);
       features.pause(true);
+      charts.pause(true);
       coordinates.pause(true);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = true;
       toolButtons.forEach(button => button.disabled = true);
@@ -674,6 +684,7 @@
       list.pause(false);
       layers.pause(false);
       features.pause(false);
+      charts.pause(false);
       coordinates.pause(false);
       run.disabled = symbols.disabled = headings.disabled = group.disabled = labels.disabled = false;
       toolButtons.forEach(button => button.disabled = false);
@@ -709,6 +720,7 @@
       showTerrain();
       layers.update(time);
       features.update();
+      charts.update();
       coordinates.update();
       if (time - lastStatus > 1000) {
         lastStatus = time;

@@ -37,6 +37,7 @@ internal class MapToolBar(
     private val debug: JComponent,
     private val layers: JComponent,
     private val features: JComponent,
+    private val charts: JComponent,
     private val coordinates: JComponent,
     private val startMeasuring: () -> Unit,
     private val focusMap: () -> Unit,
@@ -65,8 +66,9 @@ internal class MapToolBar(
             demo.chooseTerrain(TerrainLook.entries[it])
         })
         main.add(menu("contours", "Contour lines (O)", { Terrain.CONTOURS }, { demo.terrain.contourChoice }) { demo.chooseContours(it) })
-        main.add(button("open", "Open map file: MBTiles, GeoTIFF or DTED") { openFile() })
+        main.add(button("open", "Open map file: MBTiles, GeoTIFF, DTED or S-57 charts") { openFile() })
         main.add(toggle("features", "Data from a server: WFS (F)", { features.isVisible }) { features.isVisible = !features.isVisible })
+        main.add(toggle("charts", "Nautical charts: S-57 (N)", { charts.isVisible }) { charts.isVisible = !charts.isVisible })
         main.add(toggle("coordinates", "Coordinates: MGRS, UTM and national grids (P)", { coordinates.isVisible }) {
             coordinates.isVisible = !coordinates.isVisible
         })
@@ -335,7 +337,7 @@ internal class MapToolBar(
 
     private fun openFile() {
         val chooser = JFileChooser().apply {
-            dialogTitle = "Open a map file, or DTED files and folders"
+            dialogTitle = "Open a map file, or DTED files, nautical charts and folders"
             fileSelectionMode = JFileChooser.FILES_AND_DIRECTORIES
             isMultiSelectionEnabled = true
         }

@@ -25,6 +25,7 @@ kotlin {
             api(project(":symbols"))
             api(project(":table"))
             api(project(":wfs"))
+            api(project(":charts"))
             api(project(":epsg"))
             implementation(project(":formats"))
         }

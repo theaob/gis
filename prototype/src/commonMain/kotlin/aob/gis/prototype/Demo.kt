@@ -108,6 +108,7 @@ class Demo(
     val coordinates = Coordinates(this, labelFont, pixelRatio)
     val background = Background(scene, coordinates::fileSystem) { if (projection != 0) changeProjection(0) }
     val terrain = Terrain(scene, labelFont, pixelRatio) { if (projection != 0) changeProjection(0) }
+    val charts = Charts(scene, layers, labelFont, pixelRatio) { if (projection != 0) changeProjection(0) }
     val sighting = Sighting(scene, terrain, pixelRatio)
 
     val drawing = Drawing(scene, labelFont, pixelRatio)
