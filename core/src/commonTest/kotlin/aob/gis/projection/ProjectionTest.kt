@@ -206,6 +206,72 @@ class ProjectionTest {
     }
 
     @Test
+    fun mercatorMatchesProj() = check(
+        assertNotNull(Epsg.projection(3395)),
+        Case(0.0, 0.0, 0.000000, 0.000000),
+        Case(29.0, 41.0, 3228265.233005, 4984302.519220),
+        Case(-122.4194, 37.7749, -13627665.271218, 4521498.498932),
+        Case(179.9, 84.9, 20026376.393710, 19802778.172089),
+        Case(-70.5, -54.2, -7848024.100926, -7173443.754191),
+    )
+
+    /** PROJ's own gnomonic projection differs on the ellipsoid, so these come from its topocentric coordinates. */
+    @Test
+    fun gnomonicMatchesTheViewFromTheCentreOfTheEarth() {
+        assertEquals("Gnomonic 41°N 29°E", Gnomonic(29.0, 41.0).name)
+        check(
+            Gnomonic(29.0, 41.0),
+            Case(29.0, 41.0, 0.000000, 0.000000),
+            Case(29.001, 41.001, 84.133914, 111.054394),
+            Case(-10.0, 65.0, -2020189.511908, 3545206.496509),
+            Case(85.0, 20.0, 8009657.583592, -887101.946348),
+        )
+        check(
+            Gnomonic(-179.0, 0.0),
+            Case(-150.0, 20.0, 3535459.070506, 2636473.106324),
+            Case(179.9, -10.0, -122466.486764, -1117314.795616),
+        )
+        check(
+            Gnomonic(-45.0, 90.0),
+            Case(29.0, 41.0, 7076703.180203, -2029211.983308),
+            Case(179.9, 60.0, -2608059.292822, 2617179.063434),
+        )
+        check(
+            Gnomonic(100.25, -62.5),
+            Case(18.4, -34.0, -9544616.992190, -1788009.176718),
+            Case(151.2, -33.9, 5595035.398901, 1788002.641639),
+        )
+    }
+
+    @Test
+    fun theShortestWayIsStraightOnAGnomonicMap() {
+        // Yokohama to San Francisco, New York to Lisbon, Cape Town to Fremantle.
+        for (way in listOf(doubleArrayOf(139.8, 35.4, -122.5, 37.7), doubleArrayOf(-74.0, 40.5, -9.5, 38.7), doubleArrayOf(18.4, -34.0, 115.7, -32.0))) {
+            val geodesic = Geodesic.between(way[0], way[1], way[2], way[3])
+            val places = DoubleArray(42)
+            for (i in 0..20) Geodesic.destination(way[0], way[1], geodesic.bearing, geodesic.distance * i / 20, places, i)
+            val points = Gnomonic(places[20], places[21]).forward(places)
+            val x = points[40] - points[0]
+            val y = points[41] - points[1]
+            for (i in 0..20) {
+                val beside = (x * (points[2 * i + 1] - points[1]) - y * (points[2 * i] - points[0])) / hypot(x, y)
+                assertTrue(abs(beside) < 6_000.0, "$beside m beside the line")
+            }
+        }
+    }
+
+    @Test
+    fun aConstantBearingIsStraightOnAMercatorMap() {
+        // A short way on course 60 degrees goes in that direction on the map, wherever it starts.
+        for (latitude in listOf(-60.0, 0.0, 41.0, 75.0)) {
+            val places = doubleArrayOf(29.0, latitude, 0.0, 0.0)
+            Geodesic.destination(29.0, latitude, 60.0, 10.0, places, 1)
+            val points = Mercator().forward(places)
+            assertNear(60.0, atan2(points[2] - points[0], points[3] - points[1]) * RADIANS_TO_DEGREES, 1e-3, "bearing")
+        }
+    }
+
+    @Test
     fun distancesAndDirectionsFromTheMiddleAreTrue() {
         val projection = AzimuthalEquidistant(29.0, 41.0)
         assertEquals("Azimuthal equidistant 41°N 29°E", projection.name)
@@ -229,6 +295,7 @@ class ProjectionTest {
         assertTrue(AzimuthalEquidistant(29.0, 41.0).inverse(doubleArrayOf(-1.5e7, 1.5e7)).all { it.isNaN() })
         assertFailsWith<IllegalArgumentException> { LambertConformalConic(0.0, 0.0, 20.0, -20.0) }
         assertFailsWith<IllegalArgumentException> { AzimuthalEquidistant(0.0, 91.0) }
+        assertFailsWith<IllegalArgumentException> { Gnomonic(0.0, 91.0) }
     }
 
     @Test
@@ -244,6 +311,11 @@ class ProjectionTest {
             AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(-151.0, -41.0),
             AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(-140.0, -20.0),
             AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(29.0, 90.5),
+            Mercator() to doubleArrayOf(0.0, 86.0),
+            Gnomonic(29.0, 41.0) to doubleArrayOf(29.0, -20.0),
+            Gnomonic(29.0, 41.0) to doubleArrayOf(-151.0, -41.0),
+            Gnomonic(29.0, 41.0) to doubleArrayOf(29.0, 90.5),
+            Gnomonic(29.0, 41.0) to doubleArrayOf(Double.NaN, Double.NaN),
             AzimuthalEquidistant(29.0, 41.0) to doubleArrayOf(Double.NaN, Double.NaN),
             LambertConformalConic.around(29.0, 41.0) to doubleArrayOf(Double.NaN, Double.NaN),
         )

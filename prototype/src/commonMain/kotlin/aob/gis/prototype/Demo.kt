@@ -19,8 +19,10 @@ import aob.gis.map.MapView
 import aob.gis.map.MovingItems
 import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
+import aob.gis.projection.Gnomonic
 import aob.gis.projection.LambertConformalConic
 import aob.gis.projection.LambertCylindrical
+import aob.gis.projection.Mercator
 import aob.gis.projection.PolarStereographic
 import aob.gis.projection.Projection
 import aob.gis.projection.TransverseMercator
@@ -332,6 +334,11 @@ class Demo(
             "Azimuthal equidistant" to { view: MapView ->
                 val center = view.middle()
                 AzimuthalEquidistant(center[0], center[1])
+            },
+            "Mercator (constant bearing)" to { _: MapView -> Mercator() },
+            "Gnomonic (great circles)" to { view: MapView ->
+                val center = view.middle()
+                Gnomonic(center[0], center[1])
             },
         )
 
