@@ -145,7 +145,7 @@ public class Viewshed private constructor(
         public const val MAX_RADIUS: Double = 500_000.0
 
         /** Cells from the observer to the edge. 3000 x 3000 cells take 72 MB while it is calculated. */
-        private const val MAX_REACH = 1500
+        public const val MAX_CELLS: Int = 1500
 
         /** Cells whose heights are read at once, to each side. */
         private const val BATCH = 64
@@ -163,22 +163,25 @@ public class Viewshed private constructor(
          *
          * @param observerHeight metres of the eye or antenna above the ground.
          * @param radius metres, at most [MAX_RADIUS].
+         * @param maxCells cells from the observer to the edge, at most [MAX_CELLS]. Fewer are faster and
+         *   coarser, for example while the observer follows the pointer.
          * @return null if the height of the ground at the observer is not known.
          */
         public suspend fun of(
             terrain: DtedSource, longitude: Double, latitude: Double, observerHeight: Double, radius: Double,
-            refraction: Refraction = Refraction.LIGHT,
-        ): Viewshed? = of(terrain, longitude, latitude, observerHeight, radius, refraction, SLICE)
+            refraction: Refraction = Refraction.LIGHT, maxCells: Int = MAX_CELLS,
+        ): Viewshed? = of(terrain, longitude, latitude, observerHeight, radius, refraction, SLICE, maxCells)
 
         internal suspend fun of(
             terrain: DtedSource, longitude: Double, latitude: Double, observerHeight: Double, radius: Double,
-            refraction: Refraction, slice: Duration,
+            refraction: Refraction, slice: Duration, maxCells: Int = MAX_CELLS,
         ): Viewshed? {
             require(radius > 0 && radius <= MAX_RADIUS) { "A radius must be above 0 and at most 500 km, but was $radius" }
+            require(maxCells in 1..MAX_CELLS) { "There can be 1 to $MAX_CELLS cells to the edge, but not $maxCells" }
             require(observerHeight >= 0) { "The observer can't be below the ground" }
             val ground = terrain.heightAt(longitude, latitude) ?: return null
             val spacing = terrain.finestSpacing(placesInside(longitude, latitude, radius)) ?: return null
-            val cellSize = max(spacing, radius / MAX_REACH)
+            val cellSize = max(spacing, radius / maxCells)
             val reach = ceil(radius / cellSize - 1e-9).toInt()
             val breaks = Breaks(slice)
             val heights = heights(terrain, longitude, latitude, cellSize, reach, breaks, isReduced = cellSize > spacing)

@@ -2,10 +2,10 @@
 // raster module, and the drawing on the map in Sighting.kt.
 
 const MODES = [
-  ["LINE", "Line of sight", "Click the observer, then the target. Drag them to look from somewhere else."],
+  ["LINE", "Line of sight", "Click the observer, then the target. Points can be dragged, and more clicks add more lines."],
   ["PROFILE", "Profile", "Click for each point. Right-click or click the last one again to finish, Esc cancels."],
-  ["VIEWSHED", "Viewshed", "Click where the observer is. Green can be seen, dark is hidden. Drag the point to move it."],
-  ["ANTENNA", "Antenna", "Click where the antenna stands. Green is covered, dark is not. Drag the point to move it, and the end of the dashed line to turn it."],
+  ["VIEWSHED", "Viewshed", "Click where the observer is. Each click adds another one. Coloured land can be seen. Points can be dragged."],
+  ["ANTENNA", "Antenna", "Click where the antenna stands. Each click adds another one. Coloured land is covered. Points can be dragged, and the end of the dashed line turns a fixed antenna."],
 ];
 // In the order of Sight in the raster module.
 const GROUND = [["#3ddc97", "Visible"], ["#ff7a6b", "Hidden"], ["#b4cbd6", "Not known"]];
@@ -17,6 +17,16 @@ const STYLE = `
     background: #12283ff2; border: 1px solid #37596b;
   }
   #sighting[hidden], #sighting [hidden], #profile[hidden] { display: none; }
+  #sighting { max-height: calc(100dvh - 130px); overflow-y: auto; grid-auto-rows: max-content; }
+  #sighting ul { margin: 0; padding: 0; list-style: none; max-height: 168px; overflow-y: auto; border: 1px solid #37596b; }
+  #sighting li { display: flex; }
+  #sighting li + li { border-top: 1px solid #37596b; }
+  #sighting li button { min-height: 34px; border: 0; }
+  #sighting li button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; text-align: left; }
+  #sighting li button:first-child::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--color); border: 1px solid #0b1a24; }
+  #sighting li span { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #sighting li button:last-child { width: 36px; padding: 0; }
+  #sighting input[type=checkbox] { width: 20px; min-height: 20px; }
   #sighting h2 { margin: 0; font-size: 16px; }
   #sighting p { margin: 0; color: #b4cbd6; }
   #sighting .result { color: inherit; white-space: pre-line; font-variant-numeric: tabular-nums; }
@@ -58,7 +68,9 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     <div class="row modes" role="group" aria-label="What to find out">${MODES.map(([id, name]) =>
       `<button data-mode="${id}">${name}</button>`).join("")}</div>
     <p class="hint"></p>
+    <ul aria-label="Analyses on the map" hidden></ul>
     <p class="result" role="status"></p>
+    <label data-for="VIEWSHED ANTENNA">Follow the mouse <input data-value="follows" type="checkbox"></label>
     <label data-for="ANTENNA">Antenna <select data-value="fixed"><option value="">Rotating, full circle</option><option value="fixed">Fixed, one sector</option></select></label>
     <label data-for="LINE VIEWSHED ANTENNA"><span class="who"></span> <input data-value="observer" type="number" min="0" step="any"></label>
     <label data-for="LINE VIEWSHED ANTENNA">Target above ground, m <input data-value="target" type="number" min="0" step="any"></label>
@@ -68,7 +80,7 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     <label data-for="ANTENNA">Lowest beam angle, ° <input data-value="lowest" type="number" min="-90" max="90" step="any"></label>
     <label data-for="ANTENNA">Highest beam angle, ° <input data-value="highest" type="number" min="-90" max="90" step="any"></label>
     <label data-for="LINE VIEWSHED">Seen by <select data-value="radar"><option value="">Eye or camera</option><option value="radar">Radar</option></select></label>
-    <div class="row"><button data-key="UNDO">Undo</button><button data-key="REDO">Redo</button><button data-key="REMOVE">Clear</button></div>`;
+    <div class="row"><button data-key="UNDO">Undo</button><button data-key="REDO">Redo</button><button data-clear>Clear all</button></div>`;
   parent.append(panel);
 
   const chart = document.createElement("section");
@@ -83,8 +95,10 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
   const field = name => one(`[data-value=${name}]`);
   all("[data-mode]").forEach(mode => mode.onclick = () => map.chooseSightingMode(mode.dataset.mode));
   all("[data-key]").forEach(key => key.onclick = () => map.sightingKey(key.dataset.key));
+  one("[data-clear]").onclick = () => map.clearSightings();
+  field("follows").onchange = event => map.followSightingPointer(event.target.checked);
   field("radar").onchange = event => map.chooseSightingRadar(event.target.value === "radar");
-  all("input, [data-value=fixed]").forEach(input => input.onchange = () => {
+  all("input[type=number], [data-value=fixed]").forEach(input => input.onchange = () => {
     const state = JSON.parse(map.sightingState());
     const value = name => field(name).value === "" ? state[name] : field(name).valueAsNumber;
     map.chooseSightingHeights(value("observer"), value("target"), value("radius"));
@@ -119,6 +133,32 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     event.preventDefault();
   });
 
+  const list = one("ul");
+  let listed = "";
+  /** One row for each analysis, with a button that selects it and one that removes it. */
+  function showList(analyses, selected) {
+    list.hidden = !analyses.length;
+    const names = analyses.map(({ name, color }) => name + color).join();
+    if (names !== listed) {
+      listed = names;
+      list.replaceChildren(...analyses.map(({ name, color }, index) => {
+        const row = document.createElement("li");
+        row.innerHTML = `<button>${name}<span></span></button><button aria-label="Remove ${name}" title="Remove">×</button>`;
+        row.style.setProperty("--color", color);
+        row.firstChild.onclick = () => map.selectSighting(index);
+        row.lastChild.onclick = () => map.removeSighting(index);
+        return row;
+      }));
+    }
+    analyses.forEach(({ summary }, index) => {
+      const choice = list.children[index].firstChild;
+      if (choice.lastChild.textContent !== summary) choice.lastChild.textContent = summary;
+      const isNew = index === selected && choice.getAttribute("aria-pressed") !== "true";
+      choice.setAttribute("aria-pressed", index === selected);
+      if (isNew) choice.scrollIntoView({ block: "nearest" });
+    });
+  }
+
   function update() {
     if (!active) return;
     const text = map.sightingState();
@@ -129,13 +169,17 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
       all("[data-for]").forEach(label => label.hidden = !label.dataset.for.includes(state.mode) || "fixed" in label.dataset && !state.fixed);
       one(".who").textContent = `${state.mode === "ANTENNA" ? "Antenna" : "Observer"} above ground, m`;
       one(".hint").textContent = MODES.find(([id]) => id === state.mode)[2];
+      // The list and the result need the room.
+      one(".hint").hidden = state.selected >= 0 && !state.isDrawing;
       if (one(".result").textContent !== state.result) one(".result").textContent = state.result;
       for (const name of ["observer", "target", "radius", "bearing", "width", "lowest", "highest"]) if (document.activeElement !== field(name)) field(name).value = state[name];
       field("radar").value = state.radar ? "radar" : "";
       field("fixed").value = state.fixed ? "fixed" : "";
       one("[data-key=UNDO]").disabled = !state.canUndo;
       one("[data-key=REDO]").disabled = !state.canRedo;
-      one("[data-key=REMOVE]").disabled = state.isEmpty;
+      one("[data-clear]").disabled = !state.analyses.length;
+      field("follows").checked = state.follows;
+      showList(state.analyses, state.selected);
       chart.dataset.revision = state.revision;
       chart.dataset.mode = state.mode;
     }
@@ -283,5 +327,6 @@ export function setupSighting(map, canvas, button, parent, ratio, needTerrain) {
     move: event => map.sightingMove(...at(event)),
     up: event => map.sightingUp(...at(event)),
     cancel: () => map.sightingCancelPointer(),
+    leave: () => map.sightingLeave(),
   };
 }

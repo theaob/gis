@@ -19,6 +19,7 @@ import aob.gis.raster.Refraction
 import aob.gis.raster.Sight
 import aob.gis.raster.TerrainProfile
 import aob.gis.raster.Viewshed
+import aob.gis.raster.ViewshedStyle
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -26,155 +27,211 @@ import kotlin.coroutines.startCoroutine
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** What [Sighting] finds out about the terrain. */
-enum class SightMode { LINE, PROFILE, VIEWSHED, ANTENNA }
+enum class SightMode(val title: String) {
+    LINE("Line of sight"), PROFILE("Profile"), VIEWSHED("Viewshed"), ANTENNA("Antenna");
 
-/** Shows on the terrain what can be seen from a place, and the heights along a line. */
+    /** Whether it is about everything around one place, and not about a line. */
+    val isArea: Boolean get() = this == VIEWSHED || this == ANTENNA
+}
+
+/**
+ * Shows on the terrain what can be seen from a place, and the heights along a line. Any number of these
+ * analyses can be on the map, each with its own places and settings. The numbers of this class belong to
+ * the selected one, or to the next one if none is selected.
+ */
 class Sighting(private val scene: MapScene, private val terrain: Terrain, private val pixelRatio: Float) : MapTool {
-    /** Everything the user has clicked. It never changes, so that undo only needs the ones before. */
-    private data class State(
-        /** `longitude, latitude` pairs of a line of sight or a profile. */
-        val line: List<Double> = emptyList(),
-        val isProfile: Boolean = false,
-        /** False while the line still follows the pointer. */
-        val isFinished: Boolean = true,
-        val observer: List<Double>? = null,
-        /** Whether an antenna stands there. */
-        val isAntenna: Boolean = false,
-        /** Where a fixed antenna looks, in degrees from north. */
-        val bearing: Double = 0.0,
+    /** Metres above the ground, metres to the edge, and degrees. Not every kind of analysis needs all of them. */
+    private data class Settings(
+        val height: Double, val targetHeight: Double, val radius: Double, val isRadar: Boolean = false,
+        val isFixed: Boolean = false, val bearing: Double = 0.0, val beamWidth: Double = 90.0,
+        val lowest: Double = -90.0, val highest: Double = 90.0,
     )
 
-    /** An antenna stands higher and sees farther than a person, so each has numbers of its own. */
-    private class Reach(var height: Double, var targetHeight: Double, var radius: Double)
+    private data class Analysis(
+        val id: Int,
+        val mode: SightMode,
+        /** Counts those of the same kind, for the name. */
+        val number: Int,
+        /** Its place in [AREA_COLORS]. */
+        val color: Int,
+        /** `longitude, latitude` pairs. An area has one. */
+        val points: List<Double>,
+        val settings: Settings,
+    ) {
+        val name get() = "${mode.title} $number"
+        val rgb get() = if (mode.isArea) AREA_COLORS[color] else LINE_RGB
+        val isTurnable get() = mode == SightMode.ANTENNA && settings.isFixed
+        val refraction get() = if (settings.isRadar) Refraction.RADAR else Refraction.LIGHT
+        val beam get() = with(settings) {
+            when {
+                mode != SightMode.ANTENNA -> AntennaBeam()
+                isFixed -> AntennaBeam.fixed(bearing, beamWidth, lowest, highest)
+                else -> AntennaBeam.rotating(lowest, highest)
+            }
+        }
+    }
+
+    /** Everything the user has done. It never changes, so that undo only needs the ones before. */
+    private data class State(
+        val analyses: List<Analysis> = emptyList(),
+        /** The id of an analysis, or -1. */
+        val selected: Int = -1,
+        /** False while the selected line still follows the pointer. */
+        val isFinished: Boolean = true,
+    )
 
     private data class ViewQuestion(
         val terrain: DtedSource, val observer: List<Double>, val height: Double, val radius: Double, val isRadar: Boolean,
-        val targetHeight: Double, val isAntenna: Boolean, val beam: AntennaBeam,
+        val targetHeight: Double, val beam: AntennaBeam,
+        /** For a place that still moves: a coarse answer that comes at once. */
+        val isQuick: Boolean,
     )
 
-    private class ViewAnswer(val question: ViewQuestion, val viewshed: Viewshed?, val seen: Double, val unknown: Double)
+    /** @param isCoarse false if a quick question got a full answer, because that was there already. */
+    private class ViewAnswer(
+        val question: ViewQuestion, val viewshed: Viewshed?, val seen: Double, val unknown: Double, val isCoarse: Boolean,
+    )
 
-    /** Works on one question at a time, and then on the last one that came in the meantime. */
-    private class Desk<Q : Any, A>(private val work: suspend (Q) -> A) {
-        private var next: Q? = null
+    /** What is known about one analysis. */
+    private class Outcome {
+        var askedLine: Pair<DtedSource, List<Double>>? = null
+        var profile: TerrainProfile? = null
+        var sight: LineOfSight? = null
+        var sightSettings: Settings? = null
+        var askedView: ViewQuestion? = null
+        var view: ViewAnswer? = null
+        var problem = ""
+
+        var picture: RasterLayer? = null
+        var shownView: ViewAnswer? = null
+        var showsHidden = false
+
+        /** The picture before, which stays until the new one is there. */
+        var oldPicture: RasterLayer? = null
+        var oldFrames = 0
+    }
+
+    /** Works on one question at a time. Of each analysis, only the last question waits. */
+    private class Desk<Q : Any, A>(private val work: suspend (Int, Q) -> A) {
+        private val waiting = LinkedHashMap<Int, Q>()
 
         @Volatile
-        private var answer: Result<A>? = null
-        var isBusy = false
-            private set
+        private var answer: Pair<Int, Result<A>>? = null
+        private var isBusy = false
 
-        fun ask(question: Q) {
-            next = question
+        fun ask(id: Int, question: Q) {
+            waiting[id] = question
             start()
         }
 
         /** Forgets what nobody has started with. */
-        fun forget() {
-            next = null
+        fun forget(id: Int) {
+            waiting.remove(id)
         }
 
-        fun poll(): Result<A>? {
+        /** The id of the analysis and its answer. */
+        fun poll(): Pair<Int, Result<A>>? {
             val result = answer ?: return null
             answer = null
             isBusy = false
-            start()
             return result
         }
 
-        private fun start() {
-            val question = next ?: return
+        /** Goes on with the next question. */
+        fun start() {
             if (isBusy) return
-            next = null
+            val (id, question) = waiting.entries.firstOrNull() ?: return
+            waiting.remove(id)
             isBusy = true
-            val run: suspend () -> A = { work(question) }
-            run.startCoroutine(Continuation(EmptyCoroutineContext) { answer = it })
+            val run: suspend () -> A = { work(id, question) }
+            run.startCoroutine(Continuation(EmptyCoroutineContext) { answer = id to it })
         }
     }
 
     override var isActive = false
         private set
 
+    private var state = State()
+    private val undo = ArrayList<State>()
+    private val redo = ArrayList<State>()
+    private var lastId = 0
+
+    /** What the next analysis of each kind gets: the numbers that were used last. */
+    private val defaults = HashMap<SightMode, Settings>().also {
+        for (mode in SightMode.entries) it[mode] = Settings(2.0, 2.0, 10_000.0)
+        // An antenna stands higher and sees farther than a person.
+        it[SightMode.ANTENNA] = Settings(10.0, 100.0, 30_000.0, isRadar = true)
+    }
+
+    private val selected: Analysis? get() = state.analyses.find { it.id == state.selected }
+
+    /** What the next click begins. If an analysis is selected, it is of this kind. */
     var mode = SightMode.LINE
         set(value) {
             if (value == field) return
             cancelUnfinished()
             field = value
+            preview = null
+            if (selected?.mode != value) state = state.copy(selected = -1)
+            changed()
         }
 
-    private val eye = Reach(2.0, 2.0, 10_000.0)
-    private val antenna = Reach(10.0, 100.0, 30_000.0)
+    private val settings get() = selected?.settings ?: defaults.getValue(mode)
 
-    /** The numbers for the [mode]. */
-    private val reach get() = if (mode == SightMode.ANTENNA) antenna else eye
+    private fun set(next: Settings) {
+        if (next == settings) return
+        defaults[mode] = next
+        val selected = selected ?: return
+        change(state.with(selected.copy(settings = next)))
+    }
+
+    private fun State.with(analysis: Analysis) = copy(analyses = analyses.map { if (it.id == analysis.id) analysis else it })
 
     /** Metres above the ground of the observer or the antenna. */
     var observerHeight: Double
-        get() = reach.height
-        set(value) {
-            reach.height = value.coerceIn(0.0, MAX_HEIGHT)
-            changed()
-        }
+        get() = settings.height
+        set(value) = set(settings.copy(height = value.coerceIn(0.0, MAX_HEIGHT)))
     var targetHeight: Double
-        get() = reach.targetHeight
-        set(value) {
-            reach.targetHeight = value.coerceIn(0.0, MAX_HEIGHT)
-            changed()
-        }
+        get() = settings.targetHeight
+        set(value) = set(settings.copy(targetHeight = value.coerceIn(0.0, MAX_HEIGHT)))
 
     /** Metres from the observer or the antenna to the edge of what is worked out. */
     var radius: Double
-        get() = reach.radius
-        set(value) {
-            reach.radius = value.coerceIn(100.0, MAX_RADIUS)
-            changed()
-        }
+        get() = settings.radius
+        set(value) = set(settings.copy(radius = value.coerceIn(100.0, MAX_RADIUS)))
+
+    /** Radar waves bend more than light. For an antenna, that is always so. */
+    var isRadar: Boolean
+        get() = settings.isRadar
+        set(value) = set(settings.copy(isRadar = value || mode == SightMode.ANTENNA))
 
     /** A fixed antenna covers a sector, and a rotating one the whole circle. */
-    var isFixed = false
-        set(value) {
-            field = value
-            changed()
-        }
+    var isFixed: Boolean
+        get() = settings.isFixed
+        set(value) = set(settings.copy(isFixed = value))
 
     /** Degrees from north to the middle of the beam of a fixed antenna. */
     var bearing: Double
-        get() = state.bearing
-        set(value) {
-            state = state.copy(bearing = value.mod(360.0))
-            changed()
-        }
+        get() = settings.bearing
+        set(value) = set(settings.copy(bearing = value.mod(360.0)))
 
     /** Degrees from side to side of a fixed antenna. */
-    var beamWidth = 90.0
-        set(value) {
-            field = value.coerceIn(0.1, 360.0)
-            changed()
-        }
+    var beamWidth: Double
+        get() = settings.beamWidth
+        set(value) = set(settings.copy(beamWidth = value.coerceIn(0.1, 360.0)))
 
     /** Degrees above the horizontal where the beam begins and ends. */
-    var lowestAngle = -90.0
-        private set
-    var highestAngle = 90.0
-        private set
+    val lowestAngle: Double get() = settings.lowest
+    val highestAngle: Double get() = settings.highest
 
     fun limitAngles(lowest: Double, highest: Double) {
-        lowestAngle = lowest.coerceIn(-90.0, 89.9)
-        highestAngle = highest.coerceIn(lowestAngle + 0.1, 90.0)
-        changed()
+        val low = lowest.coerceIn(-90.0, 89.9)
+        set(settings.copy(lowest = low, highest = highest.coerceIn(low + 0.1, 90.0)))
     }
-
-    private val beam get() =
-        if (isFixed) AntennaBeam.fixed(bearing, beamWidth, lowestAngle, highestAngle) else AntennaBeam.rotating(lowestAngle, highestAngle)
-
-    /** Radar waves bend more than light. For an antenna, that is always so. */
-    var isRadar = false
-        set(value) {
-            field = value
-            changed()
-        }
-    private val refraction get() = if (isRadar) Refraction.RADAR else Refraction.LIGHT
 
     /** The lines and places. */
     val layer = ShapeLayer(aboveItems = true).also {
@@ -182,21 +239,30 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         it.pixelScale = pixelRatio
         scene.addShapes(it)
     }
-    private var picture: RasterLayer? = null
 
-    /** The picture before, which stays until the new one is there. */
-    private var oldPicture: RasterLayer? = null
-    private var oldFrames = 0
+    /** Whether a viewshed or an antenna is shown below the pointer before the click. */
+    var followsPointer = false
+        set(value) {
+            field = value
+            preview = null
+            changed()
+        }
 
-    private var state = State()
-    private val undo = ArrayList<State>()
-    private val redo = ArrayList<State>()
+    /** The area below the pointer, which is not one of the analyses before the click. */
+    private var preview: Analysis? = null
+
+    /** When the pointer last moved an area. */
+    private var lastMove = TimeSource.Monotonic.markNow()
+    private var isMoving = false
 
     /** Where the pointer is while a line is not finished. */
     private var hover: List<Double>? = null
 
-    /** The point that the pointer drags: its place in the line, [OBSERVER], [AIM], or -1. */
+    /** The point of the selected analysis that the pointer drags: its place in the line, [AIM], or -1. */
     private var dragged = -1
+
+    /** What was there before the drag. */
+    private var beforeDrag = State()
     private var pressX = Float.NaN
     private var pressY = Float.NaN
     private var touchRadius = 8f
@@ -205,16 +271,20 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     private var isStale = false
     private var isDrawingStale = false
 
-    private val profiles = Desk<Pair<DtedSource, DoubleArray>, TerrainProfile> { (source, line) -> TerrainProfile.of(source, line) }
-    private val views = Desk<ViewQuestion, ViewAnswer>(::look)
+    private val outcomes = HashMap<Int, Outcome>()
+    private val profiles = Desk<Pair<DtedSource, List<Double>>, TerrainProfile> { _, (source, line) ->
+        TerrainProfile.of(source, line.toDoubleArray())
+    }
 
-    /** The ground along the line, and what can be seen of it if it is a line of sight. */
+    /** The quick questions don't wait for a full answer. */
+    private val quickViews = Desk<ViewQuestion, ViewAnswer>(::look)
+    private val fullViews = Desk<ViewQuestion, ViewAnswer>(::look)
+
+    /** The ground along the selected line, and what can be seen of it if it is a line of sight. */
     var profile: TerrainProfile? = null
         private set
     var sight: LineOfSight? = null
         private set
-    private var view: ViewAnswer? = null
-    private var problem = ""
 
     /** Goes up when [profile] or [sight] change, so that a chart knows when to draw again. */
     var revision = 0
@@ -228,33 +298,91 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
             isDrawingStale = true
         }
 
+    /** Why the last click did nothing. */
+    private var refusal = ""
+
     val canUndo: Boolean get() = undo.isNotEmpty()
     val canRedo: Boolean get() = redo.isNotEmpty()
-    val isEmpty: Boolean get() = state.line.isEmpty() && state.observer == null
+    val isEmpty: Boolean get() = state.analyses.isEmpty()
 
     /** Results stay on the map after the tool ends. */
     override fun activate(on: Boolean) {
         isActive = on
-        if (on) {
-            layer.isVisible = true
-            picture?.isVisible = true
-        } else {
-            cancelUnfinished()
-        }
-        dragged = -1
+        if (on) layer.isVisible = true else cancelUnfinished()
+        stopDrag()
         marked = -1
-        isDrawingStale = true
+        preview = null
+        changed()
     }
 
     fun nextMode() {
         mode = SightMode.entries[(mode.ordinal + 1) % SightMode.entries.size]
     }
 
-    override val status: String get() = when (mode) {
-        SightMode.LINE -> "line of sight"
-        SightMode.PROFILE -> "elevation profile"
-        SightMode.VIEWSHED -> "viewshed"
-        SightMode.ANTENNA -> "antenna"
+    override val status: String get() = mode.title.lowercase()
+
+    // The analyses.
+
+    /** The names of all analyses, each with its result in a few words. */
+    val names: List<String> get() = state.analyses.map { "${it.name}: ${summary(it)}" }
+
+    /** The place of the selected one in [names], or -1. */
+    val selectedIndex: Int get() = state.analyses.indexOfFirst { it.id == state.selected }
+
+    fun select(index: Int) {
+        cancelUnfinished()
+        select(state.analyses.getOrNull(index) ?: return)
+    }
+
+    private fun select(analysis: Analysis) {
+        state = state.copy(selected = analysis.id)
+        // Not before, because another kind takes the selection away.
+        mode = analysis.mode
+        changed()
+    }
+
+    fun remove(index: Int) {
+        cancelUnfinished()
+        val analysis = state.analyses.getOrNull(index) ?: return
+        change(State(state.analyses - analysis, if (state.selected == analysis.id) -1 else state.selected))
+    }
+
+    /** Takes everything off the map. */
+    fun clear() {
+        cancelUnfinished()
+        if (!isEmpty) change(State())
+    }
+
+    /** Adds an analysis to the map, and selects it. */
+    private fun add(place: List<Double>) {
+        val all = state.analyses
+        if (all.size >= MAX_ANALYSES) {
+            preview = null
+            changed()
+            refusal = "There is room for $MAX_ANALYSES analyses. Remove one first."
+            return
+        }
+        val analysis = next(++lastId, place)
+        // What is known already stays on the map until the full answer is there.
+        if (preview != null) outcomes.remove(PREVIEW)?.let { outcomes[analysis.id] = it }
+        preview = null
+        change(State(all + analysis, analysis.id, isFinished = mode.isArea))
+    }
+
+    private fun next(id: Int, place: List<Double>): Analysis {
+        val all = state.analyses
+        val numbers = all.filter { it.mode == mode }.map { it.number }
+        val areas = all.filter { it.mode.isArea }
+        return Analysis(
+            id, mode, (1..all.size + 1).first { it !in numbers },
+            AREA_COLORS.indices.minBy { color -> areas.count { it.color == color } }, place, settings,
+        )
+    }
+
+    /** Shows what can be seen from a place. */
+    fun lookFrom(longitude: Double, latitude: Double) {
+        mode = SightMode.VIEWSHED
+        add(listOf(longitude, latitude))
     }
 
     // The pointer.
@@ -263,99 +391,109 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         pressX = x
         pressY = y
         this.touchRadius = touchRadius
-        dragged = pointAt(x, y)
         // Clicking the last point again finishes a profile.
-        if (!state.isFinished) dragged = -1
-        if (dragged != -1) remember()
-        return dragged != -1
+        if (!state.isFinished) return false
+        val (analysis, point) = pointAt(x, y) ?: return false
+        select(analysis)
+        dragged = point
+        beforeDrag = state
+        return true
     }
 
     override fun move(x: Float, y: Float) {
         val place = place(x, y) ?: return
-        if (dragged != -1) {
-            state = when (dragged) {
-                OBSERVER -> state.copy(observer = place)
-                AIM -> state.copy(bearing = bearingTo(place))
-                else -> state.copy(line = state.line.toMutableList().also { it[2 * dragged] = place[0]; it[2 * dragged + 1] = place[1] })
-            }
-            changed()
+        val selected = selected
+        if (dragged != -1 && selected != null) {
+            state = state.with(
+                if (dragged == AIM) {
+                    selected.copy(settings = selected.settings.copy(bearing = bearing(selected.points, place)))
+                } else {
+                    selected.copy(points = selected.points.toMutableList().also { it[2 * dragged] = place[0]; it[2 * dragged + 1] = place[1] })
+                }
+            )
+            moved()
         } else if (!state.isFinished && pressX.isNaN()) {
             hover = place
             changed()
+        } else if (followsPointer && mode.isArea && pressX.isNaN() && state.analyses.size < MAX_ANALYSES) {
+            // Over a point that can be dragged, it would be in the way.
+            preview = if (pointAt(x, y) == null) next(PREVIEW, place) else null
+            moved()
         }
+    }
+
+    /** The pointer is no longer over the map. */
+    override fun leave() {
+        if (preview == null) return
+        preview = null
+        changed()
+    }
+
+    private fun moved() {
+        lastMove = TimeSource.Monotonic.markNow()
+        isMoving = true
+        changed()
     }
 
     override fun up(x: Float, y: Float) {
         val isClick = hypot(x - pressX, y - pressY) < CLICK_PIXELS * pixelRatio
         pressX = Float.NaN
-        if (dragged != -1) {
-            // A click on a point changes nothing.
-            if (undo.last() == state) undo.removeLast()
-            dragged = -1
-            return
-        }
+        if (dragged != -1) return stopDrag()
         if (!isClick) return
-        click(place(x, y) ?: return, isOnLast = !state.isFinished && pointAt(x, y) == state.line.size / 2 - 1)
-    }
-
-    override fun cancelPointer() {
-        dragged = -1
-        pressX = Float.NaN
-    }
-
-    private fun click(place: List<Double>, isOnLast: Boolean) {
-        if (isView) return change(state.copy(observer = place, isAntenna = mode == SightMode.ANTENNA))
-        val isProfile = mode == SightMode.PROFILE
+        val place = place(x, y) ?: return
+        val line = selected
         when {
-            state.isFinished -> change(state.copy(line = place, isProfile = isProfile, isFinished = false))
-            isOnLast -> if (isProfile) finish()
-            else -> change(state.copy(line = state.line + place, isFinished = !isProfile))
+            state.isFinished || line == null -> add(place)
+            pointAt(x, y).let { it?.first == line && it.second == line.points.size / 2 - 1 } -> if (mode == SightMode.PROFILE) finish()
+            else -> change(state.with(line.copy(points = line.points + place)).copy(isFinished = mode == SightMode.LINE))
         }
         hover = null
     }
 
-    /** Shows what can be seen from a place. */
-    fun lookFrom(longitude: Double, latitude: Double) {
-        mode = SightMode.VIEWSHED
-        change(state.copy(observer = listOf(longitude, latitude), isAntenna = false))
+    override fun cancelPointer() {
+        stopDrag()
+        pressX = Float.NaN
     }
 
-    /** Whether the [mode] is about everything around one place. */
-    private val isView get() = mode == SightMode.VIEWSHED || mode == SightMode.ANTENNA
-
-    /** Whether the place on the map belongs to the [mode]. */
-    private val isOwnView get() = state.observer != null && isView && state.isAntenna == (mode == SightMode.ANTENNA)
-
-    /** Tenths of a degree are finer than anyone can point. */
-    private fun bearingTo(place: List<Double>): Double {
-        val observer = state.observer ?: return state.bearing
-        return ((Geodesic.between(observer[0], observer[1], place[0], place[1]).bearing * 10).roundToInt() / 10.0).mod(360.0)
-    }
-
-    /** The end of the beam's middle line, where the pointer can turn a fixed antenna. */
-    private fun aim(): DoubleArray? {
-        val observer = state.observer
-        if (observer == null || !state.isAntenna || !isFixed) return null
-        return DoubleArray(2).also { Geodesic.destination(observer[0], observer[1], state.bearing, antenna.radius, it) }
+    private fun stopDrag() {
+        if (dragged == -1) return
+        dragged = -1
+        // A click on a point only selects.
+        isMoving = false
+        isStale = true
+        if (beforeDrag == state) return
+        selected?.let { defaults[it.mode] = it.settings }
+        val after = state
+        state = beforeDrag
+        change(after)
     }
 
     private fun place(x: Float, y: Float): List<Double>? =
         scene.view.toGeographic(x.toDouble(), y.toDouble()).takeUnless { it[0].isNaN() || it[1].isNaN() }?.asList()
 
-    /** The point under the pointer that belongs to this mode, or -1. */
-    private fun pointAt(x: Float, y: Float): Int {
+    /** Tenths of a degree are finer than anyone can point. */
+    private fun bearing(from: List<Double>, to: List<Double>) =
+        ((Geodesic.between(from[0], from[1], to[0], to[1]).bearing * 10).roundToInt() / 10.0).mod(360.0)
+
+    /** The end of the beam's middle line, where the pointer can turn a fixed antenna. */
+    private fun aim(antenna: Analysis) = DoubleArray(2).also {
+        Geodesic.destination(antenna.points[0], antenna.points[1], antenna.settings.bearing, antenna.settings.radius, it)
+    }
+
+    /** The analysis and its point under the pointer. The selected one is on top of the others. */
+    private fun pointAt(x: Float, y: Float): Pair<Analysis, Int>? {
         fun isAt(longitude: Double, latitude: Double): Boolean {
             val pixel = scene.view.toPixel(longitude, latitude)
             return hypot(pixel[0] - x, pixel[1] - y) <= touchRadius * pixelRatio
         }
-        if (isView) return when {
-            !isOwnView -> -1
-            state.observer?.let { isAt(it[0], it[1]) } == true -> OBSERVER
-            aim()?.let { isAt(it[0], it[1]) } == true -> AIM
-            else -> -1
+        for (analysis in listOfNotNull(selected) + state.analyses.asReversed()) {
+            val points = analysis.points
+            val point = (points.size / 2 - 1 downTo 0).firstOrNull { isAt(points[2 * it], points[2 * it + 1]) }
+            if (point != null) return analysis to point
+            // Only the selected one shows it.
+            if (analysis.id == state.selected && analysis.isTurnable && aim(analysis).let { isAt(it[0], it[1]) }) return analysis to AIM
         }
-        if (state.isProfile != (mode == SightMode.PROFILE)) return -1
-        return (state.line.size / 2 - 1 downTo 0).firstOrNull { isAt(state.line[2 * it], state.line[2 * it + 1]) } ?: -1
+        return null
     }
 
     override fun secondClick(x: Float, y: Float): Boolean = finish()
@@ -363,7 +501,8 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     /** Keeps the points of an unfinished profile. Returns false if there is nothing to finish. */
     private fun finish(): Boolean {
         if (state.isFinished) return false
-        if (!state.isProfile || state.line.size < 4) return cancelUnfinished()
+        val line = selected
+        if (line == null || line.mode != SightMode.PROFILE || line.points.size < 4) return cancelUnfinished()
         hover = null
         state = state.copy(isFinished = true)
         changed()
@@ -379,44 +518,40 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         return true
     }
 
+    /** [ToolKey.REMOVE] takes away the selected analysis, and [clear] all of them. */
     override fun key(key: ToolKey): Boolean {
         when (key) {
             ToolKey.FINISH -> finish()
             ToolKey.CANCEL -> return cancelUnfinished()
-            ToolKey.REMOVE -> clear()
+            ToolKey.REMOVE -> if (!cancelUnfinished()) remove(selectedIndex)
             ToolKey.UNDO -> step(undo, redo)
             ToolKey.REDO -> step(redo, undo)
         }
         return true
     }
 
-    /** Takes everything off the map. */
-    fun clear() {
-        cancelUnfinished()
-        if (!isEmpty) change(State(bearing = state.bearing))
-    }
-
     private fun change(next: State) {
-        remember()
-        state = next
-        changed()
-    }
-
-    private fun remember() {
         undo += state
         redo.clear()
         if (undo.size > MAX_UNDO && undo[1].isFinished) undo.removeFirst()
+        state = next
+        changed()
     }
 
     private fun step(from: ArrayList<State>, to: ArrayList<State>) {
         if (dragged != -1 || from.isEmpty()) return
         to += state
-        state = from.removeLast()
+        val next = from.removeLast()
+        // An unfinished line must not be cancelled by the change of the mode.
+        state = State()
+        next.analyses.find { it.id == next.selected }?.let { mode = it.mode }
+        state = next
         hover = null
         changed()
     }
 
     private fun changed() {
+        refusal = ""
         isStale = true
         isDrawingStale = true
     }
@@ -429,99 +564,162 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
             usedTerrain = source
             changed()
         }
+        // It may have been removed in the meantime, or belong to a terrain that is gone.
+        profiles.poll()?.let { (id, result) ->
+            outcomes[id]?.takeIf { it.askedLine != null }?.let {
+                it.profile = result.getOrNull()
+                it.sightSettings = null
+                it.problem = result.exceptionOrNull()?.message.orEmpty()
+                isStale = true
+            }
+        }
+        quickViews.poll()?.let { (id, result) -> answered(id, result, isQuick = true) }
+        fullViews.poll()?.let { (id, result) -> answered(id, result, isQuick = false) }
+        if (isMoving && lastMove.elapsedNow() > REST) {
+            isMoving = false
+            isStale = true
+        }
+        // Before the next ones come, so that a new picture can take each second frame.
+        outcomes.values.forEach(::dropOldPicture)
         if (isStale) {
             isStale = false
-            ask(source)
+            isDrawingStale = true
+            refresh(source)
         }
-        profiles.poll()?.let { result ->
-            // It may have been cleared in the meantime.
-            if (line().size >= 4 && usedTerrain != null) {
-                profile = result.getOrNull()
-                problem = result.exceptionOrNull()?.message.orEmpty()
-                profileChanged()
-            }
-        }
-        views.poll()?.let { result ->
-            if (state.observer != null && usedTerrain != null) {
-                view = result.getOrNull()
-                problem = result.exceptionOrNull()?.message.orEmpty()
-                showPicture()
-            }
-        }
-        dropOldPicture()
+        profiles.start()
+        quickViews.start()
+        fullViews.start()
         if (isDrawingStale) draw()
     }
 
-    private fun line(): List<Double> = state.line + hover.orEmpty()
+    private fun answered(id: Int, result: Result<ViewAnswer>, isQuick: Boolean) {
+        val outcome = outcomes[id] ?: return
+        val asked = outcome.askedView ?: return
+        val view = result.getOrNull()
+        // A late quick answer is worth showing while the place moves, but a late full one is not, and
+        // nothing replaces the answer to the last question.
+        if (if (isQuick) outcome.view?.question == asked else view != null && view.question != asked) return
+        outcome.view = view
+        outcome.problem = result.exceptionOrNull()?.message.orEmpty()
+        isStale = true
+    }
 
-    private fun ask(source: DtedSource?) {
-        problem = ""
-        val line = line()
-        if (source == null || line.size < 4) {
-            profiles.forget()
-            if (profile != null) {
-                profile = null
-                profileChanged()
-            }
-        } else {
-            profiles.ask(source to line.toDoubleArray())
-            // The heights above the ground can be changed without reading it again.
-            if (profile != null) profileChanged()
+    /** All analyses, and the one below the pointer. */
+    private val shown: List<Analysis> get() = state.analyses + listOfNotNull(preview)
+
+    private fun line(analysis: Analysis): List<Double> =
+        if (analysis.id == state.selected) analysis.points + hover.orEmpty() else analysis.points
+
+    /** Asks for what is not known yet, and shows what is. */
+    private fun refresh(source: DtedSource?) {
+        // The settings can change while the pointer rests.
+        preview = preview?.let { next(PREVIEW, it.points) }
+        val shown = shown
+        val ids = shown.map { it.id }
+        for (id in outcomes.keys - ids.toSet()) {
+            val outcome = outcomes.remove(id)!!
+            profiles.forget(id)
+            quickViews.forget(id)
+            fullViews.forget(id)
+            outcome.picture?.let(scene::removeRaster)
+            outcome.oldPicture?.let(scene::removeRaster)
         }
-        val observer = state.observer
-        if (source == null || observer == null) {
-            views.forget()
-            view = null
-            showPicture()
-        } else {
-            val isAntenna = state.isAntenna
-            val question = with(if (isAntenna) antenna else eye) {
-                ViewQuestion(source, observer, height, radius, isAntenna || isRadar, targetHeight, isAntenna, if (isAntenna) beam else AntennaBeam())
+        // Many dark areas on top of each other would hide what others see, so only a single one shows them.
+        val showsHidden = shown.count { it.mode.isArea } == 1
+        for (analysis in shown) {
+            val outcome = outcomes.getOrPut(analysis.id) { Outcome() }
+            if (analysis.mode.isArea) {
+                askView(analysis, outcome, source)
+                showPicture(analysis, outcome, showsHidden)
+            } else {
+                askLine(analysis, outcome, source)
             }
-            if (view?.question != question || views.isBusy) views.ask(question)
+        }
+        val chosen = outcomes[state.selected]
+        if (profile !== chosen?.profile || sight !== chosen?.sight) {
+            profile = chosen?.profile
+            sight = chosen?.sight
+            marked = -1
+            revision++
         }
     }
 
-    private suspend fun look(question: ViewQuestion): ViewAnswer = with(question) {
+    private fun askLine(analysis: Analysis, outcome: Outcome, source: DtedSource?) {
+        val line = line(analysis)
+        val question = if (source == null || line.size < 4) null else source to line
+        if (question != outcome.askedLine) {
+            outcome.askedLine = question
+            outcome.problem = ""
+            if (question != null) profiles.ask(analysis.id, question) else profiles.forget(analysis.id)
+        }
+        if (question == null) outcome.profile = null
+        val profile = outcome.profile
+        // The heights above the ground can be changed without reading it again.
+        if (profile == null || !profile.isStraight || analysis.mode == SightMode.PROFILE) {
+            outcome.sight = null
+        } else if (outcome.sightSettings != analysis.settings) {
+            outcome.sight = profile.lineOfSight(analysis.settings.height, analysis.settings.targetHeight, analysis.refraction)
+        }
+        outcome.sightSettings = if (profile == null) null else analysis.settings
+    }
+
+    private fun askView(analysis: Analysis, outcome: Outcome, source: DtedSource?) {
+        val isQuick = isMoving && (analysis.id == PREVIEW || dragged != -1 && analysis.id == state.selected)
+        val question = if (source == null) null else with(analysis.settings) {
+            ViewQuestion(source, analysis.points, height, radius, isRadar, targetHeight, analysis.beam, isQuick)
+        }
+        if (question == outcome.askedView) return
+        outcome.askedView = question
+        outcome.problem = ""
+        quickViews.forget(analysis.id)
+        fullViews.forget(analysis.id)
+        when {
+            question == null -> outcome.view = null
+            isQuick -> quickViews.ask(analysis.id, question)
+            else -> fullViews.ask(analysis.id, question)
+        }
+    }
+
+    private suspend fun look(id: Int, question: ViewQuestion): ViewAnswer = with(question) {
         val refraction = if (isRadar) Refraction.RADAR else Refraction.LIGHT
         // The answer before is good for every height of the target, and for every beam.
-        val last = view
-        val isKnown = last?.question?.copy(targetHeight = targetHeight, beam = beam) == question
+        val last = outcomes[id]?.view
+        val isKnown = last?.question?.copy(targetHeight = targetHeight, beam = beam, isQuick = isQuick) == question &&
+            (isQuick || !last.isCoarse)
+        val maxCells = if (isQuick) QUICK_CELLS else Viewshed.MAX_CELLS
         val before = if (isKnown) last?.viewshed else null
-        val viewshed = (before ?: Viewshed.of(terrain, observer[0], observer[1], height, radius, refraction))?.within(beam)
+        val viewshed = (before ?: Viewshed.of(terrain, observer[0], observer[1], height, radius, refraction, maxCells))?.within(beam)
         val all = PI * radius * radius * beam.width / 360
         val hidden = viewshed?.area(Sight.HIDDEN, targetHeight) ?: 0.0
         val seen = viewshed?.area(Sight.VISIBLE, targetHeight) ?: 0.0
-        ViewAnswer(this, viewshed, seen, (all - seen - hidden).coerceAtLeast(0.0))
+        ViewAnswer(this, viewshed, seen, (all - seen - hidden).coerceAtLeast(0.0), isCoarse = if (isKnown) last.isCoarse else isQuick)
     }
 
-    private fun profileChanged() {
-        val profile = profile
-        sight = if (profile != null && profile.isStraight && !state.isProfile) {
-            profile.lineOfSight(eye.height, eye.targetHeight, refraction)
-        } else {
-            null
+    private fun showPicture(analysis: Analysis, outcome: Outcome, showsHidden: Boolean) {
+        val answer = outcome.view
+        val name = if (analysis.id == PREVIEW) "" else analysis.name
+        outcome.picture?.name = name
+        if (answer === outcome.shownView && showsHidden == outcome.showsHidden) return
+        // One after the other, or the map would never get to draw one of them.
+        if (outcome.oldPicture != null && answer?.viewshed != null) return
+        outcome.shownView = answer
+        outcome.showsHidden = showsHidden
+        val next = answer?.viewshed?.let {
+            val style = if (showsHidden) ViewshedStyle(analysis.rgb) else ViewshedStyle(analysis.rgb, hiddenOpacity = 0f)
+            RasterLayer(it.picture(answer.question.targetHeight, style))
         }
-        marked = -1
-        revision++
-        isDrawingStale = true
-    }
-
-    private fun showPicture() {
-        val answer = view
-        val next = answer?.viewshed?.let { RasterLayer(it.picture(answer.question.targetHeight)) }
-        val last = picture
+        val last = outcome.picture
         // The new one gets the place and the settings of the last one, which goes once the new one is drawn.
-        oldPicture?.let(scene::removeRaster)
-        oldPicture = last
-        oldFrames = 0
-        picture = next
+        outcome.oldPicture?.let(scene::removeRaster)
+        outcome.oldPicture = last
+        outcome.oldFrames = 0
+        outcome.picture = next
         if (next == null) {
             last?.let(scene::removeRaster)
-            oldPicture = null
+            outcome.oldPicture = null
             return
         }
-        next.name = if (state.isAntenna) "Antenna coverage" else "Viewshed"
+        next.name = name
         scene.addRaster(next)
         if (last == null) return
         last.name = ""
@@ -529,11 +727,13 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         LayerSettings(last).applyTo(next)
     }
 
-    private fun dropOldPicture() {
-        val old = oldPicture ?: return
-        if (++oldFrames < 3 || picture?.loadingTiles != 0) return
+    private fun dropOldPicture(outcome: Outcome) {
+        val old = outcome.oldPicture ?: return
+        if (++outcome.oldFrames < 2 || outcome.picture?.loadingTiles != 0) return
         scene.removeRaster(old)
-        oldPicture = null
+        outcome.oldPicture = null
+        // Another one can be waiting.
+        isStale = true
     }
 
     // The drawing.
@@ -541,33 +741,44 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     private fun draw() {
         isDrawingStale = false
         layer.clear()
-        val observer = state.observer
-        if (observer != null) {
-            val aim = aim()
-            val far = if (state.isAntenna) antenna.radius else eye.radius
-            val edge = if (aim == null) {
-                EllipseForm(observer[0], observer[1], far)
-            } else {
-                SectorForm(observer[0], observer[1], 0.0, far, state.bearing - beamWidth / 2, beamWidth)
-            }
-            layer.add(Shape(edge, ShapeStyle(LINE_RGB, lineWidth = 1.5f, fillOpacity = 0f)))
-            if (aim != null) {
-                val middle = LineForm(doubleArrayOf(observer[0], observer[1], aim[0], aim[1]))
-                layer.add(Shape(middle, ShapeStyle(LINE_RGB, lineWidth = 1.5f, dash = LineDash.DASHED), greatCircle = true))
-                addDot(aim[0], aim[1], LINE_RGB)
-            }
-            addDot(observer[0], observer[1], LINE_RGB)
+        // The selected one comes last, on top of the others.
+        for (analysis in shown.sortedBy { it.id == state.selected }) {
+            if (analysis.mode.isArea) drawArea(analysis) else drawLine(analysis)
         }
-        val line = line()
-        if (line.size >= 4) drawLine(line)
-        for (i in line.indices step 2) addDot(line[i], line[i + 1], LINE_RGB)
         val profile = profile ?: return
         if (marked in 0 until profile.size) addDot(profile.places[2 * marked], profile.places[2 * marked + 1], 0xFFFFFF)
     }
 
-    private fun drawLine(line: List<Double>) {
-        val profile = profile
-        val sight = sight
+    private fun drawArea(analysis: Analysis) {
+        val (longitude, latitude) = analysis.points
+        val isSelected = analysis.id == state.selected
+        val rgb = analysis.rgb
+        val edge = with(analysis.settings) {
+            if (analysis.isTurnable) {
+                SectorForm(longitude, latitude, 0.0, radius, bearing - beamWidth / 2, beamWidth)
+            } else {
+                EllipseForm(longitude, latitude, radius)
+            }
+        }
+        layer.add(Shape(edge, ShapeStyle(rgb, lineWidth = if (isSelected) 3f else 1.5f, fillOpacity = 0f)))
+        if (isSelected && analysis.isTurnable) {
+            val aim = aim(analysis)
+            val middle = LineForm(doubleArrayOf(longitude, latitude, aim[0], aim[1]))
+            layer.add(Shape(middle, ShapeStyle(rgb, lineWidth = 1.5f, dash = LineDash.DASHED), greatCircle = true))
+            addDot(aim[0], aim[1], rgb)
+        }
+        addDot(longitude, latitude, rgb, isSelected)
+    }
+
+    private fun drawLine(analysis: Analysis) {
+        val line = line(analysis)
+        if (line.size >= 4) drawGround(line, outcomes[analysis.id])
+        for (i in line.indices step 2) addDot(line[i], line[i + 1], LINE_RGB, analysis.id == state.selected)
+    }
+
+    private fun drawGround(line: List<Double>, outcome: Outcome?) {
+        val profile = outcome?.profile
+        val sight = outcome?.sight
         // While the pointer moves, the profile can still belong to the place before.
         val isCurrent = profile != null && profile.places.take(2) == line.take(2) && profile.places.takeLast(2) == line.takeLast(2)
         if (profile == null || sight == null || !isCurrent) {
@@ -606,26 +817,29 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         }
     }
 
-    private fun addDot(longitude: Double, latitude: Double, rgb: Int) {
-        layer.add(Shape(PointForm(longitude, latitude), ShapeStyle(rgb, lineWidth = 9f)))
+    private fun addDot(longitude: Double, latitude: Double, rgb: Int, isLarge: Boolean = true) {
+        layer.add(Shape(PointForm(longitude, latitude), ShapeStyle(rgb, lineWidth = if (isLarge) 10f else 7f)))
     }
 
     // The texts.
 
-    /** What came out, or what is missing for it, in short lines. */
+    /** What came out for the selected analysis, or what is missing for it, in short lines. */
     val result: String get() {
-        if (problem.isNotEmpty()) return problem
+        if (refusal.isNotEmpty()) return refusal
         if (terrain.source == null) return terrain.problem.ifEmpty { "Waiting for the terrain" }
-        return when (mode) {
-            SightMode.LINE -> if (state.isProfile) "" else describeSight()
-            SightMode.PROFILE -> if (state.isProfile) describeProfile() else ""
-            SightMode.VIEWSHED, SightMode.ANTENNA -> if (isOwnView) describeView() else ""
+        val analysis = preview ?: selected ?: return ""
+        val outcome = outcomes[analysis.id] ?: return ""
+        if (outcome.problem.isNotEmpty()) return outcome.problem
+        return when (analysis.mode) {
+            SightMode.LINE -> describeSight(outcome)
+            SightMode.PROFILE -> describeProfile(outcome)
+            SightMode.VIEWSHED, SightMode.ANTENNA -> describeView(analysis, outcome)
         }
     }
 
-    private fun describeSight(): String {
-        val profile = profile ?: return ""
-        val sight = sight ?: return "The height of the ground is not known at one of the ends"
+    private fun describeSight(outcome: Outcome): String {
+        val profile = outcome.profile ?: return ""
+        val sight = outcome.sight ?: return "The height of the ground is not known at one of the ends"
         val way = Geodesic.between(profile.places[0], profile.places[1], profile.places[profile.places.size - 2], profile.places.last())
         val answer = when (sight.sight) {
             Sight.VISIBLE -> "Visible"
@@ -642,23 +856,43 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         return lines.joinToString("\n")
     }
 
-    private fun describeProfile(): String {
-        val profile = profile ?: return ""
+    private fun describeProfile(outcome: Outcome): String {
+        val profile = outcome.profile ?: return ""
         val range = profile.range ?: return "No heights are known here"
         return "Length ${length(profile.length)}\nUp ${metres(profile.climb)}, down ${metres(profile.descent)}\n" +
             "Lowest ${metres(range.start)}, highest ${metres(range.endInclusive)}"
     }
 
-    private fun describeView(): String {
-        val name = if (state.isAntenna) "antenna" else "observer"
-        // The answer before can still be about the other kind.
-        val view = view?.takeIf { it.question.isAntenna == state.isAntenna } ?: return "Working"
+    private fun describeView(analysis: Analysis, outcome: Outcome): String {
+        val view = outcome.view ?: return "Working"
+        val name = if (analysis.mode == SightMode.ANTENNA) "antenna" else "observer"
         val viewshed = view.viewshed ?: return "The height of the ground is not known at the $name"
-        val all = PI * viewshed.radius * viewshed.radius * viewshed.beam.width / 360
-        fun percent(area: Double) = "${(area / all * 100).roundToInt()} %"
-        return "${percent(view.seen)} ${if (state.isAntenna) "covered" else "visible"}, ${MeasureUnits.METRIC.area(view.seen)}\nThe $name stands at ${metres(viewshed.groundHeight)}" +
-            // The edge of the circle cuts through cells, which is not worth a line.
-            if (view.unknown > all * 0.02) "\nNot known for ${percent(view.unknown)}, because heights are missing" else ""
+        // The edge of the circle cuts through cells, which is not worth a line.
+        val unknown = view.unknown / wholeArea(view)
+        return "${percent(analysis, view)}, ${MeasureUnits.METRIC.area(view.seen)}\nThe $name stands at ${metres(viewshed.groundHeight)}" +
+            if (unknown > 0.02) "\nNot known for ${(unknown * 100).roundToInt()} %, because heights are missing" else ""
+    }
+
+    private fun wholeArea(view: ViewAnswer) = with(view.question) { PI * radius * radius * beam.width / 360 }
+
+    private fun percent(analysis: Analysis, view: ViewAnswer) =
+        "${(view.seen / wholeArea(view) * 100).roundToInt()} % ${if (analysis.mode == SightMode.ANTENNA) "covered" else "visible"}"
+
+    /** The result in a few words, for a list. */
+    private fun summary(analysis: Analysis): String {
+        val outcome = outcomes[analysis.id] ?: return "working"
+        if (outcome.problem.isNotEmpty()) return "failed"
+        if (analysis.mode.isArea) {
+            val view = outcome.view ?: return "working"
+            return if (view.viewshed == null) "not known" else percent(analysis, view)
+        }
+        val profile = outcome.profile ?: return "working"
+        if (analysis.mode == SightMode.PROFILE) return length(profile.length)
+        return when (outcome.sight?.sight) {
+            Sight.VISIBLE -> "visible"
+            Sight.HIDDEN -> "hidden"
+            else -> "not known"
+        }
     }
 
     private fun length(metres: Double) = MeasureUnits.METRIC.length(metres)
@@ -682,11 +916,15 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
     }
 
     /** Everything the page shows about the tool, as JSON. */
-    fun describe(): String =
-        """{"mode":"${mode.name}","observer":$observerHeight,"target":$targetHeight,"radius":${radius / 1000},"radar":$isRadar,""" +
+    fun describe(): String {
+        val analyses = state.analyses.joinToString(",", "[", "]") {
+            """{"name":"${it.name}","summary":"${summary(it)}","color":"#${it.rgb.toString(16).padStart(6, '0')}"}"""
+        }
+        return """{"mode":"${mode.name}","observer":$observerHeight,"target":$targetHeight,"radius":${radius / 1000},"radar":$isRadar,""" +
             """"fixed":$isFixed,"bearing":$bearing,"width":$beamWidth,"lowest":$lowestAngle,"highest":$highestAngle,""" +
-            """"canUndo":$canUndo,"canRedo":$canRedo,"isEmpty":$isEmpty,"isDrawing":${!state.isFinished},""" +
+            """"canUndo":$canUndo,"canRedo":$canRedo,"analyses":$analyses,"selected":$selectedIndex,"follows":$followsPointer,"isDrawing":${!state.isFinished},""" +
             """"revision":$revision,"result":"${result.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}"}"""
+    }
 
     /** The chart of the [profile] as JSON, or an empty text. Unknown heights are null. */
     fun describeChart(width: Int): String {
@@ -710,8 +948,21 @@ class Sighting(private val scene: MapScene, private val terrain: Terrain, privat
         const val UNKNOWN_RGB = 0xB4CBD6
         const val LINE_RGB = 0xFFD166
 
-        private const val OBSERVER = -2
-        private const val AIM = -3
+        /** Each area gets the first colour that the fewest others have. */
+        private val AREA_COLORS = intArrayOf(0x3DDC97, 0x5CB3FF, 0xFF8AE2, 0xFFA64D, 0xB79CFF, 0x4FE0E8)
+
+        /** A large viewshed takes up to 72 MB. */
+        private const val MAX_ANALYSES = 20
+        private const val AIM = -2
+
+        /** The id of the area below the pointer. */
+        private const val PREVIEW = 0
+
+        /** About 10 ms of work on the desktop. */
+        private const val QUICK_CELLS = 150
+
+        /** After this time without a movement, the full answer is worth the work. */
+        private val REST = 150.milliseconds
         private const val CLICK_PIXELS = 5
         private const val MAX_UNDO = 100
         private const val MAX_LINE_POINTS = 500
