@@ -1,0 +1,140 @@
+name: Publish releases
+
+# Publishes each version of releases/versions.txt that has no release on GitHub yet, with its notes from releases/ and
+# its desktop programs. A pull request only builds the programs. Merging it publishes.
+# The tag of the version, such as v0.4.0, must exist. There is no Mac program yet.
+on:
+  push:
+    branches: [main]
+    paths: [releases/**]
+  pull_request:
+    paths: [releases/**, .github/workflows/release.yml, THIRD-PARTY-NOTICES.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      versions: ${{ steps.find.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          while read -r version commit; do
+            grep -qx "v$version" <<< "$released" && continue
+            test -s "releases/$version.md"
+            jq -n --arg version "$version" --arg commit "$commit" '$ARGS.named'
+          done < releases/versions.txt | jq -cs . > versions.json
+          cat versions.json
+          echo "versions=$(cat versions.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: find
+    if: needs.find.outputs.versions != '[]'
+    strategy:
+      matrix:
+        version: ${{ fromJSON(needs.find.outputs.versions) }}
+        system: [windows, linux]
+    runs-on: ${{ matrix.system == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ matrix.version.version }}
+      SYSTEM: ${{ matrix.system }}
+    steps:
+      # The license and the notices come from here, because older commits don't have them.
+      - uses: actions/checkout@v7
+        with:
+          path: current
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.version.commit }}
+          path: version
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew --console=plain :prototype-desktop:app
+        working-directory: version
+      - name: Add the license and the notices
+        run: |
+          # The only folder there. Its name has changed between versions.
+          cd version/prototype-desktop/build/apps
+          for app in */; do echo "APP=${app%/}" >> "$GITHUB_ENV"; done
+          cp "$GITHUB_WORKSPACE/current/LICENSE.md" "$GITHUB_WORKSPACE/current/THIRD-PARTY-NOTICES.txt" "$app"
+          ls "$app"
+          find "$app" -name release -exec cat {} +
+          test -d "$(find "$app" -type d -name legal)"
+      # A runner has no real graphics card, so the numbers mean nothing. This only shows that the program works.
+      - name: Try the Linux program
+        if: runner.os == 'Linux'
+        working-directory: version/prototype-desktop/build/apps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null
+          timeout 180 xvfb-run -a -s "-screen 0 1600x1000x24" "$APP/bin/$APP" --benchmark --quick 2>&1 | tee report.txt
+          grep -q "^8  " report.txt
+      - name: Try the Windows program
+        if: runner.os == 'Windows'
+        working-directory: version/prototype-desktop/build/apps
+        run: |
+          timeout 180 "$APP/$APP.exe" --benchmark --quick 2>&1 | tee report.txt || true
+          # These runners have no OpenGL driver. Any other problem still fails.
+          grep -q "^8  " report.txt || {
+            grep -q "Exception while creating the OpenGL context" report.txt
+            echo "::warning::This Windows runner has no OpenGL driver, so the program was only built"
+          }
+      - name: Pack
+        run: |
+          mkdir packed && cd version/prototype-desktop/build/apps
+          out="$GITHUB_WORKSPACE/packed/aob-gis-$VERSION-$SYSTEM"
+          case "$RUNNER_OS" in
+            Windows) 7z a -bso0 "$out.zip" "$APP" ;;
+            Linux) tar czf "$out.tar.gz" "$APP" ;;
+          esac
+          ls -l "$GITHUB_WORKSPACE/packed"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.version.version }}-${{ matrix.system }}
+          path: packed/*
+
+  publish:
+    needs: [find, build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    strategy:
+      # In their order, so that the last one is the latest.
+      max-parallel: 1
+      matrix:
+        version: ${{ fromJSON(needs.find.outputs.versions) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ matrix.version.version }}
+      COMMIT: ${{ matrix.version.commit }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ matrix.version.version }}-*
+          merge-multiple: true
+          path: packed
+      - name: Check that the tag is on the right commit
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$COMMIT"
+      - run: |
+          sha256sum packed/*
+          gh release create "v$VERSION" packed/* --verify-tag --title "The AoB's GIS ${VERSION%.0}" --notes-file "releases/$VERSION.md"
