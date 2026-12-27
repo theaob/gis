@@ -27,6 +27,7 @@ internal val lastDraw get() = demo.nowMillis
 private val terrainFiles = ArrayList<Pair<String, BlobSource>>()
 
 private fun now(): Double = js("performance.now()")
+private fun timeOfDay(): String = js("new Date().toTimeString().slice(0, 8)")
 private fun devicePixelRatio(): Double = js("window.devicePixelRatio || 1")
 
 /** @param gl a `WebGL2RenderingContext`. */
@@ -55,11 +56,20 @@ fun frame(time: Double, width: Int, height: Int, pixelRatio: Double) {
     demo.services.update(started.toInt())
     demo.charts.update(started.toInt())
     if (running != null) running.frameStarted(started, interval) else demo.stats.intervals.add(interval)
+    val updated = now()
     longRun?.frameStarted(interval)
+    val fed = now()
     demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
     demo.nowMillis = started.toInt()
+    val drawn = now()
     renderer.draw(lastDraw, demo.itemSize(pixelRatio.toFloat()), demo.iconScale())
-    val work = now() - started
+    val finished = now()
+    longRun?.times?.let {
+        it[LongRun.Part.UPDATE.ordinal] = updated - started
+        it[LongRun.Part.FEED.ordinal] = drawn - fed
+        it[LongRun.Part.DRAW.ordinal] = finished - drawn
+    }
+    val work = finished - started
     if (running != null) running.frameFinished(work) else demo.stats.work.add(work)
     running?.report?.let {
         lastReport = it
@@ -344,7 +354,7 @@ fun benchmarkProgress(): String = benchmark?.progress.orEmpty()
 /** Starts the test that runs for hours. See [LongRun]. */
 @JsExport
 fun startLongRun(name: String, minutes: Double) {
-    longRun = LongRun(demo, name, minutes, demo.itemCount)
+    longRun = LongRun(demo, name, minutes, demo.itemCount, ::timeOfDay)
 }
 
 /** True when the page has to clean up the memory, measure it and call [addLongRunReading]. */

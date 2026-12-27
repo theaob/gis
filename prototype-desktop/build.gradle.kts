@@ -67,6 +67,7 @@ tasks.register<JavaExec>("longTest") {
     classpath(compilation.output.allOutputs, compilation.runtimeDependencyFiles, webJar)
     mainClass = mainName
     args("--long-test")
+    jvmArgs("-XX:NativeMemoryTracking=summary")
     // More options, such as -Poptions="--minutes=30 --only=browser".
     providers.gradleProperty("options").orNull?.let { args(it.split(' ')) }
 }
@@ -101,14 +102,14 @@ tasks.register<Exec>("app") {
     val longTest = layout.buildDirectory.file("long-test.properties").get().asFile
     doFirst {
         app.deleteRecursively()
-        longTest.writeText("arguments=--long-test\nicon=${icon.invariantSeparatorsPath}\n")
+        longTest.writeText("arguments=--long-test\njava-options=-XX:NativeMemoryTracking=summary\nicon=${icon.invariantSeparatorsPath}\n")
     }
     val jpackage = File(System.getProperty("java.home"), "bin/jpackage${if (system == "windows") ".exe" else ""}")
     commandLine(
         listOf(
             jpackage.path, "--type", "app-image", "--name", title, "--app-version", "1.0.0", "--icon", icon.path,
             "--input", input.path, "--dest", apps.path, "--main-jar", jar, "--main-class", mainName,
-            "--add-modules", "java.desktop,java.logging,java.management,java.net.http,java.prefs,java.sql,jdk.crypto.ec,jdk.httpserver,jdk.unsupported",
+            "--add-modules", "java.desktop,java.logging,java.management,java.net.http,java.prefs,java.sql,jdk.crypto.ec,jdk.httpserver,jdk.management,jdk.unsupported",
             "--add-launcher", "$title 8-hour test=${longTest.path}",
             "--jlink-options", "--strip-debug --no-header-files --no-man-pages --compress zip-6",
         ),

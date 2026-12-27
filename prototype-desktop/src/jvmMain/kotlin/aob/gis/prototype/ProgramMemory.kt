@@ -5,6 +5,7 @@ import org.lwjgl.system.JNI
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.util.concurrent.TimeUnit
+import javax.management.ObjectName
 
 /** How much memory programs use, as the system counts it. */
 internal object ProgramMemory {
@@ -19,6 +20,22 @@ internal object ProgramMemory {
     /** Bytes of this program outside of the Java heap, such as those of the graphics driver. */
     fun outsideHeap(): Long =
         ofPrograms(listOf(ProcessHandle.current().pid())) - java.heapMemoryUsage.committed
+
+    /**
+     * Bytes that Java itself uses outside of its heap. The rest belongs to the graphics driver and the system.
+     * It needs `-XX:NativeMemoryTracking=summary`, which the packed program has. Without it, this is only a part.
+     */
+    fun ofJava(): Long {
+        val summary = runCatching {
+            ManagementFactory.getPlatformMBeanServer().invoke(
+                ObjectName("com.sun.management:type=DiagnosticCommand"), "vmNativeMemory",
+                arrayOf(arrayOf("summary", "scale=KB")), arrayOf(Array<String>::class.java.name),
+            ) as String
+        }.getOrDefault("")
+        val total = Regex("Total:.*committed=(\\d+)KB").find(summary)
+        return if (total == null) java.nonHeapMemoryUsage.committed
+        else total.groupValues[1].toLong() * 1024 - java.heapMemoryUsage.committed
+    }
 
     /** Bytes of a program and all programs that it has started. */
     fun ofFamily(program: ProcessHandle): Long =

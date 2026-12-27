@@ -18,7 +18,7 @@ class LongRunTest {
         onReading: (Demo, LongRun) -> Unit = { _, _ -> },
     ): LongRun {
         val demo = Demo(land, itemCount = 300, width = 800, height = 600)
-        val run = LongRun(demo, "A test", minutes, items = 300)
+        val run = LongRun(demo, "A test", minutes, items = 300) { "12:34:56" }
         var now = 0.0
         while (!run.isFinished) {
             run.frameStarted(FRAME_MILLIS)
@@ -71,12 +71,32 @@ class LongRunTest {
     @Test
     fun timeWithoutFramesDoesNotCount() {
         val demo = Demo(land, itemCount = 300, width = 800, height = 600)
-        val run = LongRun(demo, "A test", 14.0, items = 300)
+        val run = LongRun(demo, "A test", 14.0, items = 300) { "12:34:56" }
         run.frameStarted(FRAME_MILLIS)
         run.frameStarted(3_600_000.0)
         assertFalse(run.wantsReading)
         assertContains(run.report(), "NOT FINISHED")
         assertContains(run.report(), "1, 1 h 0 min in all")
+    }
+
+    @Test
+    fun theReportTellsWhatTheMapDidInSlowFrames() {
+        val demo = Demo(land, itemCount = 300, width = 800, height = 600)
+        val run = LongRun(demo, "A test", 14.0, items = 300) { "12:34:56" }
+        repeat(121) { run.frameStarted(FRAME_MILLIS) }
+        run.addReading(5e7, 4e8, listOf("Textures" to 7.0))
+        run.frameStarted(FRAME_MILLIS)
+        repeat(4200) { run.frameStarted(10.0) }
+        // The step at 42 seconds has run. Now a frame ends that took long to draw.
+        run.times[LongRun.Part.DRAW.ordinal] = 300.0
+        run.frameStarted(500.0)
+        val lines = run.report().lines()
+        val slow = lines.single { it.startsWith("Shapes appear") }.trim().split(Regex(" {2,}"))
+        assertEquals(listOf("Shapes appear", "1", "500.0"), slow.take(3))
+        assertContains(slow, "12:34:56")
+        assertContains(slow, "300.0")
+        assertTrue(lines.any { it.startsWith("Loading") })
+        assertContains(lines.first { "Textures" in it }, "Updates")
     }
 
     private companion object {
