@@ -1,7 +1,13 @@
 package aob.gis.prototype
 
+import org.lwjgl.opengl.GL33C.glIsBuffer
+import org.lwjgl.opengl.GL33C.glIsTexture
 import java.io.File
 import java.io.IOException
+import java.lang.management.ManagementFactory
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import kotlin.system.exitProcess
 
 /**
@@ -30,6 +36,11 @@ internal class LongTest private constructor(private val args: Array<String>) {
     private var run: LongRun? = null
     private var shownProgress = ""
     private val hereFile = reportFile("long test, desktop")
+
+    private val cleaners = ManagementFactory.getGarbageCollectorMXBeans()
+    private val threads = ManagementFactory.getThreadMXBean()
+    private var lastCleaned = 0L
+    private var lastComputed = 0L
 
     private fun option(name: String) = args.firstOrNull { it.startsWith("--$name=") }?.substringAfter('=')
 
@@ -105,22 +116,42 @@ internal class LongTest private constructor(private val args: Array<String>) {
         if (!runsHere) return
         val run = run ?: start(demo, graphics())
         if (run.isFinished) return
+        val cleaned = cleaners.sumOf { it.collectionTime }
+        val computed = if (threads.isCurrentThreadCpuTimeSupported) threads.currentThreadCpuTime else 0L
+        spent(LongRun.Part.CLEAN_UP, (cleaned - lastCleaned).toDouble())
+        spent(LongRun.Part.PROCESSOR, (computed - lastComputed) / 1e6)
+        lastCleaned = cleaned
+        lastComputed = computed
         run.frameStarted(intervalMillis)
         if (run.progress != shownProgress) {
             shownProgress = run.progress
             showProgress(shownProgress)
         }
         if (!run.wantsReading) return
-        run.addReading(ProgramMemory.cleanedHeap().toDouble(), ProgramMemory.outsideHeap().toDouble())
+        run.addReading(
+            ProgramMemory.cleanedHeap().toDouble(), ProgramMemory.outsideHeap().toDouble(),
+            listOf("Java, MB" to ProgramMemory.ofJava() / 1e6, "Textures" to countTextures(), "Buffers" to countBuffers()),
+        )
         save(HERE, hereFile, run.report(), run.isFinished)
         if (run.isFinished) showProgress(run.progress)
     }
+
+    /** Call it during a frame, after [frameStarted]. */
+    fun spent(part: LongRun.Part, millis: Double) {
+        run?.times?.set(part.ordinal, millis)
+    }
+
+    // Names of removed ones are given out again, so a leak shows even if there are more than these.
+    private fun countTextures() = (1..MOST_NAMES).count(::glIsTexture).toDouble()
+    private fun countBuffers() = (1..MOST_NAMES).count(::glIsBuffer).toDouble()
 
     private fun start(demo: Demo, graphics: String): LongRun {
         // Loads it. The test shows it later.
         demo.chooseTerrain(TerrainLook.RELIEF)
         demo.terrain.look = TerrainLook.HIDDEN
-        return LongRun(demo, describeSurface("OpenGL", graphics), minutes, items).also { run = it }
+        return LongRun(demo, describeSurface("OpenGL", graphics), minutes, items) {
+            LocalTime.now().truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_LOCAL_TIME)
+        }.also { run = it }
     }
 
     companion object {
@@ -129,6 +160,7 @@ internal class LongTest private constructor(private val args: Array<String>) {
 
         /** Shorter than the shortest time after which Windows switches off the screen. */
         private const val AWAKE_MILLIS = 30_000L
+        private const val MOST_NAMES = 10_000
         private const val NOT_FINISHED = "NOT FINISHED"
         private const val GROWS = "MEMORY GROWS"
 

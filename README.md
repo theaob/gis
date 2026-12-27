@@ -91,6 +91,9 @@ in Edge or Chrome, and tests both at the same time.
   computer awake. Time in which the map could not draw does not count.
 - Each map has a report in the same folder as [the drawing speed](#measure-the-drawing-speed). It is saved every two
   minutes, says itself whether the test is complete, and opens at the end.
+- It lists the frames that took more than 100 ms: what the simulated operator had done just before, the time on the
+  clock, and which work the time went to. For the desktop it also tells how fast the memory of the program still rises,
+  and how much of it belongs to Java. The rest belongs to the graphics driver and the system.
 - `-Poptions="--minutes=30 --items=5000 --only=browser"` makes the test shorter or easier, or leaves out one of the maps.
 - The workflow **Long test** runs it on GitHub's machines for up to 5.5 hours, with 5,000 symbols because
   they have no graphics card.

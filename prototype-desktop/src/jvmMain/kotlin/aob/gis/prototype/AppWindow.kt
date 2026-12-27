@@ -329,13 +329,21 @@ private class MapCanvas(
         } else if (!interval.isNaN()) {
             demo.stats.intervals.add(interval)
         }
+        val updated = clock.millis()
         longTest?.frameStarted(demo, ::describeCard, interval, showProgress)
+        longTest?.spent(LongRun.Part.UPDATE, updated - started)
+        val fed = clock.millis()
         demo.feed.advance(started, SimulatedFeed.LONGEST_MILLIS)
         demo.nowMillis = started.toInt()
+        val drawn = clock.millis()
+        longTest?.spent(LongRun.Part.FEED, drawn - fed)
         checkNotNull(renderer).draw(started.toInt(), demo.itemSize(pixelRatio), demo.iconScale())
-        val work = clock.millis() - started
+        val finished = clock.millis()
+        longTest?.spent(LongRun.Part.DRAW, finished - drawn)
+        val work = finished - started
         if (running != null) running.frameFinished(work) else demo.stats.work.add(work)
         swapBuffers()
+        longTest?.spent(LongRun.Part.SHOW, clock.millis() - finished)
         if (running != null) {
             onProgress(running)
         } else if (started - lastStatus > 1000 && demo.stats.intervals.size > 0) {
@@ -345,7 +353,9 @@ private class MapCanvas(
             showSpeed(rate, demo.stats.work.percentile(0.5))
             demo.stats.clear()
         }
+        val listed = clock.millis()
         afterFrame()
+        longTest?.spent(LongRun.Part.LIST, clock.millis() - listed)
     }
 
     private companion object {
