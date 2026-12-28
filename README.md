@@ -34,7 +34,7 @@ and L goes from the labels that fit to all labels and to none. **Labels** in the
 **Debug** changes the number of symbols and how often each one is updated, while the map is running. On
 the desktop, `+` and `-` also change the number, and `.` and `,` the update rate.
 
-**Item list** shows or hides the list of all items next to the map. Click any column
+**Item list** opens and closes the list of all items next to the map. It is closed at the start. Click any column
 title to sort by that column, click again to reverse it, and drag it to move the column. **Filters** opens a drawer with a filter for each column, for
 example `hos` or `> 400`, and **Columns** chooses which ones are shown. Click a row to highlight its item
 on the map, or double-click it to centre the map there. Clicking a symbol on the map finds it in the list.
