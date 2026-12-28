@@ -33,6 +33,10 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
     private val buffers = ArrayList<Buffer>()
     private val textures = ArrayList<Texture>()
 
+    init {
+        useFirstVertex(gl)
+    }
+
     override fun createPipeline(
         vertexShader: String,
         fragmentShader: String,
@@ -190,6 +194,17 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         const val KEEP_GROUP_FRAMES = 300
     }
 }
+
+/**
+ * Browsers on Apple devices imitate how OpenGL picks the corner for `flat` values, which is slow. Ours are the
+ * same at all corners, so any will do. See https://bugs.webkit.org/show_bug.cgi?id=246335
+ */
+private fun useFirstVertex(gl: JsAny): Unit = js(
+    """{
+    const extension = gl.getExtension("WEBGL_provoking_vertex");
+    if (extension) extension.provokingVertexWEBGL(extension.FIRST_VERTEX_CONVENTION_WEBGL);
+}""",
+)
 
 private fun linkProgram(gl: JsAny, vertexShader: String, fragmentShader: String): JsAny = js(
     """{
