@@ -89,7 +89,7 @@ public class MapRenderer(
         device.writeBuffer(it, IntArray(1), 0, 1)
     }
     private val lineBuffers = IntArray(scene.lines.size) { device.createBuffer(flat.line) }
-    private val lineVersions = IntArray(scene.lines.size)
+    private val visibleLines = scene.lines.map(::VisibleLines)
     private val itemBuffer = device.createBuffer(flat.item)
     private val quadBuffer = device.createBuffer(quadPipeline)
     private val outlineBuffer = device.createBuffer(quadPipeline)
@@ -225,7 +225,8 @@ public class MapRenderer(
         floats[9] = (layer.rgb shr 8 and 0xFF) / 255f
         floats[10] = (layer.rgb and 0xFF) / 255f
         floats[11] = 1f
-        device.draw(pipelines.line, lineBuffers[scene.lines.indexOf(layer)], layer.segmentCount, ints, floats)
+        val place = scene.lines.indexOf(layer)
+        device.draw(pipelines.line, lineBuffers[place], visibleLines[place].count, ints, floats)
     }
 
     /** Draws the items with their heading lines, groups and labels. */
@@ -380,11 +381,10 @@ public class MapRenderer(
 
     private fun uploadLines() {
         for (i in scene.lines.indices) {
-            val layer = scene.lines[i]
-            if (lineVersions[i] == layer.version) continue
-            device.resizeBuffer(lineBuffers[i], layer.segmentCount * 4)
-            device.writeBuffer(lineBuffers[i], layer.segments, 0, layer.segmentCount * 4)
-            lineVersions[i] = layer.version
+            // Layers that are not shown can wait.
+            if (!scene.lines[i].isShownAt(scene.view.metresPerPixel)) continue
+            val visible = visibleLines[i]
+            if (visible.refresh(scene.view, scene.grid)) replaceBuffer(lineBuffers[i], visible.segments, visible.count * 4)
         }
     }
 
@@ -948,6 +948,7 @@ ivec2 iconPart(int icon, int part) {
 vec2 iconPlace(vec2 pixel) { return pixel / vec2(textureSize(image, 0)); }
 """
 
+        // Colours are not `flat` here, although all corners have the same: Apple's graphics are very slow with that.
         private val ITEM_VERTEX = """
 layout(location = 0) in ivec2 position;
 layout(location = 1) in vec2 velocity;
@@ -957,7 +958,7 @@ layout(location = 4) in int icon;
 $UNIFORMS
 $PLACES
 $ICONS
-flat out vec4 vertexColor;
+out vec4 vertexColor;
 out vec2 place;
 // An arrowhead that points up: left, tip, notch, right.
 const vec2 SHAPE[4] = vec2[4](vec2(-0.4, -0.5), vec2(0.0, 0.5), vec2(0.0, -0.25), vec2(0.4, -0.5));
@@ -1004,7 +1005,7 @@ layout(location = 4) in int icon;
 $UNIFORMS
 $PLACES
 $ICONS
-flat out vec4 vertexColor;
+out vec4 vertexColor;
 // Pixels back from the tip, and to the side.
 out vec2 place;
 void main() {
@@ -1048,7 +1049,7 @@ void main() {
         /** A thin dark edge keeps the arrow visible on any background. */
         private const val HEADING_FRAGMENT = """
 $UNIFORMS
-flat in vec4 vertexColor;
+in vec4 vertexColor;
 in vec2 place;
 out vec4 color;
 void main() {
@@ -1072,7 +1073,7 @@ layout(location = 3) in int icon;
 layout(location = 4) in vec4 quadColor;
 $UNIFORMS
 $ICONS
-flat out vec4 vertexColor;
+out vec4 vertexColor;
 out vec2 place;
 void main() {
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
@@ -1084,7 +1085,7 @@ void main() {
 """
 
         private const val ITEM_FRAGMENT = """
-flat in vec4 vertexColor;
+in vec4 vertexColor;
 in vec2 place;
 uniform sampler2D image;
 out vec4 color;
