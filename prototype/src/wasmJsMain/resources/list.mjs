@@ -454,7 +454,6 @@ export function createList(map, panel, button) {
   const saved = store.get("columns");
   if (saved) map.setListLayout(saved);
   applyLayout();
-  setOpen(innerWidth > 1000);
 
   return {
     /** Highlights an item that was clicked on the map, and shows its row. */

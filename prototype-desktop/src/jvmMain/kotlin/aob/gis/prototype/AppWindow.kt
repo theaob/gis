@@ -108,6 +108,11 @@ private fun open(args: Array<String>) {
             split.revalidate()
         }
     })
+    // Closed at the start, so that the map has all the room. The long test tests the list too.
+    if (longTest == null) {
+        list.isVisible = false
+        split.dividerSize = 0
+    }
     val startMeasuring = start@{
         if (longTest != null) return@start
         // One window at a time, so that the graphics card has nothing else to do.

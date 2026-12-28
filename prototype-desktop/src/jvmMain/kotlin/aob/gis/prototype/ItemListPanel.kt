@@ -250,7 +250,7 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
     var isPaused = false
 
     private fun tick() {
-        if (isPaused) return
+        if (isPaused || !isVisible) return
         val now = System.currentTimeMillis()
         val isHeld = now - lastPointer < 1000 && table.rowCount > 0
         if (isStale) refresh() else if (now - lastRefresh >= 500 && !isHeld) isRefreshing = true
@@ -259,7 +259,7 @@ internal class ItemListPanel(private val demo: Demo, private val nowMillis: () -
 
     /** Brings live values up to date, a little after each frame of the map. */
     fun continueRefresh() {
-        if (!isRefreshing || isPaused) return
+        if (!isRefreshing || isPaused || !isVisible) return
         val before = grid.rowCount
         if (table.refreshPart(REFRESH_PART)) refreshed(before)
     }
