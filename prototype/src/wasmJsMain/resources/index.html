@@ -90,6 +90,7 @@
   #report p { margin: 0 0 12px; white-space: pre; overflow-x: auto; font: 12px/1.5 ui-monospace, monospace; user-select: text; }
 </style>
 <link rel="stylesheet" href="toolbar.css">
+<link rel="stylesheet" href="about.css">
 <link rel="stylesheet" href="list.css">
 <link rel="stylesheet" href="layers.css">
 <link rel="stylesheet" href="features.css">
@@ -98,7 +99,7 @@
 </head>
 <body>
 <header>
-  <h1>The AoB's GIS</h1>
+  <h1><button id="aboutButton" class="tool" data-tip="About The AoB's GIS" aria-label="About The AoB's GIS" aria-haspopup="dialog"><img src="mark-on-dark.svg" alt=""></button></h1>
   <div class="tool-group" role="group" aria-label="Map">
     <label class="tool" data-tip="Projection"><svg aria-hidden="true"><use href="icons.svg#projection"/></svg><select id="projection" aria-label="Projection" disabled></select></label>
     <button id="globe" class="tool" data-tip="3D globe" aria-label="3D globe" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#globe"/></svg></button>
@@ -137,6 +138,24 @@
   </div>
 </header>
 <p id="tip" aria-hidden="true" hidden></p>
+<dialog id="about" aria-labelledby="aboutName">
+  <header>
+    <img src="mark-on-dark.svg" alt="">
+    <div>
+      <h2 id="aboutName">The AoB's GIS</h2>
+      <p id="aboutVersion"></p>
+    </div>
+  </header>
+  <p>A map for command and control, on the desktop and in the browser, made with a pure Kotlin library.</p>
+  <p>© 2026 Onur Baykal. Free for personal use, study, teaching, academic research and charity work. Commercial and government use, military use included, need written permission first.</p>
+  <ul>
+    <li><a href="https://theaob.github.io/gis/" target="_blank" rel="noopener">Web page</a></li>
+    <li><a href="https://github.com/theaob/gis" target="_blank" rel="noopener">Source code</a></li>
+    <li><a href="https://github.com/theaob/gis/blob/main/LICENSE.md" target="_blank" rel="noopener">License</a></li>
+    <li><a href="https://github.com/theaob/gis/blob/main/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Software and data from others</a></li>
+  </ul>
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
 <main>
   <canvas id="map" aria-label="Map with moving items. Drag to move, scroll or pinch to zoom. Drag a label to move it, click a symbol to change its label."></canvas>
   <div id="left">
@@ -187,6 +206,7 @@
 </main>
 <aside id="list" aria-label="Item list" hidden></aside>
 <script type="module">
+  import { setupAbout } from "./about.mjs";
   import { setupDrawing } from "./drawing.mjs";
   import { setupMeasuring } from "./measuring.mjs";
   import { createCharts } from "./charts.mjs";
@@ -208,6 +228,7 @@
   items = Math.round(items);
 
   setupTips(document.querySelector("header"), element("tip"));
+  setupAbout(element("aboutButton"), element("about"), element("aboutVersion"));
 
   // What stopped the map. Nothing shown later may cover it.
   let failure = "";

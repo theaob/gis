@@ -26,6 +26,7 @@ import javax.swing.JPopupMenu
 import javax.swing.JRadioButtonMenuItem
 import javax.swing.JTextField
 import javax.swing.JToggleButton
+import javax.swing.SwingUtilities
 import javax.swing.Timer
 
 /**
@@ -59,6 +60,11 @@ internal class MapToolBar(
     init {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
         val main = line()
+        main.add(setUp(JButton(LogoIcon(30)), "About The AoB's GIS") {
+            showAbout(SwingUtilities.getWindowAncestor(this))
+            focusMap()
+        })
+        main.addGap()
         main.add(menu("projection", "Projection (1 to 9)", { Demo.PROJECTIONS.map { it.first } }, { demo.projection }) { demo.changeProjection(it) })
         main.add(toggle("globe", "3D globe (W)", { demo.showsGlobe }) { demo.showsGlobe = !demo.showsGlobe })
         main.add(menu("background", "Background (B)", { Background.NAMES }, { Background.NAMES.indexOf(demo.background.name) }) {

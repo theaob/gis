@@ -1,6 +1,5 @@
 /* The toolbar at the top of the page. */
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; padding: 4px 12px; background: #122835; }
-h1 { margin: 0 12px 0 0; font-size: 15px; font-weight: 600; }
 .tool-group { display: flex; gap: 2px; padding: 0 8px; border-left: 1px solid #37596b; }
 .tool { position: relative; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1px solid transparent; }
 .tool:hover { background: #1b3a4b; }
@@ -34,7 +33,6 @@ h1 { margin: 0 12px 0 0; font-size: 15px; font-weight: 600; }
 @media (max-width: 600px) {
   header { padding: 4px; }
   #status { flex-basis: 120px; }
-  h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
   .tool-group { padding: 0 3px; gap: 0; }
   .tool-group:first-of-type { border-left: 0; }
 }
