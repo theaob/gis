@@ -30,9 +30,46 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; paddin
 }
 #tip[hidden] { display: none; }
 
-@media (max-width: 600px) {
-  header { padding: 4px; }
-  #status { flex-basis: 120px; }
-  .tool-group { padding: 0 3px; gap: 0; }
-  .tool-group:first-of-type { border-left: 0; }
+/* Only phones have these. */
+.tool-menu, .tool-name, #speed { display: none; }
+
+/* On a phone, each group is a menu that opens below the bar and shows the names of its tools. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+  header { position: relative; z-index: 5; flex-wrap: nowrap; padding: 4px; }
+  #status { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .tool-menu {
+    position: relative; flex: none; width: 48px; min-height: 44px; padding: 0; border-color: transparent;
+    display: grid; place-content: center; justify-items: center; font-size: 12px; line-height: 16px;
+  }
+  .tool-menu svg {
+    width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round;
+  }
+  .tool-menu[aria-expanded=true] { background: #cfe9f5; color: #0b1a24; }
+  /* A dot says that a tool or a panel of the closed menu is in use. */
+  .tool-menu:has(+ .tool-group [aria-pressed=true]:not(#globe, #headings, #group))::after {
+    content: ""; position: absolute; right: 6px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: #ffd166;
+  }
+
+  .tool-group { display: none; }
+  .tool-menu[aria-expanded=true] + .tool-group {
+    position: absolute; left: 0; right: 0; top: 100%; max-height: calc(100dvh - 52px); overflow-y: auto;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px; padding: 8px;
+    background: #122835; border: 0; border-top: 1px solid #37596b; box-shadow: 0 8px 16px #0008;
+  }
+  .tool {
+    width: auto; height: auto; min-height: 48px; padding: 4px 10px;
+    grid-template-columns: 22px minmax(0, 1fr); gap: 10px; text-align: left; line-height: 1.25;
+  }
+  .tool-name { display: block; justify-self: stretch; font-size: 14px; }
+  .tool-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #b4cbd6; }
+
+  #speed {
+    flex: 1; min-width: 0; margin: 0; padding: 0 8px; display: grid; text-align: right;
+    font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: #b4cbd6;
+  }
+  #speed[hidden] { display: none; }
+  #speed b { font-size: 16px; line-height: 20px; color: #e4eff4; }
+  #speed b:empty { display: none; }
+  /* The progress of the benchmark takes three lines, and the map must keep its size meanwhile. */
+  #speed b:empty + span { line-height: 14px; }
 }
