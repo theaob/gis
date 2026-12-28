@@ -98,11 +98,14 @@ tasks.register<Exec>("app") {
     inputs.dir(input)
     inputs.file(icon)
     outputs.dir(app)
-    // A second program next to the first one.
-    val longTest = layout.buildDirectory.file("long-test.properties").get().asFile
+    // More programs next to the first one.
+    val tests = mapOf("8-hour test" to "--long-test", "memory comparison" to "--compare-memory")
+    val properties = tests.mapValues { layout.buildDirectory.file("${it.key}.properties").get().asFile }
     doFirst {
         app.deleteRecursively()
-        longTest.writeText("arguments=--long-test\njava-options=-XX:NativeMemoryTracking=summary\nicon=${icon.invariantSeparatorsPath}\n")
+        for ((name, file) in properties) {
+            file.writeText("arguments=${tests[name]}\njava-options=-XX:NativeMemoryTracking=summary\nicon=${icon.invariantSeparatorsPath}\n")
+        }
     }
     val jpackage = File(System.getProperty("java.home"), "bin/jpackage${if (system == "windows") ".exe" else ""}")
     commandLine(
@@ -110,8 +113,7 @@ tasks.register<Exec>("app") {
             jpackage.path, "--type", "app-image", "--name", title, "--app-version", "1.0.0", "--icon", icon.path,
             "--input", input.path, "--dest", apps.path, "--main-jar", jar, "--main-class", mainName,
             "--add-modules", "java.desktop,java.logging,java.management,java.net.http,java.prefs,java.sql,jdk.crypto.ec,jdk.httpserver,jdk.management,jdk.unsupported",
-            "--add-launcher", "$title 8-hour test=${longTest.path}",
             "--jlink-options", "--strip-debug --no-header-files --no-man-pages --compress zip-6",
-        ),
+        ) + properties.flatMap { (name, file) -> listOf("--add-launcher", "$title $name=${file.path}") },
     )
 }

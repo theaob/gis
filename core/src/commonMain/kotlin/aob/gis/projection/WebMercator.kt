@@ -1,12 +1,12 @@
 package aob.gis.projection
 
 import aob.gis.geometry.Bounds
-import kotlin.math.PI
+import aob.gis.math.fastTan
 import kotlin.math.abs
 import kotlin.math.asinh
 import kotlin.math.atan
+import kotlin.math.PI
 import kotlin.math.sinh
-import kotlin.math.tan
 
 /** Web Mercator (EPSG:3857), the projection of most web map tiles. It cannot show the poles. */
 public object WebMercator : Projection {
@@ -33,7 +33,7 @@ public object WebMercator : Projection {
             val at = 2 * (targetOffset + i)
             if (abs(latitude) <= MAX_LATITUDE) {
                 target[at] = Wgs84.A * DEGREES_TO_RADIANS * longitude
-                target[at + 1] = Wgs84.A * asinh(tan(latitude * DEGREES_TO_RADIANS))
+                target[at + 1] = Wgs84.A * asinh(fastTan(latitude * DEGREES_TO_RADIANS))
             } else {
                 target[at] = Double.NaN
                 target[at + 1] = Double.NaN

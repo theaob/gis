@@ -1,5 +1,7 @@
 package aob.gis.projection
 
+import aob.gis.math.fastCos
+import aob.gis.math.fastSin
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -92,7 +94,7 @@ public object Geodesic {
     /**
      * Writes how far a place lies to the east and to the north of a fixed one into [target], along the
      * shortest way: the sine and the cosine of its bearing, times its distance. The result is `NaN` if
-     * there is no such latitude, or if the places are on nearly opposite sides of the earth.
+     * there is no such latitude, or if the place is clearly farther away than [maxDistance].
      *
      * It is [between] without creating objects, for whole maps.
      *
@@ -100,19 +102,30 @@ public object Geodesic {
      * @param longitudeDifference in degrees, from the fixed place.
      */
     internal fun offset(
-        sinU1: Double, cosU1: Double, longitudeDifference: Double, latitude: Double, target: DoubleArray, at: Int,
+        sinU1: Double, cosU1: Double, longitudeDifference: Double, latitude: Double, maxDistance: Double,
+        target: DoubleArray, at: Int,
     ) {
         target[at] = Double.NaN
         target[at + 1] = Double.NaN
         if (!(abs(latitude) <= 90.0)) return
         val difference = (longitudeDifference - 360.0 * round(longitudeDifference / 360.0)) * DEGREES_TO_RADIANS
-        val tanU2 = (1.0 - Wgs84.F) * tan(latitude * DEGREES_TO_RADIANS)
-        val cosU2 = 1.0 / sqrt(1.0 + tanU2 * tanU2)
-        val sinU2 = tanU2 * cosU2
-        var lambda = difference
+        val up = (1.0 - Wgs84.F) * fastSin(latitude * DEGREES_TO_RADIANS)
+        val out = fastCos(latitude * DEGREES_TO_RADIANS)
+        val length2 = 1.0 / sqrt(up * up + out * out)
+        val cosU2 = out * length2
+        val sinU2 = up * length2
+        val sinDifference = fastSin(difference)
+        val cosDifference = fastCos(difference)
+        // What the longitude on the auxiliary sphere has more than on the earth, and what the last round made of it.
+        var shift = 0.0
+        var lastShift = 0.0
+        var lastNext = 0.0
+        var sinLambda = sinDifference
+        var cosLambda = cosDifference
+        var sigma = 0.0
+        var lastSin = 0.0
+        var lastCos = 0.0
         for (round in 0 until MAX_OFFSET_ROUNDS) {
-            val sinLambda = sin(lambda)
-            val cosLambda = cos(lambda)
             val east = cosU2 * sinLambda
             val north = cosU1 * sinU2 - sinU1 * cosU2 * cosLambda
             val sinSigma = sqrt(east * east + north * north)
@@ -123,20 +136,51 @@ public object Geodesic {
                 target[at + 1] = 0.0
                 return
             }
-            val sigma = atan2(sinSigma, cosSigma)
+            if (round == 0) {
+                sigma = atan2(sinSigma, cosSigma)
+                // The ellipsoid changes a distance by less than 1 %.
+                if (sigma * B > 1.01 * maxDistance) return
+            } else {
+                // The angle has hardly changed, so the change is easier to find than the angle.
+                sigma += smallArcSine(sinSigma * lastCos - cosSigma * lastSin)
+            }
+            lastSin = sinSigma
+            lastCos = cosSigma
             val sinAlpha = cosU1 * east / sinSigma
             val cos2Alpha = 1.0 - sinAlpha * sinAlpha
             val cos2Middle = if (cos2Alpha < 1e-15) 0.0 else cosSigma - 2.0 * sinU1 * sinU2 / cos2Alpha
-            val next = difference + longitudeCorrection(sinAlpha, cos2Alpha, sigma, sinSigma, cosSigma, cos2Middle)
-            val isDone = abs(next - lambda) < 1e-12
-            lambda = next
-            if (!isDone) continue
-            val square = cos2Alpha * SECOND_ECCENTRICITY_2
-            val length = B * seriesA(square) * (sigma - correction(seriesB(square), sinSigma, cosSigma, cos2Middle))
-            target[at] = length * east / sinSigma
-            target[at + 1] = length * north / sinSigma
-            return
+            val next = longitudeCorrection(sinAlpha, cos2Alpha, sigma, sinSigma, cosSigma, cos2Middle)
+            // Newton's method, with the slope between the last two rounds.
+            val slope = if (round == 0) 0.0 else (next - lastNext) / (shift - lastShift)
+            val change = (next - shift) / (1.0 - slope)
+            if (abs(change) < 1e-10) {
+                // So little that all angles follow it in a straight line.
+                val eastNow = east + cosU2 * cosLambda * change
+                val northNow = north + sinU1 * cosU2 * sinLambda * change
+                val square = cos2Alpha * SECOND_ECCENTRICITY_2
+                val length = B * seriesA(square) *
+                    (sigma + sinAlpha * change - correction(seriesB(square), sinSigma, cosSigma, cos2Middle))
+                val scale = length / sqrt(eastNow * eastNow + northNow * northNow)
+                target[at] = scale * eastNow
+                target[at + 1] = scale * northNow
+                return
+            }
+            lastShift = shift
+            lastNext = next
+            shift += change
+            // The shift is a hundredth of a radian at most, which needs only a few terms.
+            val shift2 = shift * shift
+            val sinShift = shift * (1.0 - shift2 / 6.0 * (1.0 - shift2 / 20.0))
+            val cosShift = 1.0 - shift2 / 2.0 * (1.0 - shift2 / 12.0 * (1.0 - shift2 / 30.0))
+            sinLambda = sinDifference * cosShift + cosDifference * sinShift
+            cosLambda = cosDifference * cosShift - sinDifference * sinShift
         }
+    }
+
+    /** The arc sine of a number that is close to 0. */
+    private fun smallArcSine(x: Double): Double {
+        val z = x * x
+        return x * (1.0 + z * (1.0 / 6 + z * (3.0 / 40 + z * (15.0 / 336))))
     }
 
     /** @param sphere gets the difference of longitude on the auxiliary sphere, in radians. */
@@ -316,7 +360,7 @@ public object Geodesic {
 
     private const val MAX_ROUNDS = 100
 
-    /** Enough up to 178 degrees apart. */
+    /** Far more than any distance up to 15,000 km needs. */
     private const val MAX_OFFSET_ROUNDS = 30
     private const val SMALL = 1000.0
 

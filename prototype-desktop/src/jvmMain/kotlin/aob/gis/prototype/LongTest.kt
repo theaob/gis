@@ -17,12 +17,16 @@ import kotlin.system.exitProcess
  * - `--minutes=30` makes it shorter, and `--items=5000` easier, for a computer without a graphics card.
  * - `--only=desktop` or `--only=browser` leaves out the other one.
  * - `--exit` ends the program after the test, with the exit code 1 if the memory grew.
+ * - `--name=text` goes into the report, to tell several tests at once apart.
  * - `--browser=path` names the browser. Without it, Edge or Chrome is used.
  */
 internal class LongTest private constructor(private val args: Array<String>) {
     private val only = option("only")
     private val minutes = option("minutes")?.toDouble() ?: LongRun.FULL_MINUTES
     private val exits = exits(args)
+
+    /** Tells several tests at once apart. */
+    private val name = option("name")?.let { ", $it" }.orEmpty()
 
     private val items = option("items")?.toInt() ?: Demo.ITEM_COUNT
 
@@ -35,7 +39,7 @@ internal class LongTest private constructor(private val args: Array<String>) {
 
     private var run: LongRun? = null
     private var shownProgress = ""
-    private val hereFile = reportFile("long test, desktop")
+    private val hereFile = reportFile("long test, desktop$name")
 
     private val cleaners = ManagementFactory.getGarbageCollectorMXBeans()
     private val threads = ManagementFactory.getThreadMXBean()
@@ -130,7 +134,7 @@ internal class LongTest private constructor(private val args: Array<String>) {
         if (!run.wantsReading) return
         run.addReading(
             ProgramMemory.cleanedHeap().toDouble(), ProgramMemory.outsideHeap().toDouble(),
-            listOf("Java, MB" to ProgramMemory.ofJava() / 1e6, "Textures" to countTextures(), "Buffers" to countBuffers()),
+            listOf("Java, MB" to ProgramMemory.ofJava() / 1e6, "Textures" to countTextures(), "Buffers" to countBuffers()) + ProgramMemory.heaps(),
         )
         save(HERE, hereFile, run.report(), run.isFinished)
         if (run.isFinished) showProgress(run.progress)
@@ -149,7 +153,7 @@ internal class LongTest private constructor(private val args: Array<String>) {
         // Loads it. The test shows it later.
         demo.chooseTerrain(TerrainLook.RELIEF)
         demo.terrain.look = TerrainLook.HIDDEN
-        return LongRun(demo, describeSurface("OpenGL", graphics), minutes, items) {
+        return LongRun(demo, describeSurface("OpenGL$name", graphics), minutes, items) {
             LocalTime.now().truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_LOCAL_TIME)
         }.also { run = it }
     }

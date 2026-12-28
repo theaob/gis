@@ -94,6 +94,9 @@ in Edge or Chrome, and tests both at the same time.
 - It lists the frames that took more than 100 ms: what the simulated operator had done just before, the time on the
   clock, and which work the time went to. For the desktop it also tells how fast the memory of the program still rises,
   and how much of it belongs to Java. The rest belongs to the graphics driver and the system.
+- If the memory of the desktop program grows, start **The AoB's GIS memory comparison**. It runs the desktop test in
+  three windows at once, which differ in one thing each, and saves a report for each of them. On Windows, the
+  reports also tell how much memory the program has taken from the system's heaps, and how much of it is unused.
 - `-Poptions="--minutes=30 --items=5000 --only=browser"` makes the test shorter or easier, or leaves out one of the maps.
 - The workflow **Long test** runs it on GitHub's machines for up to 5.5 hours, with 5,000 symbols because
   they have no graphics card.

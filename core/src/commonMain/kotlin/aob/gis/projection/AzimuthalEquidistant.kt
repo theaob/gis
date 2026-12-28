@@ -44,7 +44,8 @@ public class AzimuthalEquidistant(public val longitude: Double, public val latit
         for (i in 0 until count) {
             val at = 2 * (targetOffset + i)
             Geodesic.offset(
-                sine, cosine, source[2 * (sourceOffset + i)] - longitude, source[2 * (sourceOffset + i) + 1], target, at,
+                sine, cosine, source[2 * (sourceOffset + i)] - longitude, source[2 * (sourceOffset + i) + 1],
+                MAX_DISTANCE, target, at,
             )
             val x = target[at]
             val y = target[at + 1]

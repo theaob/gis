@@ -1,13 +1,13 @@
 package aob.gis.projection
 
 import aob.gis.geometry.Bounds
+import aob.gis.math.fastCos
+import aob.gis.math.fastSin
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.pow
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -53,8 +53,8 @@ public class PolarStereographic private constructor(
             val at = 2 * (targetOffset + i)
             if (latitude in 0.0..90.0) {
                 val radius = radiusFactor * ellipsoid.halfColatitudeTangent(latitude)
-                target[at] = falseEasting + radius * sin(lambda)
-                target[at + 1] = falseNorthing - sign * radius * cos(lambda)
+                target[at] = falseEasting + radius * fastSin(lambda)
+                target[at + 1] = falseNorthing - sign * radius * fastCos(lambda)
             } else {
                 target[at] = Double.NaN
                 target[at + 1] = Double.NaN

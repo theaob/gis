@@ -3,6 +3,7 @@ package aob.gis.projection
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -279,9 +280,26 @@ class ProjectionTest {
         for ((longitude, latitude) in listOf(32.9 to 39.9, -0.1 to 51.5, -74.0 to 40.7, 151.2 to -33.9, 209.0 to 80.0)) {
             val way = Geodesic.between(29.0, 41.0, longitude, latitude)
             val point = projection.forward(doubleArrayOf(longitude, latitude))
-            assertNear(way.distance, hypot(point[0], point[1]), 1e-6, "distance")
+            assertNear(way.distance, hypot(point[0], point[1]), 1e-5, "distance")
             val bearing = atan2(point[0], point[1]) * RADIANS_TO_DEGREES
             assertNear(0.0, longitudeDifference(bearing, normalizeLongitude(way.bearing)), 1e-9, "bearing")
+        }
+    }
+
+    @Test
+    fun everyPlaceOnAnAzimuthalMapComesBack() {
+        val random = Random(8)
+        for (middle in listOf(0.0, 41.0, -89.9, 90.0)) {
+            val projection = AzimuthalEquidistant(29.0, middle)
+            repeat(20_000) {
+                val place = doubleArrayOf(29.0, middle, 0.0, 0.0)
+                val distance = random.nextDouble(AzimuthalEquidistant.MAX_DISTANCE)
+                Geodesic.destination(29.0, middle, random.nextDouble(360.0), distance, place, 1)
+                val point = projection.forward(place)
+                assertNear(distance, hypot(point[2], point[3]), 1e-4, "distance from $middle to ${place[2]}, ${place[3]}")
+            }
+            // Clearly farther away than the edge.
+            assertTrue(projection.forward(doubleArrayOf(-151.0, -middle))[0].isNaN())
         }
     }
 

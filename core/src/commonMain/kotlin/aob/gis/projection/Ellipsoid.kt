@@ -1,5 +1,6 @@
 package aob.gis.projection
 
+import aob.gis.math.fastTan
 import kotlin.math.abs
 import kotlin.math.asinh
 import kotlin.math.atan
@@ -10,7 +11,6 @@ import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.sqrt
-import kotlin.math.tan
 
 internal const val DEGREES_TO_RADIANS: Double = kotlin.math.PI / 180.0
 internal const val RADIANS_TO_DEGREES: Double = 180.0 / kotlin.math.PI
@@ -50,8 +50,17 @@ public class Ellipsoid(public val semiMajorAxis: Double, public val inverseFlatt
     /** Tangent of the conformal latitude, from the tangent of the geographic latitude. */
     internal fun conformalTangent(tau: Double): Double {
         val secant = sqrt(1.0 + tau * tau)
-        val sigma = sinh(e * atanh(e * tau / secant))
+        val sigma = conformalShift(tau / secant)
         return tau * sqrt(1.0 + sigma * sigma) - sigma * secant
+    }
+
+    /** The sinh of [e] times the atanh of [e] times a sine. */
+    private fun conformalShift(sine: Double): Double {
+        // For a body as round as the earth, a few terms of both series are exact.
+        if (e2 > 0.01) return sinh(e * atanh(e * sine))
+        val z = e2 * sine * sine
+        val x = e2 * sine * (1.0 + z * (1.0 / 3 + z * (1.0 / 5 + z * (1.0 / 7 + z * (1.0 / 9 + z * (1.0 / 11 + z / 13))))))
+        return x * (1.0 + x * x / 6.0 * (1.0 + x * x / 20.0))
     }
 
     /** Inverse of [conformalTangent], by Newton's method (Karney 2011, equations 19 to 21). */
@@ -69,7 +78,7 @@ public class Ellipsoid(public val semiMajorAxis: Double, public val inverseFlatt
     }
 
     /** How far north a latitude in degrees is on a Mercator map of an earth with radius 1. */
-    internal fun isometricLatitude(latitude: Double): Double = asinh(conformalTangent(tan(latitude * DEGREES_TO_RADIANS)))
+    internal fun isometricLatitude(latitude: Double): Double = asinh(conformalTangent(fastTan(latitude * DEGREES_TO_RADIANS)))
 
     /** Inverse of [isometricLatitude]. */
     internal fun latitudeOfIsometric(psi: Double): Double = atan(geographicTangent(sinh(psi))) * RADIANS_TO_DEGREES
@@ -77,7 +86,7 @@ public class Ellipsoid(public val semiMajorAxis: Double, public val inverseFlatt
     /** Tangent of half the angle between the north pole and the conformal latitude, given the latitude in degrees. */
     internal fun halfColatitudeTangent(latitude: Double): Double {
         if (latitude == 90.0) return 0.0
-        val tau = conformalTangent(tan(latitude * DEGREES_TO_RADIANS))
+        val tau = conformalTangent(fastTan(latitude * DEGREES_TO_RADIANS))
         val secant = sqrt(1.0 + tau * tau)
         // South of the equator the sum would lose digits.
         return if (tau >= 0.0) 1.0 / (tau + secant) else secant - tau

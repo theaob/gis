@@ -1,13 +1,16 @@
 package aob.gis.projection
 
 import aob.gis.geometry.Bounds
-import kotlin.math.PI
+import aob.gis.math.fastCos
+import aob.gis.math.fastSin
 import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
+import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sin
@@ -93,7 +96,7 @@ public class LambertConformalConic(
     }
 
     /** Metres from the tip of the fan to a latitude on its side of the equator. */
-    private fun radius(latitude: Double): Double = equatorRadius * ellipsoid.halfColatitudeTangent(latitude).pow(coneConstant)
+    private fun radius(latitude: Double): Double = equatorRadius * exp(coneConstant * ln(ellipsoid.halfColatitudeTangent(latitude)))
 
     override fun forward(
         source: DoubleArray,
@@ -111,8 +114,8 @@ public class LambertConformalConic(
             if (abs(difference) <= MAX_LONGITUDE_DIFFERENCE && latitude >= -BEYOND_EQUATOR && latitude <= 90.0) {
                 val radius = radius(latitude)
                 val turn = coneConstant * difference * DEGREES_TO_RADIANS
-                target[at] = falseEasting + radius * sin(turn)
-                target[at + 1] = falseNorthing + sign * (originRadius - radius * cos(turn))
+                target[at] = falseEasting + radius * fastSin(turn)
+                target[at + 1] = falseNorthing + sign * (originRadius - radius * fastCos(turn))
             } else {
                 target[at] = Double.NaN
                 target[at + 1] = Double.NaN

@@ -1,7 +1,9 @@
 package aob.gis.projection
 
 import aob.gis.geometry.Bounds
-import kotlin.math.PI
+import aob.gis.math.fastCos
+import aob.gis.math.fastSin
+import aob.gis.math.fastTan
 import kotlin.math.abs
 import kotlin.math.asinh
 import kotlin.math.atan
@@ -9,6 +11,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.cosh
 import kotlin.math.floor
+import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.sqrt
@@ -78,11 +81,11 @@ public class TransverseMercator(
                 target[at + 1] = Double.NaN
                 continue
             }
-            val tau = ellipsoid.conformalTangent(tan(latitude * DEGREES_TO_RADIANS))
+            val tau = ellipsoid.conformalTangent(fastTan(latitude * DEGREES_TO_RADIANS))
             val lambda = difference * DEGREES_TO_RADIANS
-            val cosLambda = cos(lambda)
+            val cosLambda = fastCos(lambda)
             val xi = atan2(tau, cosLambda)
-            val eta = asinh(sin(lambda) / sqrt(tau * tau + cosLambda * cosLambda))
+            val eta = asinh(fastSin(lambda) / sqrt(tau * tau + cosLambda * cosLambda))
             series(alpha, 1.0, xi, eta) { sumXi, sumEta ->
                 target[at] = falseEasting + radius * sumEta
                 target[at + 1] = equatorNorthing + radius * sumXi

@@ -53,7 +53,7 @@ public class MapRenderer(
         )
     }
 
-    /** What only the globe needs. It is made when a globe is shown for the first time. */
+    /** What only the globe needs. */
     private class GlobePipelines(device: GraphicsDevice) {
         // The records are the same, so both sets can draw the same buffers.
         val map = Pipelines(device, "#define GLOBE\n")
@@ -65,7 +65,13 @@ public class MapRenderer(
     }
 
     private val flat = Pipelines(device, "")
+
+    /**
+     * It is made soon after the start. Some graphics drivers need seconds for it. They work on it in the
+     * background as long as nobody waits for the result.
+     */
     private var globe: GlobePipelines? = null
+    private var framesBeforeGlobe = 30
 
     /** The set for this frame. */
     private var pipelines = flat
@@ -155,8 +161,9 @@ public class MapRenderer(
         // The whole part is subtracted exactly, and the rest is small enough for a float.
         pipelines = flat
         floats = flatFloats
+        if (globe == null && (view.isGlobe || framesBeforeGlobe-- == 0)) globe = GlobePipelines(device)
         if (view.isGlobe) {
-            pipelines = (globe ?: GlobePipelines(device).also { globe = it }).map
+            pipelines = checkNotNull(globe).map
             floats = globeFloats
             GlobeCamera(view).writeUniforms(floats, UNIFORM_FLOATS)
         }

@@ -1,10 +1,11 @@
 package aob.gis.projection
 
 import aob.gis.geometry.Bounds
-import kotlin.math.PI
+import aob.gis.math.fastSin
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.withSign
@@ -54,7 +55,7 @@ public class LambertCylindrical(public val standardParallel: Double = 0.0) : Pro
             val at = 2 * (targetOffset + i)
             if (abs(latitude) <= 90.0) {
                 target[at] = longitude * xScale
-                target[at + 1] = yScale * EARTH.authalic(sin(latitude * DEGREES_TO_RADIANS))
+                target[at + 1] = yScale * EARTH.authalic(fastSin(latitude * DEGREES_TO_RADIANS))
             } else {
                 target[at] = Double.NaN
                 target[at + 1] = Double.NaN
