@@ -77,6 +77,9 @@ before the new name, reports still go there. Escape stops early.
   1/60 second. A browser always waits, so its times are never shorter than one refresh of the screen.
 - **Ours of it** tells how much of the slowest frame was our own code. The rest is the graphics driver and
   the system.
+- If a phone or a computer is slow, add `?benchmark=cause` to the address of the web page. **Run benchmark** then
+  leaves out one part of the map at a time, which tells what takes the time. With `?benchmark=cause&rough`, edges are
+  not smoothed either.
 - `-Pbenchmark` on the desktop command measures at once, prints the report and closes. With `-Pquick` as
   well, it takes seconds and only shows that everything works.
 

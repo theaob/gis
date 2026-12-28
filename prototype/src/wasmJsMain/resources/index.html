@@ -229,7 +229,8 @@
   const names = ["Web Mercator", "UTM", "Arctic", "Antarctic", "Lambert cylindrical", "Geographic", "Lambert conformal conic", "Azimuthal equidistant", "Mercator (constant bearing)", "Gnomonic (great circles)"];
   // Add ?items=20000 to the address to try another number of items.
   const MAX_ITEMS = 2e6;
-  let items = Math.max(1, Math.min(MAX_ITEMS, Number(new URLSearchParams(location.search).get("items")) || 100000));
+  const options = new URLSearchParams(location.search);
+  let items = Math.max(1, Math.min(MAX_ITEMS, Number(options.get("items")) || 100000));
   items = Math.round(items);
 
   setupMenus(document.querySelector("header"));
@@ -249,8 +250,13 @@
     element("problem").hidden = false;
   }
 
+  // ?benchmark=cause leaves out one part of the map at a time. &rough also leaves out the smooth edges.
+  const findsCause = options.get("benchmark") === "cause";
+  let version = "";
+  fetch("version.txt").then(answer => answer.ok ? answer.text() : "").then(text => version = text.trim()).catch(() => {});
+
   async function open() {
-    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { antialias: !options.has("rough"), alpha: false, powerPreference: "high-performance" });
     if (!gl) return fail("This browser or computer does not offer WebGL 2, which the map needs.");
     canvas.addEventListener("webglcontextlost", () => fail("The graphics card was reset. Reload the page to continue."));
 
@@ -715,7 +721,8 @@
       element("report").hidden = true;
       const debug = gl.getExtension("WEBGL_debug_renderer_info");
       const card = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-      map.startBenchmark(`Web (${card})`);
+      const details = findsCause ? `, ${gl.getParameter(gl.SAMPLES)} samples, first vertex ${gl.getExtension("WEBGL_provoking_vertex") ? "yes" : "no"}` : "";
+      map.startBenchmark(`Web (${card})${details}${version && `\n${version}`}`, findsCause);
     };
     function finish(report) {
       running = false;
@@ -768,7 +775,7 @@
         const speed = map.readStats();
         const groups = grouped ? `. ${map.groupCount()} groups` : "";
         status.title = status.textContent = running
-          ? `${map.benchmarkProgress()}. About a minute in all. Keep this page visible.`
+          ? `${map.benchmarkProgress()}. About ${findsCause ? "two minutes" : "a minute"} in all. Keep this page visible.`
           : `${items.toLocaleString("en")} moving items, ${map.projectionName()}. ${speed}${groups}`;
         // The short form for phones. There is no new speed while frames take longer than a second.
         const [rate, detail] = element("speed").children;
