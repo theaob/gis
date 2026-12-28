@@ -1,4 +1,42 @@
-// Shows the name of a tool in the toolbar, because the tools only have icons.
+// The names of the tools in the toolbar, which only have icons, and the menus that hold the tools on a phone.
+
+/** Lets the buttons with the class `tool-menu` open the group of tools after them. The styles show them only on phones. */
+export function setupMenus(toolbar) {
+  const menus = [...toolbar.querySelectorAll(".tool-menu")];
+  const isOpen = menu => menu.getAttribute("aria-expanded") === "true";
+  const close = () => menus.forEach(menu => menu.setAttribute("aria-expanded", false));
+
+  for (const tool of toolbar.querySelectorAll(".tool")) {
+    const name = document.createElement("span");
+    name.className = "tool-name";
+    name.ariaHidden = "true";
+    name.append(tool.dataset.name ?? tool.dataset.tip);
+    if (tool.querySelector("select")) name.append(document.createElement("small"));
+    tool.append(name);
+  }
+  for (const menu of menus) {
+    const group = menu.nextElementSibling;
+    menu.addEventListener("click", () => {
+      const opens = !isOpen(menu);
+      close();
+      menu.setAttribute("aria-expanded", opens);
+      // The map can change a choice by itself, but not while its menu is open.
+      for (const select of group.querySelectorAll("select")) {
+        select.parentElement.querySelector("small").textContent = select.selectedOptions[0]?.textContent ?? "";
+      }
+    });
+    // The menu covers the map, so it closes after each choice.
+    group.addEventListener("click", event => { if (event.target.closest("button")) close(); });
+    group.addEventListener("change", close);
+  }
+  addEventListener("pointerdown", event => { if (!toolbar.contains(event.target)) close(); });
+  addEventListener("keydown", event => {
+    const menu = menus.find(isOpen);
+    if (event.key !== "Escape" || !menu) return;
+    close();
+    if (menu.offsetWidth) menu.focus();
+  });
+}
 
 /** `tip` is the element for the names. A tool has its name in `data-tip`. */
 export function setupTips(toolbar, tip) {
@@ -6,6 +44,8 @@ export function setupTips(toolbar, tip) {
 
   function show(tool) {
     clearTimeout(timer);
+    // On a phone, the menu shows the name already, or has closed.
+    if (tool.querySelector(".tool-name")?.offsetWidth || !tool.offsetWidth) return;
     const select = tool.querySelector("select");
     const choice = select?.selectedOptions[0]?.textContent;
     tip.textContent = choice ? `${tool.dataset.tip}: ${choice}` : tool.dataset.tip;

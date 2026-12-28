@@ -99,19 +99,21 @@
 <body>
 <header>
   <h1>The AoB's GIS</h1>
-  <div class="tool-group" role="group" aria-label="Map">
+  <button class="tool-menu" aria-expanded="false" aria-controls="toolsMap"><svg aria-hidden="true"><use href="icons.svg#background"/></svg>Map</button>
+  <div id="toolsMap" class="tool-group" role="group" aria-label="Map">
     <label class="tool" data-tip="Projection"><svg aria-hidden="true"><use href="icons.svg#projection"/></svg><select id="projection" aria-label="Projection" disabled></select></label>
     <button id="globe" class="tool" data-tip="3D globe" aria-label="3D globe" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#globe"/></svg></button>
     <label class="tool" data-tip="Background"><svg aria-hidden="true"><use href="icons.svg#background"/></svg><select id="background" aria-label="Background" disabled></select></label>
     <label class="tool" data-tip="Terrain"><svg aria-hidden="true"><use href="icons.svg#terrain"/></svg><select id="terrain" aria-label="Terrain" disabled></select></label>
     <label class="tool" data-tip="Contour lines"><svg aria-hidden="true"><use href="icons.svg#contours"/></svg><select id="contours" aria-label="Contour lines" disabled></select></label>
-    <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF, DTED, S-57 or S-100 charts" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
-    <button id="featuresButton" class="tool" data-tip="Data from a server: WFS" aria-label="Data from a server: WFS" aria-pressed="false" aria-controls="features" disabled><svg aria-hidden="true"><use href="icons.svg#features"/></svg></button>
-    <button id="chartsButton" class="tool" data-tip="Nautical charts: S-57 and S-100" aria-label="Nautical charts: S-57 and S-100" aria-pressed="false" aria-controls="charts" disabled><svg aria-hidden="true"><use href="icons.svg#charts"/></svg></button>
-    <button id="coordinatesButton" class="tool" data-tip="Coordinates: MGRS, UTM and national grids" aria-label="Coordinates: MGRS, UTM and national grids" aria-pressed="false" aria-controls="coordinates" disabled><svg aria-hidden="true"><use href="icons.svg#coordinates"/></svg></button>
+    <button id="open" class="tool" data-tip="Open map file: MBTiles, GeoTIFF, DTED, S-57 or S-100 charts" data-name="Open map file" aria-label="Open map file" disabled><svg aria-hidden="true"><use href="icons.svg#open"/></svg></button>
+    <button id="featuresButton" class="tool" data-tip="Data from a server: WFS" data-name="Data from a server" aria-label="Data from a server: WFS" aria-pressed="false" aria-controls="features" disabled><svg aria-hidden="true"><use href="icons.svg#features"/></svg></button>
+    <button id="chartsButton" class="tool" data-tip="Nautical charts: S-57 and S-100" data-name="Nautical charts" aria-label="Nautical charts: S-57 and S-100" aria-pressed="false" aria-controls="charts" disabled><svg aria-hidden="true"><use href="icons.svg#charts"/></svg></button>
+    <button id="coordinatesButton" class="tool" data-tip="Coordinates: MGRS, UTM and national grids" data-name="Coordinates" aria-label="Coordinates: MGRS, UTM and national grids" aria-pressed="false" aria-controls="coordinates" disabled><svg aria-hidden="true"><use href="icons.svg#coordinates"/></svg></button>
     <input id="file" type="file" accept=".mbtiles,.tif,.tiff,.gtiff,.dt0,.dt1,.dt2,.zip,.000,.001,.002,.003,.004,.005,.006,.007,.008,.009,.h5" multiple hidden>
   </div>
-  <div class="tool-group" role="group" aria-label="Items">
+  <button class="tool-menu" aria-expanded="false" aria-controls="toolsItems"><svg aria-hidden="true"><use href="icons.svg#symbols"/></svg>Items</button>
+  <div id="toolsItems" class="tool-group" role="group" aria-label="Items">
     <label class="tool" data-tip="Military symbols"><svg aria-hidden="true"><use href="icons.svg#symbols"/></svg><select id="symbols" aria-label="Military symbols" disabled></select></label>
     <button id="headings" class="tool" data-tip="Heading lines" aria-label="Heading lines" aria-pressed="true" disabled><svg aria-hidden="true"><use href="icons.svg#headings"/></svg></button>
     <label class="tool" data-tip="Labels"><svg aria-hidden="true"><use href="icons.svg#labels"/></svg><select id="labels" aria-label="Labels" disabled>
@@ -121,18 +123,21 @@
     </select></label>
     <button id="group" class="tool" data-tip="Group nearby items" aria-label="Group nearby items" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#group"/></svg></button>
   </div>
-  <div class="tool-group" role="group" aria-label="Tools">
+  <button class="tool-menu" aria-expanded="false" aria-controls="toolsTools"><svg aria-hidden="true"><use href="icons.svg#draw"/></svg>Tools</button>
+  <div id="toolsTools" class="tool-group" role="group" aria-label="Tools">
     <button id="draw" class="tool" data-tip="Draw shapes" aria-label="Draw shapes" aria-pressed="false" aria-controls="drawing" disabled><svg aria-hidden="true"><use href="icons.svg#draw"/></svg></button>
     <button id="tacticalButton" class="tool" data-tip="Tactical graphics" aria-label="Tactical graphics" aria-pressed="false" disabled><svg aria-hidden="true"><use href="icons.svg#tactical"/></svg></button>
-    <button id="measure" class="tool" data-tip="Measure distances and areas" aria-label="Measure distances and areas" aria-pressed="false" aria-controls="measuring" disabled><svg aria-hidden="true"><use href="icons.svg#measure"/></svg></button>
-    <button id="select" class="tool" data-tip="Select items in an area" aria-label="Select items in an area" aria-pressed="false" aria-controls="selecting" disabled><svg aria-hidden="true"><use href="icons.svg#select-area"/></svg></button>
-    <button id="sight" class="tool" data-tip="Line of sight, elevation profile, viewshed and antenna coverage" aria-label="Line of sight, elevation profile, viewshed and antenna coverage" aria-pressed="false" aria-controls="sighting" disabled><svg aria-hidden="true"><use href="icons.svg#sight"/></svg></button>
+    <button id="measure" class="tool" data-tip="Measure distances and areas" data-name="Measure" aria-label="Measure distances and areas" aria-pressed="false" aria-controls="measuring" disabled><svg aria-hidden="true"><use href="icons.svg#measure"/></svg></button>
+    <button id="select" class="tool" data-tip="Select items in an area" data-name="Select an area" aria-label="Select items in an area" aria-pressed="false" aria-controls="selecting" disabled><svg aria-hidden="true"><use href="icons.svg#select-area"/></svg></button>
+    <button id="sight" class="tool" data-tip="Line of sight, elevation profile, viewshed and antenna coverage" data-name="Line of sight and antennas" aria-label="Line of sight, elevation profile, viewshed and antenna coverage" aria-pressed="false" aria-controls="sighting" disabled><svg aria-hidden="true"><use href="icons.svg#sight"/></svg></button>
   </div>
   <p id="status" role="status">Loading the map</p>
-  <div class="tool-group" role="group" aria-label="Panels">
+  <p id="speed" aria-hidden="true"><b></b><span>Loading</span></p>
+  <button class="tool-menu" aria-expanded="false" aria-controls="toolsPanels"><svg aria-hidden="true"><use href="icons.svg#layers"/></svg>Panels</button>
+  <div id="toolsPanels" class="tool-group" role="group" aria-label="Panels">
     <button id="layersButton" class="tool" data-tip="Layers" aria-label="Layers" aria-pressed="false" aria-controls="layers" disabled><svg aria-hidden="true"><use href="icons.svg#layers"/></svg></button>
     <button id="listButton" class="tool" data-tip="Item list" aria-label="Item list" aria-pressed="false" aria-controls="list" disabled><svg aria-hidden="true"><use href="icons.svg#list"/></svg></button>
-    <button id="debugButton" class="tool" data-tip="Debug: number of symbols and updates" aria-label="Debug: number of symbols and updates" aria-pressed="false" aria-controls="debug" disabled><svg aria-hidden="true"><use href="icons.svg#debug"/></svg></button>
+    <button id="debugButton" class="tool" data-tip="Debug: number of symbols and updates" data-name="Debug" aria-label="Debug: number of symbols and updates" aria-pressed="false" aria-controls="debug" disabled><svg aria-hidden="true"><use href="icons.svg#debug"/></svg></button>
     <button id="run" class="tool" data-tip="Run benchmark" aria-label="Run benchmark" disabled><svg aria-hidden="true"><use href="icons.svg#benchmark"/></svg></button>
   </div>
 </header>
@@ -197,7 +202,7 @@
   import { setupSelecting } from "./selecting.mjs";
   import { setupSighting } from "./sighting.mjs";
   import { setupTactical } from "./tactical.mjs";
-  import { setupTips } from "./toolbar.mjs";
+  import { setupMenus, setupTips } from "./toolbar.mjs";
 
   const element = id => document.getElementById(id);
   const canvas = element("map"), status = element("status"), run = element("run"), group = element("group");
@@ -207,6 +212,7 @@
   let items = Math.max(1, Math.min(MAX_ITEMS, Number(new URLSearchParams(location.search).get("items")) || 100000));
   items = Math.round(items);
 
+  setupMenus(document.querySelector("header"));
   setupTips(document.querySelector("header"), element("tip"));
 
   // What stopped the map. Nothing shown later may cover it.
@@ -217,6 +223,7 @@
     failure = problem;
     if (longTest) fetch("problem", { method: "POST", body: problem });
     status.textContent = "";
+    element("speed").hidden = true;
     element("problem").textContent = problem;
     element("problem").hidden = false;
   }
@@ -742,6 +749,11 @@
         status.title = status.textContent = running
           ? `${map.benchmarkProgress()}. About a minute in all. Keep this page visible.`
           : `${items.toLocaleString("en")} moving items, ${map.projectionName()}. ${speed}${groups}`;
+        // The short form for phones. There is no new speed while frames take longer than a second.
+        const [rate, detail] = element("speed").children;
+        if (running) rate.textContent = "";
+        else if (speed) rate.textContent = `${parseInt(speed)} FPS`;
+        detail.textContent = running ? map.benchmarkProgress() : `${items.toLocaleString("en")} items`;
       }
       if (running) {
         const report = map.benchmarkReport();
