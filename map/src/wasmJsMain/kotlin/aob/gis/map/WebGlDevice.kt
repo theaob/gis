@@ -16,14 +16,16 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
  * @param gl a `WebGL2RenderingContext`.
  */
 public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
-    private class Pipeline(
-        val program: JsAny,
-        val attributes: List<Attribute>,
-        val blends: Boolean,
-        val ints: JsAny?,
+    /** Asking for a program waits until it is compiled, so nothing asks before the first drawing with it. */
+    private class Pipeline(gl: JsAny, val program: JsAny, val attributes: List<Attribute>, val blends: Boolean) {
+        val ints: JsAny? by lazy {
+            checkProgram(gl, program)
+            uniform(gl, program, "ints")
+        }
+
         /** The array from its first, fourth and seventh `vec4` on, or null where it is shorter. */
-        val floats: List<JsAny?>,
-    )
+        val floats: List<JsAny?> by lazy { List(3) { uniform(gl, program, "floats[${3 * it}]") } }
+    }
     private class Texture(val texture: JsAny, val mipmaps: Boolean)
     private class Buffer(val buffer: JsAny, val vertexArray: JsAny)
 
@@ -37,11 +39,7 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
         attributes: List<Attribute>,
         blends: Boolean,
     ): Int {
-        val program = linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader)
-        pipelines += Pipeline(
-            program, attributes, blends,
-            uniform(gl, program, "ints"), List(3) { uniform(gl, program, "floats[${3 * it}]") },
-        )
+        pipelines += Pipeline(gl, linkProgram(gl, HEADER + vertexShader, HEADER + fragmentShader), attributes, blends)
         return pipelines.size - 1
     }
 
@@ -171,9 +169,10 @@ public class WebGlDevice(private val gl: JsAny) : GraphicsDevice {
 
     override fun draw(pipeline: Int, buffer: Int, instances: Int, ints: IntArray, floats: FloatArray) {
         val target = pipelines[pipeline]
+        val intsPlace = target.ints
         useProgram(gl, target.program)
         setBlending(gl, target.blends)
-        setInts(gl, target.ints, ints[0], ints[1], ints[2], ints[3])
+        setInts(gl, intsPlace, ints[0], ints[1], ints[2], ints[3])
         for (from in floats.indices step 12) target.floats[from / 12]?.let { setFloats(it, floats, from) }
         bindVertexArray(gl, buffers[buffer].vertexArray)
         drawInstances(gl, instances)
@@ -199,12 +198,17 @@ private fun linkProgram(gl: JsAny, vertexShader: String, fragmentShader: String)
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
         gl.attachShader(program, shader);
     }
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     return program;
+}""",
+)
+
+private fun checkProgram(gl: JsAny, program: JsAny): Unit = js(
+    """{
+    if (gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    throw new Error(gl.getProgramInfoLog(program) + gl.getAttachedShaders(program).map(it => gl.getShaderInfoLog(it)).join(""));
 }""",
 )
 

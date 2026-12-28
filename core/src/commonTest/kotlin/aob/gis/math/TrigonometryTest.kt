@@ -1,4 +1,4 @@
-package aob.gis.map
+package aob.gis.math
 
 import kotlin.math.PI
 import kotlin.math.abs

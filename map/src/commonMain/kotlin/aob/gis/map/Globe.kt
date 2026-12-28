@@ -1,5 +1,7 @@
 package aob.gis.map
 
+import aob.gis.math.fastCos
+import aob.gis.math.fastSin
 import aob.gis.projection.AzimuthalEquidistant
 import aob.gis.projection.Equirectangular
 import aob.gis.projection.Gnomonic

@@ -2,6 +2,7 @@ package aob.gis.prototype
 
 import org.lwjgl.system.APIUtil
 import org.lwjgl.system.JNI
+import org.lwjgl.system.MemoryUtil
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.util.concurrent.TimeUnit
@@ -36,6 +37,41 @@ internal object ProgramMemory {
         return if (total == null) java.nonHeapMemoryUsage.committed
         else total.groupValues[1].toLong() * 1024 - java.heapMemoryUsage.committed
     }
+
+    /**
+     * Megabytes that all parts of the program which are not Java have taken from the heaps of Windows, and what
+     * the heaps keep for later. A graphics driver can also have memory without a heap. Empty on other systems.
+     */
+    fun heaps(): List<Pair<String, Double>> {
+        if (!isWindows) return emptyList()
+        var used = 0L
+        var kept = 0L
+        if (getProcessHeaps != 0L && heapSummary != 0L) {
+            val handles = MemoryUtil.memCallocPointer(MOST_HEAPS)
+            // HEAP_SUMMARY: its own size, then the bytes used, committed, reserved and the most allowed.
+            val summary = MemoryUtil.memCalloc(SUMMARY_BYTES)
+            val count = JNI.invokePI(MOST_HEAPS, MemoryUtil.memAddress(handles), getProcessHeaps)
+            for (i in 0 until minOf(count, MOST_HEAPS)) {
+                summary.putInt(0, SUMMARY_BYTES)
+                if (JNI.invokePPI(handles[i], 0, MemoryUtil.memAddress(summary), heapSummary) == 0) continue
+                used += summary.getLong(8)
+                kept += summary.getLong(16) - summary.getLong(8)
+            }
+            MemoryUtil.memFree(handles)
+            MemoryUtil.memFree(summary)
+        }
+        return listOf("Heaps, MB" to used / 1e6, "Kept, MB" to kept / 1e6)
+    }
+
+    /** Every reading once, to see whether a system answers them. */
+    fun describe(): String =
+        (listOf("Program, MB" to outsideHeap() / 1e6, "Java, MB" to ofJava() / 1e6) + heaps()).joinToString("\n") { (name, value) -> "$name: $value" }
+
+    private val kernel by lazy { APIUtil.apiCreateLibrary("kernel32") }
+    private val getProcessHeaps by lazy { kernel.getFunctionAddress("GetProcessHeaps") }
+    private val heapSummary by lazy { kernel.getFunctionAddress("HeapSummary") }
+    private const val MOST_HEAPS = 1000
+    private const val SUMMARY_BYTES = 40
 
     /** Bytes of a program and all programs that it has started. */
     fun ofFamily(program: ProcessHandle): Long =

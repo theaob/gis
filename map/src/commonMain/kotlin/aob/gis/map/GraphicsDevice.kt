@@ -26,7 +26,7 @@ public enum class Attribute(public val ints: Int) {
 public interface GraphicsDevice {
     /**
      * Compiles a shader pair and returns its number. The device adds the `#version` line and the
-     * precision statements.
+     * precision statements. Compiling can go on in the background. An error may show only with the first drawing.
      *
      * @param blends true to mix colours with what is already drawn. The fragment shader then has to
      * multiply red, green and blue by alpha.

@@ -1,6 +1,8 @@
 package aob.gis.projection
 
 import aob.gis.geometry.Bounds
+import aob.gis.math.fastCos
+import aob.gis.math.fastSin
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -48,11 +50,11 @@ public class Gnomonic(public val longitude: Double, public val latitude: Double)
             val place = source[2 * (sourceOffset + i) + 1]
             val at = 2 * (targetOffset + i)
             // The direction from the centre of the earth. Its length doesn't matter.
-            val up = (1.0 - Wgs84.E2) * sin(place * DEGREES_TO_RADIANS)
-            val out = cos(place * DEGREES_TO_RADIANS)
-            val across = out * cos(east)
+            val up = (1.0 - Wgs84.E2) * fastSin(place * DEGREES_TO_RADIANS)
+            val out = fastCos(place * DEGREES_TO_RADIANS)
+            val across = out * fastCos(east)
             val towards = cosine * across + sine * up
-            val x = Wgs84.A * height * out * sin(east) / towards
+            val x = Wgs84.A * height * out * fastSin(east) / towards
             val y = Wgs84.A * (height * (cosine * up - sine * across) / towards - north)
             if (abs(place) <= 90.0 && towards > 0.0 && x * x + y * y <= RADIUS * RADIUS) {
                 target[at] = x

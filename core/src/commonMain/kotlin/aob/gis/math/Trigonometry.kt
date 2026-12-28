@@ -1,4 +1,4 @@
-package aob.gis.map
+package aob.gis.math
 
 import kotlin.math.floor
 
@@ -19,9 +19,14 @@ private const val QUARTERS_PER_RADIAN = 6.36619772367581382433e-01
 private const val QUARTER = 1.57079632673412561417e+00
 private const val QUARTER_REST = 6.07710050650619224932e-11
 
-internal fun fastSin(radians: Double): Double = sinOfQuarters(radians, 0)
+/** The sine, for angles up to a few thousand turns. In the browser it is several times as fast as `kotlin.math.sin`. */
+public fun fastSin(radians: Double): Double = sinOfQuarters(radians, 0)
 
-internal fun fastCos(radians: Double): Double = sinOfQuarters(radians, 1)
+/** The cosine, like [fastSin]. */
+public fun fastCos(radians: Double): Double = sinOfQuarters(radians, 1)
+
+/** The tangent, like [fastSin]. */
+public fun fastTan(radians: Double): Double = fastSin(radians) / fastCos(radians)
 
 /** The sine of an angle and a number of quarter turns. */
 private fun sinOfQuarters(radians: Double, more: Int): Double {

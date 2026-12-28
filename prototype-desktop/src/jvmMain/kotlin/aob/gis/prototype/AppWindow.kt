@@ -136,6 +136,7 @@ private fun open(args: Array<String>) {
     listenToInput(map, demo, clock, list, features, charts, coordinates, startMeasuring)
     frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
     frame.setSize(WINDOW_WIDTH, WINDOW_HEIGHT)
+    if ("--maximized" in args) frame.extendedState = JFrame.MAXIMIZED_BOTH
     frame.isVisible = true
     map.start()
     map.requestFocusInWindow()
@@ -305,7 +306,7 @@ private class MapCanvas(
 
     override fun initGL() {
         GL.createCapabilities()
-        renderer = MapRenderer(OpenGlDevice(), demo.scene, Demo.BACKGROUND)
+        renderer = MapRenderer(OpenGlDevice(steadyMemory = "--unsteady-memory" !in args), demo.scene, Demo.BACKGROUND)
         if (isMeasuring && benchmark == null) {
             benchmark = startBenchmark(demo, "OpenGL", describeCard(), args)
         }
