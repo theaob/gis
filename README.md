@@ -23,7 +23,8 @@ You need a JDK, version 21 or newer. Gradle downloads the rest.
 
 Drag to move, scroll to zoom. The toolbar has an icon for each feature. Point at an icon to see its
 name, and on the desktop also its key. An icon with a small corner opens a menu. On a phone, the icons
-and their names are in four menus: **Map**, **Items**, **Tools** and **Panels**. The **projection** can also be changed with keys 1 to 9 on the desktop, and 0 shows
+and their names are in four menus: **Map**, **Items**, **Tools** and **Panels**. The logo at the left end opens
+a window with the version, the license and links. The **projection** can also be changed with keys 1 to 9 on the desktop, and 0 shows
 the whole map. **3D globe**, or W, bends the flat map into a globe, and the same button or any
 projection makes it flat again. **Group nearby items**, or G on the desktop, turns clustering on.
 

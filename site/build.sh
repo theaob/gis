@@ -7,7 +7,7 @@ web=prototype/build/dist/wasmJs/productionExecutable
 rm -rf build/site
 mkdir -p build/site/demo
 cp site/index.html logo/logo-on-dark.svg logo/icon-small.svg logo/icon-touch.png build/site/
-cp "$web"/index.html "$web"/*.mjs "$web"/*.css "$web"/*.wasm "$web"/icons.svg "$web"/icon-small.svg "$web"/icon-touch.png "$web"/land.geojson "$web"/epsg.txt build/site/demo/
+cp "$web"/index.html "$web"/*.mjs "$web"/*.css "$web"/*.wasm "$web"/icons.svg "$web"/icon-small.svg "$web"/icon-touch.png "$web"/mark-on-dark.svg "$web"/version.txt "$web"/land.geojson "$web"/epsg.txt build/site/demo/
 # The DTED files that the demo loads when someone chooses to see terrain.
 cp -R "$web/terrain" "$web/dted0" build/site/demo/
 # The nautical chart that the demo shows as an example.

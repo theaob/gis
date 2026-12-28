@@ -1,6 +1,5 @@
 /* The toolbar at the top of the page. */
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; padding: 4px 12px; background: #122835; }
-h1 { margin: 0 12px 0 0; font-size: 15px; font-weight: 600; }
 .tool-group { display: flex; gap: 2px; padding: 0 8px; border-left: 1px solid #37596b; }
 .tool { position: relative; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1px solid transparent; }
 .tool:hover { background: #1b3a4b; }
@@ -37,7 +36,7 @@ h1 { margin: 0 12px 0 0; font-size: 15px; font-weight: 600; }
 /* On a phone, each group is a menu that opens below the bar and shows the names of its tools. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
   header { position: relative; z-index: 5; flex-wrap: nowrap; padding: 4px; }
-  h1, #status { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  #status { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .tool-menu {
     position: relative; flex: none; width: 48px; min-height: 44px; padding: 0; border-color: transparent;
     display: grid; place-content: center; justify-items: center; font-size: 12px; line-height: 16px;
