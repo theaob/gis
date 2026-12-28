@@ -214,6 +214,31 @@ class PrototypeTest {
     }
 
     @Test
+    fun theSearchForACauseLeavesOutOnePartAtATime() {
+        val demo = Demo(land, itemCount = 100, width = 800, height = 600)
+        val benchmark = Benchmark(demo, "Test", items = 200, speed = 10.0, findsCause = true)
+        val steps = HashMap<String, Triple<Boolean, Boolean, Boolean>>()
+        var now = 0.0
+        while (benchmark.report == null && now < 60_000) {
+            now += 16.0
+            benchmark.frameStarted(now, 16.0)
+            demo.scene.advanceGlobe(now.toInt())
+            benchmark.frameFinished(2.0)
+            val scene = demo.scene
+            steps[benchmark.progress] = Triple(scene.itemLayer.isVisible, scene.lines.all { it.isVisible }, demo.showsHeadings)
+        }
+        val report = assertNotNull(benchmark.report)
+        assertContains(report, "13 200 symbols, globe, once more")
+        fun step(name: String) = steps.entries.single { it.key.endsWith(name) }.value
+        assertEquals(Triple(true, true, true), step("200 symbols, globe"))
+        assertEquals(Triple(false, true, true), step("symbols hidden, globe"))
+        assertEquals(Triple(true, false, true), step("globe, no coastlines"))
+        assertEquals(Triple(true, true, false), step("world, no heading lines"))
+        assertFalse(demo.showsGlobe)
+        assertTrue(demo.scene.lines.all { it.isVisible })
+    }
+
+    @Test
     fun aCancelledBenchmarkPutsTheMapBackToo() {
         val demo = Demo(land, itemCount = 100, width = 800, height = 600)
         val benchmark = Benchmark(demo, "Test", items = 200)

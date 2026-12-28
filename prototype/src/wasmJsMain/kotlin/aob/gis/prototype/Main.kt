@@ -337,10 +337,11 @@ fun openGroup(x: Double, y: Double): Boolean = demo.openGroup(x, y, now().toInt(
 @JsExport
 fun groupCount(): Int = demo.scene.clustering?.groupCount ?: -1
 
+/** @param findsCause for the steps that leave out one part of the map at a time. */
 @JsExport
-fun startBenchmark(name: String) {
+fun startBenchmark(name: String, findsCause: Boolean) {
     lastReport = ""
-    benchmark = Benchmark(demo, name)
+    benchmark = Benchmark(demo, name, findsCause = findsCause)
 }
 
 /** The last benchmark report, or an empty text while one is running. */

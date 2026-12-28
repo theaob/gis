@@ -5,6 +5,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.round
 import kotlin.math.sin
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /**
  * Takes the map through the same steps on every platform and reports the frame times.
@@ -15,6 +17,8 @@ import kotlin.math.sin
  * @param surface what draws the map and on which computer, for the top of the report.
  * @param manyItems items in the last steps, which go beyond the goal.
  * @param speed above 1 for a shorter run that only shows that everything works.
+ * @param findsCause true for other steps, which leave out one part of the map at a time. They tell what
+ * slows a computer down.
  */
 class Benchmark(
     private val demo: Demo,
@@ -22,8 +26,9 @@ class Benchmark(
     private val items: Int = Demo.ITEM_COUNT,
     private val manyItems: Int = Demo.MAX_ITEM_COUNT,
     private val speed: Double = 1.0,
+    private val findsCause: Boolean = false,
 ) {
-    private enum class Motion { NONE, PAN, PROJECTIONS, GLOBE }
+    private enum class Motion { NONE, PAN, PROJECTIONS, GLOBE, STILL_GLOBE }
 
     private class Step(
         val name: String,
@@ -32,9 +37,14 @@ class Benchmark(
         val motion: Motion = Motion.NONE,
         val arrows: Boolean = false,
         val region: Boolean = false,
+        val headings: Boolean = !arrows,
+        val showsItems: Boolean = true,
+        val showsLines: Boolean = true,
+        /** Time in each frame in which the processor works for nothing. Some phones slow down when they have little to do. */
+        val idleWorkMillis: Int = 0,
     )
 
-    private val steps = listOf(
+    private val steps = if (findsCause) causeSteps() else listOf(
         Step("arrows, whole world", items, arrows = true),
         Step("symbols, whole world", items),
         Step("symbols, moving the map, labels", items, LabelMode.WHERE_THEY_FIT, Motion.PAN),
@@ -43,6 +53,23 @@ class Benchmark(
         Step("symbols, turning 3D globe", items, motion = Motion.GLOBE),
         Step("symbols, whole world", manyItems),
         Step("symbols, moving the map, labels", manyItems, LabelMode.WHERE_THEY_FIT, Motion.PAN),
+    )
+
+    private fun causeSteps() = listOf(
+        Step("symbols, globe", items, motion = Motion.GLOBE),
+        Step("symbols, globe stands still", items, motion = Motion.STILL_GLOBE),
+        Step("symbols, globe, no heading lines", items, motion = Motion.GLOBE, headings = false),
+        Step("arrows, globe", items, motion = Motion.GLOBE, arrows = true),
+        Step("symbols, globe, no coastlines", items, motion = Motion.GLOBE, showsLines = false),
+        Step("symbols hidden, globe", items, motion = Motion.GLOBE, showsItems = false),
+        Step("symbols, globe, busy processor", items, motion = Motion.GLOBE, idleWorkMillis = 6),
+        Step("symbols, world", items),
+        Step("symbols, world, no heading lines", items, headings = false),
+        Step("symbols, world, no coastlines", items, showsLines = false),
+        Step("symbols hidden, world", items, showsItems = false),
+        Step("symbols, world, busy processor", items, idleWorkMillis = 6),
+        // Again, to see if the computer has become slower in the meantime.
+        Step("symbols, globe, once more", items, motion = Motion.GLOBE),
     )
 
     private val before = Settings(demo)
@@ -116,6 +143,11 @@ class Benchmark(
         }
         move(steps[position].motion, nowMillis, (nowMillis - stepStart) * speed / (SETTLE_MILLIS + MEASURE_MILLIS))
         frames++
+        val idleWork = steps[position].idleWorkMillis
+        if (idleWork > 0) {
+            val end = TimeSource.Monotonic.markNow() + idleWork.milliseconds
+            while (end.hasNotPassedNow()) Unit
+        }
     }
 
     fun frameFinished(workMillis: Double) {
@@ -137,18 +169,20 @@ class Benchmark(
         if (demo.itemCount != step.items) demo.itemCount = step.items
         val source = demo.symbolSource
         if (step.arrows || source == null) demo.showArrows() else if (!demo.showsSymbols) demo.showSymbols(source)
-        demo.showsHeadings = !step.arrows
+        demo.showsHeadings = step.headings
+        demo.scene.itemLayer.isVisible = step.showsItems
+        demo.scene.lines.forEach { it.isVisible = step.showsLines }
         demo.labelMode = step.labels
         demo.showFlat(0)
         val view = demo.scene.view
         view.showAll()
         if (step.region) view.lookAt(33.0, 38.0, 1000.0)
-        if (step.motion == Motion.GLOBE) demo.scene.showGlobe(0)
+        if (step.motion == Motion.GLOBE || step.motion == Motion.STILL_GLOBE) demo.scene.showGlobe(0)
     }
 
     private fun move(motion: Motion, nowMillis: Double, progress: Double) {
         when (motion) {
-            Motion.NONE -> Unit
+            Motion.NONE, Motion.STILL_GLOBE -> Unit
             Motion.PAN -> pan(progress)
             Motion.GLOBE -> demo.scene.view.lookAt(-180 + 360 * progress, 30 * sin(progress * 2 * PI))
             Motion.PROJECTIONS -> if ((nowMillis - lastChange) * speed >= CHANGE_EVERY_MILLIS) {
@@ -177,7 +211,7 @@ class Benchmark(
             ms(intervals.percentile(0.5)), ms(slow), ms(intervals.max), ms(workInSlowest), ms(demo.stats.work.percentile(0.5)),
             if (slow <= SMOOTH_MILLIS) "yes" else "NO",
         )
-        rows += "${position + 1}  ${title(steps[position]).padEnd(NAME_WIDTH)}" + cells.joinToString("") { it.padStart(CELL_WIDTH) }
+        rows += "${"${position + 1}".padEnd(2)} ${title(steps[position]).padEnd(NAME_WIDTH)}" + cells.joinToString("") { it.padStart(CELL_WIDTH) }
         if (changes.size > 0) {
             rows += "   One projection change: median ${ms(changes.percentile(0.5))}, slowest ${ms(changes.max)}, ${changes.size} changes"
         }
