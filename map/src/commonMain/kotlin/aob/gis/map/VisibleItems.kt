@@ -13,7 +13,8 @@ import kotlin.math.round
  *
  * Items far off the screen are left out. If more than [CROWDED] remain, most of them lie under
  * others. Then the area is divided into squares, a quarter of a symbol wide, and only the item on
- * top in each square is kept. Items with a label on the screen, and highlighted ones, always stay.
+ * top in each square is kept, unless its symbol lies completely under others. Items with a label on the
+ * screen, and highlighted ones, always stay.
  *
  * With many items this happens ten times per second, and the work is spread over several frames. In
  * between, the graphics card keeps the items moving.
@@ -39,6 +40,8 @@ internal class VisibleItems(private val scene: MapScene) {
     private var foundCount = 0
     private var taken = ByteArray(0)
     private var usesSquares = false
+    private val covered = CoveredScreen(scene, AREA)
+    private var iconScale = 1f
 
     /** The screen shows something new, so the search has to end in this frame. */
     private var isUrgent = false
@@ -93,6 +96,7 @@ internal class VisibleItems(private val scene: MapScene) {
     }
 
     fun refresh(nowMillis: Int, itemSizePixels: Float, iconScale: Float) {
+        this.iconScale = iconScale
         symbolPixels = when {
             smallestIcon == 0 -> itemSizePixels
             hasArrows -> minOf(smallestIcon * iconScale, itemSizePixels)
@@ -103,12 +107,13 @@ internal class VisibleItems(private val scene: MapScene) {
         isUrgent = !isUsable
         if (isUrgent) {
             start(nowMillis)
-            search(items.capacity)
+            search(Int.MAX_VALUE)
             return
         }
         if (next < 0) {
             val wait = when {
-                itemsVersion == items.version -> STILL_MILLIS
+                // Zooming in uncovers symbols.
+                itemsVersion == items.version && metresPerPixel == scene.view.metresPerPixel -> STILL_MILLIS
                 items.capacity <= CROWDED -> 0
                 else -> REFRESH_MILLIS
             }
@@ -169,6 +174,7 @@ internal class VisibleItems(private val scene: MapScene) {
         if (usesSquares) {
             val squares = globeRows?.squares ?: (columns * rows)
             if (taken.size < squares) taken = ByteArray(squares) else taken.fill(0, 0, squares)
+            covered.clear(started, symbolPixels, iconScale)
         }
         // Squares keep their place on the map while it is dragged, or symbols would come and go.
         originX = (floor(grid.toUnitsX(centerX) / square) * square).toLong().toInt()
@@ -215,18 +221,20 @@ internal class VisibleItems(private val scene: MapScene) {
         return if (x >= 0f && x < globe.columns[row]) globe.start[row] + x.toInt() else -1
     }
 
-    /** Looks at up to [limit] items. */
+    /** Looks at up to [limit] items, or fewer if many of them need a closer look. */
     private fun search(limit: Int) {
         if (next < 0) return
         val data = scene.items.records
         val labels = scene.labels
         val highlights = scene.highlights?.takeIf { it.count <= MOST_KEPT_HIGHLIGHTS }
-        val end = maxOf(next - limit + 1, 0)
+        var left = limit
+        val lookCost = if (smallestIcon == 0) 0 else LOOK_COST
         val halfColumns = columns / 2
         val halfRows = rows / 2
         val globe = globeRows
         var item = next
-        while (item >= end) {
+        while (item >= 0 && left > 0) {
+            left--
             val record = item * MovingItems.RECORD_SIZE
             if (data[record + MovingItems.COLOR] != 0) {
                 val seconds = MovingItems.predictedSeconds(data[record + MovingItems.TIME], started)
@@ -248,13 +256,15 @@ internal class VisibleItems(private val scene: MapScene) {
                             // Only now it turns out to be crowded, so begin again. This is rare.
                             usesSquares = true
                             prepare()
-                            search(capacity)
+                            search(Int.MAX_VALUE)
                             return
                         }
                         add(item)
                     } else {
-                        if (taken[square].toInt() == 0) {
-                            taken[square] = 1
+                        val isFirst = taken[square].toInt() == 0
+                        taken[square] = 1
+                        if (isFirst) left -= lookCost
+                        if (isFirst && !covered.hides(data, record)) {
                             add(item)
                         } else if (labels?.isDrawn(item) == true || highlights?.contains(item) == true) {
                             add(item)
@@ -279,7 +289,7 @@ internal class VisibleItems(private val scene: MapScene) {
             usesSquares = false
             if (isUrgent) {
                 prepare()
-                search(capacity)
+                search(Int.MAX_VALUE)
                 return
             }
         }
@@ -321,6 +331,9 @@ internal class VisibleItems(private val scene: MapScene) {
         const val CROWDED = 50_000
 
         private const val ITEMS_PER_FRAME = 200_000
+
+        /** To find out if a symbol is covered takes as long as this many items take otherwise. */
+        private const val LOOK_COST = 15
         private const val REFRESH_MILLIS = 100
 
         /** Items without news still move, and may come on the screen or out from under another one. */
