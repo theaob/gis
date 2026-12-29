@@ -8,9 +8,9 @@ package aob.gis.prototype
  */
 internal object MemoryComparison {
     private val variants = listOf(
-        "1 as before" to listOf("--unsteady-memory"),
-        "2 steady memory" to emptyList(),
-        "3 steady memory, no Direct3D" to listOf("--no-direct3d"),
+        "1 as before" to listOf("--unsteady-memory", "--direct3d"),
+        "2 steady memory" to listOf("--direct3d"),
+        "3 steady memory, no Direct3D" to emptyList(),
     )
 
     fun isWanted(args: Array<String>): Boolean = "--compare-memory" in args

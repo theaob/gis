@@ -134,7 +134,7 @@ internal class LongTest private constructor(private val args: Array<String>) {
         if (!run.wantsReading) return
         run.addReading(
             ProgramMemory.cleanedHeap().toDouble(), ProgramMemory.outsideHeap().toDouble(),
-            listOf("Java, MB" to ProgramMemory.ofJava() / 1e6, "Textures" to countTextures(), "Buffers" to countBuffers()) + ProgramMemory.heaps(),
+            listOf("Java, MB" to ProgramMemory.ofJava() / 1e6, "Textures" to countTextures(), "Buffers" to countBuffers()) + ProgramMemory.heaps() + ProgramMemory.blocks(),
         )
         save(HERE, hereFile, run.report(), run.isFinished)
         if (run.isFinished) showProgress(run.progress)
