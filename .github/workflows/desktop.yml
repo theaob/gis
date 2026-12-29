@@ -66,6 +66,7 @@ jobs:
           # The long test reads the memory in a way of its own on Windows.
           timeout 60 "$APPS/The AoB's GIS/The AoB's GIS memory comparison.exe" --memory 2>&1 | tee memory.txt
           grep -Eq "^Heaps, MB: 0*[1-9]" memory.txt
+          grep -Eq "^Small, MB: 0*[1-9]" memory.txt
           timeout 180 "$APPS/The AoB's GIS/The AoB's GIS.exe" --benchmark --quick 2>&1 | tee report.txt || true
           # These runners have no OpenGL driver. Any other problem still fails.
           grep -q "^8  " report.txt || {

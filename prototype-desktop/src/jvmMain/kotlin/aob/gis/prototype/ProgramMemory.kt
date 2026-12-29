@@ -63,13 +63,48 @@ internal object ProgramMemory {
         return listOf("Heaps, MB" to used / 1e6, "Kept, MB" to kept / 1e6)
     }
 
+    /**
+     * Megabytes that the program has taken from Windows for itself, by kind of block: those that graphics drivers
+     * use to send data to the card, which are written past the processor's caches, other ones below 1 MB, and
+     * larger ones without the Java heap. The heaps of [heaps] and Java's own memory are in them. Empty on other systems.
+     */
+    fun blocks(): List<Pair<String, Double>> {
+        if (!isWindows) return emptyList()
+        var toCard = 0L
+        val sizes = HashMap<Long, Long>()
+        if (virtualQuery != 0L) {
+            // MEMORY_BASIC_INFORMATION: start, start of the whole block, its protection, size, state, protection, type.
+            val region = MemoryUtil.memCalloc(REGION_BYTES)
+            val place = MemoryUtil.memAddress(region)
+            var address = 0L
+            while (JNI.invokePPPP(address, place, REGION_BYTES.toLong(), virtualQuery) != 0L) {
+                val size = region.getLong(24)
+                if (region.getInt(32) == COMMITTED && region.getInt(40) == PRIVATE) {
+                    if (region.getInt(36) and WRITE_COMBINED != 0) toCard += size else sizes.merge(region.getLong(8), size, Long::plus)
+                }
+                address = region.getLong(0) + size
+            }
+            MemoryUtil.memFree(region)
+        }
+        val (small, large) = sizes.values.partition { it < 1 shl 20 }
+        return listOf(
+            "To card, MB" to toCard / 1e6, "Small, MB" to small.sum() / 1e6,
+            "Large, MB" to (large.sum() - java.heapMemoryUsage.committed) / 1e6,
+        )
+    }
+
     /** Every reading once, to see whether a system answers them. */
     fun describe(): String =
-        (listOf("Program, MB" to outsideHeap() / 1e6, "Java, MB" to ofJava() / 1e6) + heaps()).joinToString("\n") { (name, value) -> "$name: $value" }
+        (listOf("Program, MB" to outsideHeap() / 1e6, "Java, MB" to ofJava() / 1e6) + heaps() + blocks()).joinToString("\n") { (name, value) -> "$name: $value" }
 
     private val kernel by lazy { APIUtil.apiCreateLibrary("kernel32") }
     private val getProcessHeaps by lazy { kernel.getFunctionAddress("GetProcessHeaps") }
     private val heapSummary by lazy { kernel.getFunctionAddress("HeapSummary") }
+    private val virtualQuery by lazy { kernel.getFunctionAddress("VirtualQuery") }
+    private const val REGION_BYTES = 48
+    private const val COMMITTED = 0x1000
+    private const val PRIVATE = 0x20000
+    private const val WRITE_COMBINED = 0x400
     private const val MOST_HEAPS = 1000
     private const val SUMMARY_BYTES = 40
 
